@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>盘面雷达 · A 股实时看板</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2317C9BB'/%3E%3Cpath d='M6 20L13 12L19 18L26 8' stroke='%2306141B' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+ <div class="brand"><svg viewBox="0 0 38 38" width="34" height="34" fill="none" aria-hidden="true">
+ <circle cx="19" cy="19" r="16" stroke="currentColor" stroke-width="2.6" stroke-dasharray="83 18" transform="rotate(-28 19 19)"/>
+ <circle cx="19" cy="19" r="9.3" stroke="currentColor" stroke-width="2.1" stroke-dasharray="45 14" transform="rotate(-21 19 19)" opacity=".75"/>
+ <path d="M19 19 33.7 4.3 34 13Z" fill="currentColor" opacity=".28"/><path d="M19 19 33 5" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/><circle cx="19" cy="19" r="3.6" fill="currentColor"/><circle cx="9" cy="26" r="2.6" fill="currentColor"/></svg><h1>盘面雷达</h1></div>
+ <span class="divider"></span>
+ <div class="clock"><span id="date">正在连接</span><span class="session" id="session">同步中</span><span id="markettime"></span></div>
+ <div class="tools">
+ <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="搜索个股 / 代码 / 概念" aria-label="搜索个股、代码、概念" autocomplete="off"><kbd>/</kbd></label>
+ <button id="st" aria-pressed="false" title="显示短线侠明细中带 ST 的个股"><span class="switch"></span>显示 ST</button>
+ <button id="refresh" class="outline" title="立即刷新"><i data-icon="refresh"></i><span id="freq">刷新</span></button>
+ <button id="full" class="icon" aria-label="切换全屏" title="全屏查看"><i data-icon="full"></i></button>
+ <button id="help" class="icon" title="数据来源与计算口径" aria-label="数据来源与计算口径"><i data-icon="info"></i></button>
+ </div>
+</header>
+<main>
+<div id="warning" role="status" hidden></div>
+<div id="metrics" class="panel metrics" aria-label="全市场概况"></div>
+<div id="filter" hidden></div>
+<div class="columns" id="boards">
+ <div class="column left">
+  <section class="panel" id="up">
+   <div class="title"><i data-icon="rise" class="red"></i><h2>涨停板</h2><b id="upN" class="n red"></b><span class="sp"></span><button class="plain" id="themes" aria-pressed="false">题材表现</button><button class="plain" id="group"><i data-icon="layers"></i>概念分组</button><button class="icon expand" aria-label="放大涨停板" data-expand="up"><i data-icon="expand"></i></button></div>
+   <div class="thead up" id="upHead"></div><div class="scroll" id="upList"></div>
+  </section>
+  <section class="panel" id="down">
+   <div class="title"><i data-icon="fall" class="green"></i><h2>跌停板</h2><b id="downN" class="n green"></b><span class="sp"></span><button class="plain" id="dtgroup">概念分组</button><button class="icon expand" aria-label="放大跌停板" data-expand="down"><i data-icon="expand"></i></button></div>
+   <div class="thead down" id="downHead"></div><div class="scroll" id="downList"></div>
+  </section>
+ </div>
+ <div class="column middle">
+  <section class="panel" id="focus">
+   <div class="title"><i data-icon="pulse" class="mint"></i><h2>个股分时</h2><span id="minuteSource" class="note"></span><span class="sp"></span><button id="previous" class="icon" title="上一只" aria-label="上一只"><i data-icon="left"></i></button><button id="next" class="icon" title="下一只" aria-label="下一只"><i data-icon="right"></i></button><button class="icon expand" aria-label="放大个股分时" data-expand="focus"><i data-icon="expand"></i></button></div>
+   <div id="stock"></div><div class="plot" id="quotePlot" tabindex="0" role="img" aria-label="个股分钟价格"></div><div id="details"></div>
+  </section>
+  <section class="panel" id="monitor">
+   <div class="title"><i data-icon="bolt" class="amber"></i><h2>炸板回封</h2><span class="sp"></span><div class="seg" id="tabs"></div><button class="icon expand" aria-label="放大炸板回封" data-expand="monitor"><i data-icon="expand"></i></button></div>
+   <button id="watch" aria-pressed="false" title="查看回封观察，优先排列近板、题材走强和封单再现的股票"></button><div class="thead monitor" id="monitorHead"></div><div class="scroll" id="monitorList"></div>
+  </section>
+ </div>
+ <div class="column right">
+  <section class="panel" id="strength">
+   <div class="title"><i data-icon="bars" class="blue"></i><h2>板块强度</h2><span class="sp"></span><button class="plain on" id="compare" aria-pressed="true" title="切换双题材对比与市场前三">双题材对比</button><div class="seg" id="strengthMode"><button data-mode="line">强度</button><button data-mode="money" class="on">净流入</button></div><button class="icon expand" aria-label="放大板块强度" data-expand="strength"><i data-icon="expand"></i></button></div>
+   <div id="versus"><div class="pairpick" id="legA"></div><button id="swap" title="调换两个题材" aria-label="调换两个题材"><i data-icon="flow"></i></button><div class="pairpick" id="legB"></div></div><div id="legend" hidden></div><div class="plot" id="sectorPlot" tabindex="0" role="img" aria-label="板块日内强度"></div>
+   <div class="thead sectors" id="sectorHead"></div><div class="scroll" id="sectorList"></div>
+  </section>
+  <section class="panel" id="flow">
+   <div class="title"><i data-icon="flow" class="mint"></i><h2>资金对流</h2><span class="note">主力净额 · 亿</span><span class="sp"></span><div class="seg" id="flowMode"><button data-span="0" class="on">全天</button><button data-span="5">近5分</button><button data-span="15">近15分</button></div><button class="icon expand" aria-label="放大资金对流" data-expand="flow"><i data-icon="expand"></i></button></div>
+   <div class="flowhead"><span class="red">净流入</span><span id="flowScope"></span><span class="green">净流出</span></div>
+   <div class="scroll" id="flowList"></div>
+  </section>
+ </div>
+</div>
+<footer><div class="feedname"><i data-icon="radio" class="mint"></i>盘面异动</div><div id="feed"></div><button id="sources" title="查看行情数据来源和更新状态">行情来源 <i data-icon="info"></i></button></footer>
+</main>
+<div id="loader"><div class="spinner"></div>正在同步行情…</div>
+<div id="tip" hidden></div><div id="toast" hidden role="status"></div>
+<dialog id="dialog"><div class="title"><h2 id="dialogTitle"></h2><span class="sp"></span><button class="icon" id="closeDialog" aria-label="关闭"><i data-icon="x"></i></button></div><div id="content"></div></dialog>
+<!--BOOT-->
+<script src="app.js"></script><script src="insights.js"></script></body></html>
