@@ -10,6 +10,7 @@ const money=v=>!ok(v)?'—':Math.abs(v)>=1e8?num(v/1e8,2)+'亿':Math.abs(v)>=1e4
 const yi=v=>ok(v)?num(v/1e8,v>=1e11?0:v>=1e10?1:2)+'亿':'—', pct=n=>ok(n)?sign(n,2)+'%':'—';
 const timeStr=t=>t?t.slice(0,2)+':'+t.slice(2,4):'—';
 const empty=t=>'<div class="empty">'+t+'</div>';
+const online=document.documentElement.hasAttribute('data-online');
 const local=window.SNAPSHOT, minCache=new Map(),pending=new Map(),folded=new Set(),flashes=new Map();
 const colors=['#4ed9cc','#689fff','#ffc368','#c498fe'];
 const ranks={theme:['ups',-1],up:['first',1],down:['last',-1],monitor:['event',-1],sector:['strength',-1]};
@@ -215,8 +216,9 @@ async function getMinutes(s){
  if(d&&d.day===day&&(d.points.at(-1)[0]==='15:00'||Date.now()-d.seen<24000))return;
  let done;pending.set(k,new Promise(resolve=>{done=resolve}));
  try{
-   let r=await fetch('/minutes?code='+c+'&day='+day,{signal:AbortSignal.timeout(12000)}),a=await r.json();
-   if(!r.ok||a.day!==day||a.code!==c||!a.points?.length)throw Error();
+   let r=online?null:await fetch('/minutes?code='+c+'&day='+day,{signal:AbortSignal.timeout(12000)});
+   let a=online?await window.RadarWeb.minutes(c,day):await r.json();
+   if((r&&!r.ok)||a.day!==day||a.code!==c||!a.points?.length)throw Error();
    if(data.day===day)minCache.set(c,{...a,seen:Date.now()})
  }catch{if(d)d.stale=true}
  finally{pending.delete(k);done()}
@@ -295,7 +297,7 @@ function modal(title,body){
  unhint();$('dialogTitle').textContent=title;$('content').innerHTML=body;$('dialog').showModal()
 }
 function explain(){
- modal('行情来源与口径',methodNotes()+'<p>交易日 <strong>'+h(data.day)+'</strong>　板块时标 '+timeStr(data.stamp)+'<br>最近采集 '+h(data.updated.slice(0,19).replace('T',' '))+'（北京时间）</p>'+
+ modal('行情来源与口径',methodNotes()+(online?'<p><strong>网页版</strong>　浏览器直接获取行情，电脑可以关机。封单对比使用当前标签页观测到的记录，关闭页面后停止采集。请保持设备时间准确。</p>':'')+'<p>交易日 <strong>'+h(data.day)+'</strong>　板块时标 '+timeStr(data.stamp)+'<br>最近采集 '+h(data.updated.slice(0,19).replace('T',' '))+'（北京时间）</p>'+
  '<p><strong>短线侠</strong>　<a target="_blank" rel="noopener" href="https://duanxianxia.com/#/">查看原页面 ↗</a><br>涨停播报提供个股主概念、首封、末封和封单额。板块“涨 / 炸”按当前显示范围内的主概念统计涨停与未回封，点击概念会同时匹配次要标签。板块表采用短线侠强度原值与主力净流入，5 分变化为当前值减去五个交易分钟前的值。流入和流出按净额分别排名，概念有交叉，无法追踪同一笔钱的去向。缺少可比样本时显示 —。</p>'+
  '<p><strong>东方财富</strong>　<a target="_blank" rel="noopener" href="https://quote.eastmoney.com/ztb/">查看股票池 ↗</a><br>补充市值、涨停价、炸板次数和跌停池。跌停时间为最后封板，跌停概念来自个股所属，优先展示匹配的板块中强度绝对值最大者。行情标签缺失时使用 F10 最新所属。概念并不表示跌停原因，点击个股详情可看全部标签。</p>'+
  '<p><strong>腾讯财经</strong>　<a target="_blank" rel="noopener" href="https://gu.qq.com/">查看行情 ↗</a><br>分时为同交易日分钟价，昼间休市已压缩，虚线标记涨跌停价。首封和回封按明细时间定位，分钟价可能漏掉分钟内的触板过程。缺失的市值也从同日行情补充。</p>'+
@@ -394,10 +396,12 @@ function initActions(){
 }
 async function sync(force=false){
  if(loading)return;
+ const started=Date.now();
  clearTimeout(refreshId);loading=true;$('refresh').classList.add('busy');$('refresh').disabled=true;
  try{
   let incoming;
   if(local)incoming=local.data;
+  else if(online)incoming=await window.RadarWeb.market(data);
   else{let r=await fetch('/market'+(force?'?now=1':''),{signal:AbortSignal.timeout(25000)});incoming=await r.json();if(!r.ok)throw Error(incoming.error)}
   if(data?.day!==incoming.day){minCache.clear();flashes.clear();selected='';filter=pinned='';folded.clear()}
   else for(let s of incoming.stocks){
@@ -412,10 +416,10 @@ async function sync(force=false){
  }catch(e){
   networkOK=false;console.warn(e);if(data)monitoring();
   if(data){$('warning').hidden=false;$('warning').textContent='连接中断，保留 '+data.day+' 最近快照，正在重试。';$('session').textContent='连接中断';$('session').className='session warn'}
-  else{$('loader').innerHTML=empty('暂未获取行情，请检查网络或启动本地服务。<button id="restart">重新连接</button>');$('restart').onclick=()=>sync(true)}
+  else{$('loader').innerHTML=empty('暂未获取行情，请检查网络连接。<button id="restart">重新连接</button>');$('restart').onclick=()=>sync(true)}
  }finally{
   loading=false;$('refresh').classList.remove('busy');$('refresh').disabled=false;
-  if(!local){const delay=(data?.next||10)*1000;nextAt=Date.now()+delay;refreshId=setTimeout(()=>sync(),delay)}
+  if(!local){const delay=Math.max(2000,(data?.next||10)*1000-(online&&data?.active?Date.now()-started:0));nextAt=Date.now()+delay;refreshId=setTimeout(()=>sync(),delay)}
  }
 }
 if(local){$('refresh').hidden=true;$('markettime').title='双击启动脚本可连接盘中行情'}

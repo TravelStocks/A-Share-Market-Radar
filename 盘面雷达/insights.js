@@ -162,7 +162,7 @@ function drawDual(){
   plot(el,traces,{money:mode==='money'})
  };
  draw(pair);
- if(local||!data.stamp||data.stamp<='0930'||pair.every(s=>Object.keys(s[mode]).length>=minutes(data.stamp)+1))return;
+ if(local||online||!data.stamp||data.stamp<='0930'||pair.every(s=>Object.keys(s[mode]).length>=minutes(data.stamp)+1))return;
  const day=data.day,stamp=data.stamp,ids=pairIds.join(',');
  fetch('/compare?day='+day+'&ids='+ids,{signal:AbortSignal.timeout(11000)}).then(r=>r.ok?r.json():null).then(r=>{
   if(!r||!dual||seq!==pairRequest||r.day!==day||r.stamp!==stamp||r.rows.map(x=>x.id).join(',')!==ids)return;
