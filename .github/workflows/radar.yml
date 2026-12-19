@@ -1,0 +1,98 @@
+name: Market archive and Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # UTC. Beijing 15:17, 16:43, 20:27 and the next morning at 07:16.
+    - cron: '17 7 * * 1-5'
+    - cron: '43 8 * * 1-5'
+    - cron: '27 12 * * 1-5'
+    - cron: '16 23 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: 'Verify sources and closing data only, without publishing'
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: market-radar-production
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Read and verify closing data
+        env:
+          TRIAL: ${{ inputs.trial }}
+        run: |
+          if [[ "$TRIAL" == true ]]; then
+            python3 -Bu online/archive.py --trial
+          else
+            python3 -Bu online/archive.py
+          fi
+      - name: Commit daily files
+        if: ${{ !inputs.trial }}
+        id: save
+        run: |
+          git add -- history/
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Archive closing dashboard $(python3 -c "import json; print(json.load(open('history/index.json'))[0]['day'])")"
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  site:
+    needs: archive
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && !inputs.trial &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+       needs.archive.outputs.changed == 'true' || github.event.schedule == '16 23 * * 1-5')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Prepare public assets
+        run: |
+          python3 -B online/build.py
+          mkdir -p _site/online _site/盘面雷达
+          cp index.html *收盘快照.html _site/
+          cp online/*.js _site/online/
+          cp 盘面雷达/{app.js,insights.js,style.css,concepts_seed.json} _site/盘面雷达/
+          cp -r history _site/
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: site
+    if: always() && !cancelled() && needs.site.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
