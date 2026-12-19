@@ -75,7 +75,7 @@ jobs:
           python3 -B online/build.py
           mkdir -p _site/online _site/盘面雷达
           cp index.html *收盘快照.html _site/
-          cp online/*.js _site/online/
+          cp online/*.js online/*.css _site/online/
           cp 盘面雷达/{app.js,insights.js,style.css,concepts_seed.json} _site/盘面雷达/
           cp -r history _site/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

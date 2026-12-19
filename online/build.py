@@ -12,7 +12,7 @@ def asset(name):
 
 
 template = (ui / 'index.html').read_text(encoding='utf-8')
-scripts = ['online/plates.js', 'online/east.js', 'online/tencent.js', 'online/market.js',
+scripts = ['online/plates.js', 'online/east.js', 'online/tencent.js', 'online/market.js', 'online/history.js',
            '盘面雷达/app.js', '盘面雷达/insights.js']
 policy = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
           "img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'self' "
@@ -22,6 +22,7 @@ policy = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inlin
 html = template.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-online>')
 html = html.replace('<title>', f'<meta http-equiv="Content-Security-Policy" content="{policy}">\n<title>')
 html = html.replace('href="style.css"', f'href="{asset("盘面雷达/style.css")}"')
+html = html.replace('</head>', f'<link rel="stylesheet" href="{asset("online/history.css")}">\n</head>')
 html = html.replace('<script src="app.js"></script><script src="insights.js"></script>',
                     '\n'.join(f'<script src="{asset(p)}"></script>' for p in scripts))
 if html.count('<script ') != len(scripts) or 'data-online' not in html or '?v=' not in html:

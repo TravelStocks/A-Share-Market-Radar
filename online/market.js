@@ -189,7 +189,9 @@
       return await refresh(previous);
     } catch (error) {
       if (previous && !previous.archive) throw error;
-      // The included offline file contains a JSON payload. Never execute its scripts.
+      // Prefer the latest verified close over the older bundled offline example.
+      if (!archive && window.RadarHistory) archive = await safe(window.RadarHistory.latest());
+      // Only extract JSON from the bundled example. Never execute its scripts.
       if (!archive) {
         const html = await read('./盘面雷达 · 2026-12-17 收盘快照.html',true);
         const marker = '<script>window.SNAPSHOT=', i = html.indexOf(marker), j = html.indexOf('</script>',i);

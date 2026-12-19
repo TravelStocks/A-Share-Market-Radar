@@ -11,7 +11,9 @@ const yi=v=>ok(v)?num(v/1e8,v>=1e11?0:v>=1e10?1:2)+'亿':'—', pct=n=>ok(n)?sig
 const timeStr=t=>t?t.slice(0,2)+':'+t.slice(2,4):'—';
 const empty=t=>'<div class="empty">'+t+'</div>';
 const online=document.documentElement.hasAttribute('data-online');
-const local=window.SNAPSHOT, minCache=new Map(),pending=new Map(),folded=new Set(),flashes=new Map();
+const replay=online&&window.RadarHistory.requested;
+let local=window.SNAPSHOT||(replay?{minutes:{}}:null);
+const minCache=new Map(),pending=new Map(),folded=new Set(),flashes=new Map();
 const colors=['#4ed9cc','#689fff','#ffc368','#c498fe'];
 const ranks={theme:['ups',-1],up:['first',1],down:['last',-1],monitor:['event',-1],sector:['strength',-1]};
 let data,base=[],shown=[],mon=[],sectors=[],selected='',selectedKind='',st=false,filter='',query='',upGroup=true,downGroup=false;
@@ -279,9 +281,9 @@ function render(){
  }
  let d=new Date(data.day+'T12:00:00+08:00');
  $('date').textContent=data.day+'  周'+'日一二三四五六'[d.getUTCDay()];
- $('session').textContent=local?'离线快照':data.stale?'快照':data.status;
+ $('session').textContent=replay?'历史收盘':local?'离线快照':data.stale?'快照':data.status;
  $('session').className='session '+(data.stale?'warn':!local&&data.active?'live':'');
- $('markettime').textContent='行情 '+timeStr(data.stamp);
+ $('markettime').textContent=(replay?'收盘 ':'行情 ')+timeStr(data.stamp);
  const warnings=[data.stale,...data.warnings].filter(Boolean);
  $('warning').textContent=warnings.join(' · ');$('warning').hidden=!warnings.length;
  $('st').setAttribute('aria-pressed',st);
@@ -297,12 +299,12 @@ function modal(title,body){
  unhint();$('dialogTitle').textContent=title;$('content').innerHTML=body;$('dialog').showModal()
 }
 function explain(){
- modal('行情来源与口径',methodNotes()+(online?'<p><strong>网页版</strong>　浏览器直接获取行情，电脑可以关机。封单对比使用当前标签页观测到的记录，关闭页面后停止采集。请保持设备时间准确。</p>':'')+'<p>交易日 <strong>'+h(data.day)+'</strong>　板块时标 '+timeStr(data.stamp)+'<br>最近采集 '+h(data.updated.slice(0,19).replace('T',' '))+'（北京时间）</p>'+
+ modal('行情来源与口径',methodNotes()+(online?'<p><strong>网页版</strong>　浏览器直接获取行情，电脑可以关机。云端在收盘后保存股票池、个股分时、板块强度和资金曲线。盘中封单对比依赖当前标签页采样，关闭页面后停止逐次观测。请保持设备时间准确。</p>':'')+'<p>交易日 <strong>'+h(data.day)+'</strong>　板块时标 '+timeStr(data.stamp)+'<br>最近采集 '+h(data.updated.slice(0,19).replace('T',' '))+'（北京时间）</p>'+
  '<p><strong>短线侠</strong>　<a target="_blank" rel="noopener" href="https://duanxianxia.com/#/">查看原页面 ↗</a><br>涨停播报提供个股主概念、首封、末封和封单额。板块“涨 / 炸”按当前显示范围内的主概念统计涨停与未回封，点击概念会同时匹配次要标签。板块表采用短线侠强度原值与主力净流入，5 分变化为当前值减去五个交易分钟前的值。流入和流出按净额分别排名，概念有交叉，无法追踪同一笔钱的去向。缺少可比样本时显示 —。</p>'+
  '<p><strong>东方财富</strong>　<a target="_blank" rel="noopener" href="https://quote.eastmoney.com/ztb/">查看股票池 ↗</a><br>补充市值、涨停价、炸板次数和跌停池。跌停时间为最后封板，跌停概念来自个股所属，优先展示匹配的板块中强度绝对值最大者。行情标签缺失时使用 F10 最新所属。概念并不表示跌停原因，点击个股详情可看全部标签。</p>'+
  '<p><strong>腾讯财经</strong>　<a target="_blank" rel="noopener" href="https://gu.qq.com/">查看行情 ↗</a><br>分时为同交易日分钟价，昼间休市已压缩，虚线标记涨跌停价。首封和回封按明细时间定位，分钟价可能漏掉分钟内的触板过程。缺失的市值也从同日行情补充。</p>'+
  '<p><strong>家数与金额</strong><br>已回封计入涨停。未回封指曾触及涨停、当前已打开。距板为涨停价除以现价再减一。封板率按涨停数除以涨停与未回封合计。封单额为当前封单资金，成交额为全天累计。顶部增减数字对照前一交易日同期，趋势线来自市场汇总，已回封线按当前回封股的末封时间累计。显示 ST 仅切换可用的个股明细。</p>'+
- '<p><strong>刷新与联动</strong><br>'+(local?'这是离线快照。使用启动脚本打开实时看板。':'页面打开时，交易期间每 10 秒请求更新，个股分钟价约 30 秒更新，休市时降低频率。上游延迟和刷新时点可能不同。')+'盘面异动采用已知封板记录，运行中检测到的炸板、翘板使用观测时刻。点击概念筛选相关股票，点击表头排序，按 Esc 退出放大或清除筛选。</p>')
+ '<p><strong>刷新与联动</strong><br>'+(replay?'这是历史收盘档案，分时与股票池均来自所选交易日。点击返回实时可恢复自动刷新。':local?'这是离线快照。使用启动脚本打开实时看板。':'页面打开时，交易期间每 10 秒请求更新，个股分钟价约 30 秒更新，休市时降低频率。上游延迟和刷新时点可能不同。')+'盘面异动采用已知封板记录，运行中检测到的炸板、翘板使用观测时刻。点击概念筛选相关股票，点击表头排序，按 Esc 退出放大或清除筛选。</p>')
 }
 function detail(){
  const s=current();if(!s)return;
@@ -400,6 +402,7 @@ async function sync(force=false){
  clearTimeout(refreshId);loading=true;$('refresh').classList.add('busy');$('refresh').disabled=true;
  try{
   let incoming;
+  if(replay&&!local.data)local=await window.RadarHistory.read(replay);
   if(local)incoming=local.data;
   else if(online)incoming=await window.RadarWeb.market(data);
   else{let r=await fetch('/market'+(force?'?now=1':''),{signal:AbortSignal.timeout(25000)});incoming=await r.json();if(!r.ok)throw Error(incoming.error)}
@@ -414,7 +417,9 @@ async function sync(force=false){
   $('refresh').title='最近采集 '+data.updated.slice(11,19)+' · '+data.next+' 秒轮询';
   if(force)toast(data.stale||'已更新至 '+data.day+' '+timeStr(data.stamp));
  }catch(e){
-  networkOK=false;console.warn(e);if(data)monitoring();
+  networkOK=false;console.warn(e);
+  if(replay){$('loader').hidden=false;window.RadarHistory.unavailable(e);return}
+  if(data)monitoring();
   if(data){$('warning').hidden=false;$('warning').textContent='连接中断，保留 '+data.day+' 最近快照，正在重试。';$('session').textContent='连接中断';$('session').className='session warn'}
   else{$('loader').innerHTML=empty('暂未获取行情，请检查网络连接。<button id="restart">重新连接</button>');$('restart').onclick=()=>sync(true)}
  }finally{
@@ -422,4 +427,5 @@ async function sync(force=false){
   if(!local){const delay=Math.max(2000,(data?.next||10)*1000-(online&&data?.active?Date.now()-started:0));nextAt=Date.now()+delay;refreshId=setTimeout(()=>sync(),delay)}
  }
 }
-if(local){$('refresh').hidden=true;$('markettime').title='双击启动脚本可连接盘中行情'}
+if(online)window.RadarHistory.install();
+if(local&&!replay){$('refresh').hidden=true;$('markettime').title='双击启动脚本可连接盘中行情'}
