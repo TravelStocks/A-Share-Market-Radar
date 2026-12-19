@@ -113,7 +113,8 @@
       const industry = text(d.hybk), name = text(d.n), price = num(d.p) / 1000 || null;
       const t = String(d.lbt || '').padStart(6,'0');
       result.push({code,name,kind:'down',st:isST(name),tags:labels,
-        tagSource:east.tagSource(code, day) || down.get(code)?.tagSource || (labels.length ? '东方财富 · 同日概念' : null),
+        tagSource:(archivedLabels?.day === day && archivedLabels.sources[code]) ||
+          east.tagSource(code, day) || down.get(code)?.tagSource || (labels.length ? '东方财富 · 同日概念' : null),
         group:group || (industry ? industry + ' · 行业' : '未分类'),reason:'',price,pct:num(d.zdp),
         first:'',last:d.lbt ? time(t.slice(0,2)+':'+t.slice(2,4)+':'+t.slice(4)) : '',
         count:num(d.oc),limit:price,cap:num(d.tshare),floatCap:num(d.ltsz),
@@ -122,12 +123,28 @@
     return result;
   }
 
-  let seed;
+  let seed, archivedLabels;
+  // The live page can display Friday's close over the weekend. Preserve the
+  // memberships that were captured on that trading day before asking F10.
+  async function closingLabels(day) {
+    if (archivedLabels?.day === day && Date.now() < archivedLabels.until) return archivedLabels.names;
+    const names = {}, sources = {};
+    const saved = await safe(window.RadarHistory.read(day));
+    for (const s of saved?.data.stocks || []) {
+      if (s.kind !== 'down' || !s.tags?.length) continue;
+      names[s.code] = s.tags;
+      sources[s.code] = s.tagSource || '当日收盘档案';
+    }
+    archivedLabels = {day, names, sources, until:Date.now() + (saved ? 3600000 : 180000)};
+    return names;
+  }
+
   async function downLabels(dt,day) {
     if (!dt || !Object.keys(dt).length) return {};
     if (!seed) seed = safe(read('./盘面雷达/concepts_seed.json'), {});
     const saved = await seed;
-    const known = saved.day === day ? saved.concepts : {};
+    const known = saved.day === day ? saved.concepts :
+      day < clock().today && window.RadarHistory ? await closingLabels(day) : {};
     const pending = Object.keys(dt).filter(c => !known[c]);
     return {...known, ...await east.concepts(pending, day)};
   }
