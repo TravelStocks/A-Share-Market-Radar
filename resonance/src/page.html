@@ -8,12 +8,17 @@
 <body>
 <header>
  <div class="identity"><svg width="33" height="33" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="19" cy="19" r="16" stroke="currentColor" stroke-width="2.6" stroke-dasharray="83 18" transform="rotate(-28 19 19)"/><circle cx="19" cy="19" r="9.3" stroke="currentColor" stroke-width="2.1" stroke-dasharray="45 14" transform="rotate(-21 19 19)" opacity=".75"/><path d="M19 19 33.7 4.3 34 13Z" fill="currentColor" opacity=".28"/><path d="M19 19 33 5" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/><circle cx="19" cy="19" r="3.6" fill="currentColor"/><circle cx="9" cy="26" r="2.6" fill="currentColor"/></svg><b>盘面雷达</b><i></i><h1>题材共振</h1></div>
- <div class="status"><span id="date"></span><button id="state" title="查看数据连接与计算口径"></button><span id="asof"></span></div>
+ <div class="status">
+  <button id="historyButton" title="选择历史交易日" aria-haspopup="dialog" aria-controls="historyDialog"><i data-icon="calendar"></i><span id="date"></span><span class="historyLabel">历史回看</span><i data-icon="chev"></i></button>
+  <button id="state" title="查看数据连接与计算口径"></button><span id="asof"></span>
+ </div>
  <div class="tools"><a href="https://travelstocks.github.io/A-Share-Market-Radar/" target="_blank" rel="noopener" class="tool home">原看板 <i data-icon="link"></i></a>
+ <button class="tool" id="backLive" hidden>回到实时</button>
  <button id="sound" aria-label="切换盘中异动声音提醒" aria-pressed="false" title="当前题材的涨跌停、炸板、超 5% 及全市跌停声音提醒" class="tool"></button>
  <button class="tool" aria-label="刷新行情" id="refresh" title="刷新行情"><i data-icon="refresh"></i></button>
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
 </header>
+<div id="archiveBar" hidden><div class="dayNav"><button id="older">‹ 上一日</button><button id="newer">下一日 ›</button></div><span id="archiveSummary"></span></div>
 <div id="warning" role="status" hidden></div>
 <main>
  <aside class="panel" id="rail">
@@ -70,6 +75,13 @@
  </div>
 </main>
 <dialog id="modal"><div class="head"><h2>数据与计算口径</h2><button id="closeHelp" class="tool" aria-label="关闭"><i data-icon="close"></i></button></div><div id="notes"></div></dialog>
+<dialog id="historyDialog" aria-labelledby="historyTitle">
+ <div class="head"><h2 id="historyTitle"><i data-icon="calendar"></i>历史回看</h2><button class="tool" id="closeHistory" aria-label="关闭历史回看"><i data-icon="close"></i></button></div>
+ <div class="archiveIntro">选择交易日，回放当天的题材分时和盘中异动。统计含 ST，股票按代码去重。</div>
+ <div id="historyStatus" role="status"></div>
+ <div id="historyDays"></div>
+ <div class="archiveIntro">收盘档案由 GitHub 每日归档。分笔不足时保留分钟数据。本机采样仅保存在当前浏览器，清除网站数据会删除本机记录。</div>
+</dialog>
 <div id="toast" hidden role="status"></div>
 <script>const BUNDLED=/*DATA*/;</script>
 <script>/*JS*/</script>

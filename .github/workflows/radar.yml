@@ -25,7 +25,7 @@ jobs:
   archive:
     if: github.ref == 'refs/heads/main' && github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 40
     permissions:
       contents: write
     outputs:
@@ -43,11 +43,18 @@ jobs:
           else
             python3 -Bu online/archive.py
           fi
+      - name: Check archive safeguards
+        run: python3 -B -m unittest discover -s resonance/src -p 'test_*.py'
+      - name: Save dated resonance sessions and collect missing trades
+        if: ${{ !inputs.trial }}
+        timeout-minutes: 16
+        continue-on-error: true
+        run: python3 -Bu resonance/src/close_archive.py --budget 600
       - name: Commit daily files
         if: ${{ !inputs.trial }}
         id: save
         run: |
-          git add -- history/
+          git add -- history/ resonance/history/index.json 'resonance/history/*.json.gz'
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -75,6 +82,7 @@ jobs:
           python3 -B online/build.py
           mkdir -p _site/online _site/盘面雷达 _site/resonance
           cp resonance/index.html _site/resonance/
+          cp -r resonance/history _site/resonance/
           cp index.html *收盘快照.html _site/
           cp online/*.js online/*.css _site/online/
           cp 盘面雷达/{app.js,insights.js,style.css,concepts_seed.json} _site/盘面雷达/

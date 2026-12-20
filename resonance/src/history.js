@@ -1,0 +1,151 @@
+/* The archive and the mutable live session never share an object or a data source. */
+function startHistory(){
+ const dialog=$('historyDialog'), status=$('historyStatus'), list=$('historyDays');
+ const base=location.protocol==='file:'?'https://travelstocks.github.io/A-Share-Market-Radar/resonance/history/':'./history/';
+ const validDay=day=>typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)&&day<=Model.clock().day;
+ const sourceName={cloud:'收盘档案',local:'本机采样',seed:'内置收盘档案'};
+ let entries=[],request=0,listing=0,controller,loading=false;
+ function route(day,source,replace=false){
+   const url=new URL(location.href);
+   if(day)url.searchParams.set('date',day);else url.searchParams.delete('date');
+   if(day&&source!=='cloud')url.searchParams.set('source',source);else url.searchParams.delete('source');
+   if(url.href!==location.href)try{history[replace?'replaceState':'pushState'](null,'',url)}catch{}
+ }
+ async function get(path,signal){
+   const r=await fetch(base+path,{cache:'no-store',signal});
+   if(!r.ok)throw Error('档案暂时无法读取');
+   let bytes=new Uint8Array(await r.arrayBuffer());
+   if(bytes[0]===31&&bytes[1]===139){
+     if(typeof DecompressionStream==='undefined')throw Error('请使用支持解压的新版浏览器');
+     const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+     return new Response(stream).json()
+   }
+   return JSON.parse(new TextDecoder().decode(bytes))
+ }
+ function check(day,data,source){
+   const x=data?.session,tape=data?.tape,local=source==='local';
+   if(!validDay(day)||x?.day!==day||!x.lines||!Object.keys(x.lines).length||
+      !/^\d\d:\d\d$/.test(x.stamp)||x.stamp>'15:00'||
+      !['up','down','yest'].every(k=>Array.isArray(x[k])&&x[k].every(r=>/^\d{6}$/.test(r.code)&&
+       typeof r.name==='string'&&(!r.tags||Array.isArray(r.tags))))||
+      (x.yest.length&&(!validDay(x.prevDay)||x.prevDay>=day))||
+      (!local&&(data.version!==1||x.stamp!=='15:00'||tape?.day!==day||!tape.stocks)))
+      throw Error('档案交易日或内容校验失败');
+   const codes=new Set([...x.up,...x.down,...x.yest].map(r=>r.code));
+   if(!local){
+     for(const [c,l] of Object.entries(x.lines)){
+       if(!codes.has(c)||!(l.base>0)||l.p?.length!==242||!(l.p[241]>0))throw Error('收盘分时不完整')
+     }
+     for(const [c,rows] of Object.entries(tape.stocks)){
+       if(!x.lines[c]||!Array.isArray(rows)||!rows.length||
+          !rows.every(([t,p],i)=>Number.isInteger(t)&&t>=34200&&t<=54000&&p>0&&(!i||rows[i-1][0]<=t)))
+         throw Error('分笔数据校验失败')
+     }
+   }
+   const fine=local?Object.values(x.lines).filter(l=>l.frames?.some(v=>v>0)||l.recentEdges?.length||l.alertSamples?.length).length:
+     Object.keys(tape.stocks).length;
+   const parts=[sourceName[source],local?'记录至 '+x.stamp:'分时 '+Object.keys(x.lines).length+'/'+codes.size+' 只',
+     fine?(local?'盘中采样 ':'分笔 ')+fine+' 只':local?'盘中日志':'仅分钟线',
+     x.prevDay&&x.yest.length?'昨封 '+x.yest.length+' 只':'缺昨封名单'];
+   if(x.warnings?.length)parts.push('部分数据缺失');
+   return {session:x,tape,source,fine:fine||local,summary:parts.join(' · ')}
+ }
+ function dayList(){
+   return entries.filter(e=>e.source===historical?.source).map(e=>e.day)
+ }
+ function navigation(){
+   const days=dayList(),i=days.indexOf(historical?.session.day);
+   for(const [id,offset] of [['older',1],['newer',-1]]){
+     const target=i<0?null:days[i+offset];
+     $(id).disabled=!target||loading;
+     $(id).title=target||'暂无更多档案';
+     $(id).onclick=()=>{if(target)openDay(target,historical.source)}
+   }
+ }
+ function draw(){
+   list.innerHTML=entries.map(e=>{
+     const local=e.source==='local',active=historical?.session.day===e.day&&historical?.source===e.source;
+     const coverage=local?'至 '+e.stamp+' · 采样 '+e.frames+' 只':e.ten?'分笔 '+e.ten+'/'+e.total+' 只':'仅分钟线';
+     const label=local?'本机采样':sourceName[e.source];
+     return '<button data-day="'+esc(e.day)+'" data-source="'+e.source+'" aria-current="'+active+'">'+
+       '<span><b>'+esc(e.day)+'</b><small>'+label+'</small></span><span>'+esc(coverage)+
+       '<small>'+esc(local?'监测 '+e.total+' 只':'分钟 '+e.minutes+'/'+e.total+' 只 · '+(e.yest?'昨封 '+e.yest+' 只':'无昨封档案'))+
+       '</small></span>'+icon('right')+'</button>'
+   }).join('');
+   navigation()
+ }
+ async function catalog(){
+   const ticket=++listing;
+   const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
+   const [cloud,local]=await Promise.all([get('index.json',ctrl.signal).catch(()=>null),localArchive.list()]);
+   clearTimeout(timeout);
+   if(ticket!==listing)return;
+   entries=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
+     .map(e=>({...e,source:'cloud'})):[];
+   if(!entries.length){
+     const total=Object.keys(BUNDLED.lines).length;
+     entries.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
+     if(!loading)status.textContent='云端目录暂不可用，可查看内置档案和本机记录。'
+   }else if(!loading&&status.textContent==='读取交易日…')status.textContent='';
+   entries.push(...local.filter(e=>validDay(e.day)).map(e=>({...e,source:'local'})));
+   entries.sort((a,b)=>b.day.localeCompare(a.day));
+   draw()
+ }
+ function cancel(){
+   ++request;controller?.abort();loading=false;navigation()
+ }
+ function back(replace=false){
+   cancel();route(null,null,replace);
+   if(dialog.open)dialog.close();
+   if(historical||!s)viewArchive(null)
+ }
+ async function openDay(day,source='cloud',fromUrl=false){
+   cancel();
+   const id=request;
+   loading=true;navigation();
+   status.textContent='正在读取 '+day+'…';
+   controller=new AbortController();
+   const ctrl=controller,timeout=setTimeout(()=>ctrl.abort(),12500);
+   try{
+     if(!validDay(day)||!['cloud','local','seed'].includes(source))throw Error('交易日或来源无效');
+     const data=source==='local'?{session:await localArchive.read(day),tape:null}:
+       source==='seed'?{version:1,session:structuredClone(BUNDLED),tape:TRADE_TAPE}:
+       await get(day+'.json.gz',ctrl.signal);
+     if(id!==request)return;
+     const record=check(day,data,source);
+     if(dialog.open)dialog.close();
+     viewArchive(record);
+     $('archiveSummary').textContent=record.summary;
+     $('archiveSummary').title=(record.session.warnings||[]).join(' · ');
+     route(day,source,fromUrl);status.textContent='';draw()
+   }catch(err){
+     if(id!==request)return;
+     const msg=day+' 读取失败。'+(err.name==='Error'?err.message:'请稍后重试。');
+     if(fromUrl)route(historical?.session.day,historical?.source,true);
+     if(!s)viewArchive(null);
+     if(dialog.open)status.textContent=msg;else toast(msg)
+   }finally{
+     clearTimeout(timeout);
+     if(id===request){loading=false;navigation()}
+   }
+ }
+ $('historyButton').onclick=()=>{
+   stop();status.textContent=entries.length?'':'读取交易日…';draw();dialog.showModal();catalog()
+ };
+ $('closeHistory').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{if(loading)cancel()});
+ list.onclick=e=>{
+   const b=e.target.closest('button[data-day]');
+   if(b)openDay(b.dataset.day,b.dataset.source)
+ };
+ $('backLive').onclick=()=>back();
+ function restore(){
+   const url=new URL(location.href),day=url.searchParams.get('date');
+   if(!day){back(true);return}
+   if(!s){$('date').textContent=day;$('state').textContent='读取中';dialog.showModal()}
+   openDay(day,url.searchParams.get('source')||'cloud',true);catalog()
+ }
+ dialog.addEventListener('close',()=>{if(!s)back(true)});
+ window.addEventListener('popstate',restore);
+ restore()
+}

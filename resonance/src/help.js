@@ -96,6 +96,7 @@
     <h3 class="rh-sec-hd">数据边界与回放须知</h3>
     <ul class="rh-list">
       <li class="rh-item rh-item-warn">
+        <p class="rh-p"><b>按日期回看　</b>点击顶部交易日选择收盘档案或当前浏览器的本机记录。回看期间本页暂停采样，点「回到实时」恢复。收盘档案按日保留，可在其他设备上打开。本机记录仅存于当前浏览器，清除网站数据会删除它。</p>
         <p class="rh-p"><b>采样覆盖范围　</b>优先使用成交明细，盘中约 10 秒轮询。仅有分钟价或采样不连续时，可能漏掉<span class="rh-ac">瞬时触板、秒炸板、秒回封与快速撬板</span>。状态结合涨跌停价和股池判断。</p>
       </li>
       <li class="rh-item rh-item-warn">

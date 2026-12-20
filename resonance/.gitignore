@@ -1,4 +1,6 @@
 src/tick_cache/
+src/__pycache__/
+history/*.tmp
 src/min-*.json
 src/*.png
 src/test.csv

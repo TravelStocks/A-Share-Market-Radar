@@ -3,19 +3,27 @@ function marketStream(seed,show,info,signal){
  const {clock,idx,index,times,eq}=Model;
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
  const pending=new Set(),lastFetch=new Map(),preferred=new Set(),tradeFetch=new Map();
- let loadingTrades=false,storageFull=false;
+ let loadingTrades=false,storageFull=false,archiveError=false;
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
    if(tmp&&tmp.day>=seed.day&&tmp.day<=clock().day&&Array.isArray(tmp.up)&&tmp.lines&&tmp.stamp)s=tmp;
  }catch{}
+ function keepDay(){
+   if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
+ }
+ keepDay();
  let paintJob;
  const schedule=()=>{if(!paintJob)paintJob=setTimeout(()=>{paintJob=0;show(s)},380)};
  function save(){
+   keepDay();
    try{localStorage.setItem(key,JSON.stringify(s));storageFull=false}catch{storageFull=true}
  }
  function tickStatus(){
-   info({network,busy,failures:storageFull?[...failures,'缓存空间不足，当前页保留采样']:failures,quoteTime,progress,paused,checked:slow})
+   const notes=[...failures];
+   if(storageFull)notes.push('浏览器缓存空间不足');
+   if(archiveError)notes.push('本机历史保存失败，请检查存储权限或可用空间');
+   info({network,busy,failures:notes,quoteTime,progress,paused,checked:slow})
  }
  const codes=()=>[...new Set([...s.up,...s.down,...s.yest].map(x=>x.code))];
  // Check concepts for the whole closing roster, including names absent from today's
@@ -279,6 +287,6 @@ function marketStream(seed,show,info,signal){
    }
  }
  return {get session(){return s},refresh,prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
-   start(){if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;show(s);refresh()},
-   stop(){paused=true;clearTimeout(timer)}}
+   start(){paused=false;if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;show(s);tickStatus();refresh()},
+   stop(){paused=true;clearTimeout(timer);clearTimeout(paintJob);paintJob=0}}
 }

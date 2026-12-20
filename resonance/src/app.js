@@ -10,6 +10,7 @@ const tones=['#ff956e','#87afff','#43d5ac'],names=['今日触板','昨封溢价'
 const ALL=3,displayOrder=[1,0,2];
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
+ calendar:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM7 2v4M17 2v4M3 10h18M7 14h3M14 14h3M7 17h3',
  layers:'M3 7l9-4 9 4-9 4-9-4zm0 5 9 4 9-4M3 17l9 4 9-4',
  info:'M12 11v5m0-9h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
  link:'M7 17 17 7M7 7h10v10',refresh:'M20 10a8 8 0 1 0-1 6M20 4v6h-6',
@@ -48,6 +49,7 @@ $('compare').onchange=()=>{
 };
 function toast(msg){clearTimeout(noticeId);$('toast').textContent=msg;$('toast').hidden=false;noticeId=setTimeout(()=>$('toast').hidden=true,3600)}
 const pendingNotices=[];
+let historical=null;
 function notify(e){pendingNotices.push(e)}
 function announce(){
  const batch=pendingNotices.splice(0);
@@ -62,6 +64,11 @@ function announce(){
 }
 function report(p){
  info=p;if(!s)return;
+ if(historical){
+   $('date').textContent=s.day;$('state').textContent='历史回放';$('state').className='archived';
+   $('asof').textContent=timeLabel(top);$('warning').hidden=true;
+   return
+ }
  const n=Model.clock(),err=p.failures||[],day=s.day===n.day,current=day&&n.active;
  $('date').textContent=s.day;
  const session=current?(n.hm<'09:30'?'集合竞价':n.hm<'15:00'?'交易时段':'收盘核对'):day&&n.hm>'11:30'&&n.hm<'13:00'?'午间休市':s.stamp==='15:00'?'已收盘':'最近快照';
@@ -73,8 +80,8 @@ function report(p){
  $('warning').textContent=msg.join('　·　');$('warning').hidden=!msg.length;
 }
 function rebuild(data){
- if(lastDay&&data.day!==lastDay){stop();seek=null;pin='';query='';$('filter').value='';theme='';tab=ALL;scope=3;highFirst()}
- s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,TRADE_TAPE);max=compiled.end;
+ if(lastDay&&data.day!==lastDay){stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
+ s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE);max=compiled.end;
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();announce()
 }
@@ -114,7 +121,7 @@ function calculate(){
  const color=new Map();let k=0;
  for(const r of sets.flat()){if(!color.has(r.code))color.set(r.code,palette[k++%palette.length]);r.color=color.get(r.code)}
  const stats=sets.map(rs=>timeline.stat(rs,max));
- cache={sets,stats,signals:timeline.signals(sets,stats,max)};stream.prefer(sets.flat())
+ cache={sets,stats,signals:timeline.signals(sets,stats,max)};if(!historical)stream.prefer(sets.flat())
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
 function render(){
@@ -129,7 +136,7 @@ function render(){
    const rows=groups[j];
    const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
    let sub=rows.length?details[j]:'暂无样本';
-   if(j===1&&!s.yest.length)sub='等待昨封名单';
+   if(j===1&&!s.yest.length)sub=historical?'无昨封档案':'等待昨封名单';
    if(count<rows.length)sub=count+'/'+rows.length+' 家有报价';
    const label=globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j];
    return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card '+(on[j]?'':'off')+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(stat.avg.slice(0,top+1),c,true,j)+'</button>'
@@ -161,7 +168,8 @@ function render(){
  ].filter(([,n])=>n).map(([what,n])=>what+' '+n).join(' · ');
  $('resolution').textContent=coverage;
  $('resolution').title='当前成分股家数。分笔为成交明细汇总，采样为实际报价，分钟为分钟源补缺，沿用表示格内无新价。';
- $('latest').textContent=seek==null?'最新分时':'回到最新';$('latest').disabled=seek==null;
+ $('latest').textContent=historical?(s.stamp==='15:00'?'回到收盘':'回到末尾'):seek==null?'最新分时':'回到最新';$('latest').disabled=seek==null;
+ $('latest').title=historical?'定位到当前档案的最后一格':'退出回放，跟随最新行情';
  $('play').disabled=!max;
  renderTable(groups);renderEvents(groups)
 }
@@ -300,7 +308,7 @@ function run(){
 }
 function help(){
  const lines=[...compiled.byCode.values()],n=lines.filter(l=>num(l.p?.[max])).length;
- const fresh=info.network?'已连接':'本地快照';
+ const fresh=historical?'历史回放':info.network?'已连接':'本地快照';
  $('notes').innerHTML='<div class="note"><p><b>'+s.day+'　'+fresh+'</b>　分时至 '+timeLabel(max)+'，该时刻有报价 '+n+' / '+lines.length+' 家。短线侠板块时标 '+esc(s.poolStamp||'—')+'，腾讯报价最新时标 '+esc(info.quoteTime||'—')+'。</p><p>昨日封板取 '+esc(s.prevDay||'待确认')+'。'+esc(s.prevSource||'盘面雷达收盘存档 · 短线侠题材')+'。今日触板以短线侠为主，东方财富补充涨停、炸板和跌停池。第一个标签可能是行业或按强度排在首位的概念。标签不能说明涨跌原因。</p><p>默认每 10 秒一格，可切回 1 分钟。近 15 分放大当前时点之前的分时，左右按钮逐格查看。分笔来自当日成交明细，每格显示截至该时刻的最近成交价，开盘和收盘以行情快照为准。采样为实际报价，分钟为历史分钟价，沿用表示该格缺少新报价，最多保留前价 50 秒。没有报价时留空。点击三张指标卡切换均线，点击成分股高亮全天轨迹。默认合并显示三组个股，按股票代码去重。点「昨日涨停股」可单看昨封股的分时。用题材名旁的对照菜单，单独把昨封、跌停或两者切至全市场。按「/」查找，按 Esc 退出回放。</p><p>按股票代码合并昨、今已知题材。昨封股从开盘起保留，即使今天没有触板或暂无报价。实盘在题材信息到达后补入，回放可能包含后来才确认的归属。「今触板」与「触跌停」从首次可见时刻起标记，炸板或撬开后仍保留。</p><p>「状态」显示所看时刻的状态。当前跌停股优先排在最上方。撬开后保留「触跌停」属性，回到原组。其余昨封股按昨日收盘连板数降序，同板数时优先显示今天仍封板的股票。点击表头仅调整组内顺序。「昨」显示昨天的连板数。今天封板时另列「今」的高度，炸板后仅保留昨日高度。</p><p>三条粗线均按各时刻已入组且有报价的样本等权计算。细线展示已入组个股从开盘起的走势，圆点标记首次可见的价格。入组会改变均值。图下红绿柱表示今触板组近 5 个交易分钟的同涨、同跌占比。两端均有数据且起点已入组才纳入。</p><p>可比样本至少 3 家，至少三分之二同向且平均涨跌幅变化达到 ±0.50 个百分点，才记录同步走强或回落。表中「10 秒变动」或「5 分变动」单位为百分点，图下共振统计仍使用 5 个交易分钟。5 分钟内至少 3 家首次触板时标为「集中触板」。昨封样本不少于 3 家且报价完整，平均溢价转到零轴另一侧并持续至少 1 分钟时标记回正或转负。图上三角形标记这些信号，点击「共振」列表查看对应时点。</p><p>「盘中异动」默认同时显示题材共振和成分股播报。相对昨收严格超过 +5% 或低于 −5% 时记录一次，持续超线不刷屏，回到区间内再突破会再次记录。顶部数字是此刻超线的股票数。开盘或入组时已经超线也会记录。点击异动可定位该分钟并高亮股票。</p><p>涨停、炸板、回封、跌停、撬板和再跌停按可核验时刻逐次记录。秒级异动按所选粒度定位到包含该事件的格末。名单按代码合并，同一股票跨题材也能触发。股池仅有次数的炸板单列，轮询与分钟价可能遗漏瞬间变化。阈值用于观察，未做收益验证。</p><p>股池给出首封或末封的秒级时刻，分笔或分钟价可能更早记录触板，撬板指价格离开跌停价。全市统计受 ST 开关影响，仅覆盖股池与已跟踪个股。行情中断或网页关闭期间可能遗漏已撬板个股。</p></div>'+window.radarHelp();
  $('modal').showModal();$('modal').scrollTop=0
 }
@@ -340,7 +348,7 @@ document.addEventListener('click',e=>{
    case 'choose':if(document.body.classList.contains('big'))expand();rail(true);break;
    case 'st':st=!st;rebuild(s);break;
    case 'primary':primary=!primary;rebuild(s);break;
-   case 'refresh':stream.refresh(true);break;
+   case 'refresh':if(!historical)stream.refresh(true);break;
    case 'play':run();break;
    case 'prevSlot':jump(top-1);break;
    case 'nextSlot':jump(top+1);break;
@@ -363,7 +371,7 @@ $('filter').oninput=e=>{query=e.target.value.trim();themes();$('themes').scrollT
 $('filter').onkeydown=e=>{if(e.key==='Enter'){const b=$('themes').querySelector('button');if(b)choose(b.dataset.theme)}};
 $('track').oninput=e=>jump(+e.target.value);
 document.addEventListener('keydown',e=>{
- if($('modal').open)return;
+ if($('modal').open||$('historyDialog').open||!s)return;
  if(e.key==='/'&&e.target!==$('filter')){e.preventDefault();if(document.body.classList.contains('big'))expand();rail(true)}
  if(e.key==='Escape'){
    if(document.body.classList.contains('railopen')||query){rail(false);query='';$('filter').value='';$('filter').blur();themes()}
@@ -372,6 +380,24 @@ document.addEventListener('keydown',e=>{
  }
 });
 set('sound',icon('mute'));
-const stream=marketStream(BUNDLED,rebuild,report,notify);
-stream.start();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(info.checked||0)>9000)stream.refresh()});
+const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)});
+function viewArchive(record){
+ stream.stop();stop();pendingNotices.length=0;info={};seek=null;pin='';tab=ALL;scope=3;highFirst();
+ $('events').scrollTop=0;$('toast').hidden=true;
+ historical=record;
+ $('backLive').hidden=$('archiveBar').hidden=!record;
+ $('sound').hidden=$('refresh').hidden=!!record;
+ const fineButton=document.querySelector('[data-step="10"]');
+ fineButton.disabled=!!record&&!record.fine;
+ fineButton.title=fineButton.disabled?'当日仅有分钟分时':'按 10 秒回放';
+ if(record){
+   const step=record.fine?Ten:Model;
+   timeline=step;({times,back,index,atLimit}=step);
+   rebuild(record.session)
+ }else{
+   timeline=Ten;({times,back,index,atLimit}=Ten);
+   stream.start()
+ }
+}
+startHistory();
+document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>9000)stream.refresh()});

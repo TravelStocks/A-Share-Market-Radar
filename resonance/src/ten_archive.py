@@ -1,118 +1,219 @@
-"""Build an optional, dated intraday trade tape. Backfill only fully verified stocks."""
-import argparse, concurrent.futures, gzip, json, pathlib, time, urllib.request
-from datetime import datetime
-root=pathlib.Path(__file__).resolve().parent
-session=json.loads((root/'session.json').read_text('utf8'))
-day=session['day']
-cache=root/'tick_cache'/day
-cache.mkdir(parents=True,exist_ok=True)
-def query(sym,page=None):
-    action='pagecount' if page is None else 'data'
-    url='https://stock.gtimg.cn/data/index.php?appn=detail&action='+action+'&c='+sym
-    if page is not None:url+='&p='+str(page)
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(url,timeout=8) as r:
-                body=r.read().decode('ascii').strip().rstrip(';')
-            key,payload=body.split('=',1)
-            assert key=='v_detail_'+('time_' if action=='pagecount' else 'data_')+sym,key
-            return json.loads(payload)
-        except Exception:
-            if attempt==2: raise
-            time.sleep(.8+attempt)
+"""Collect verified price changes for one closed session. Missing tapes stay missing."""
+import argparse
+import concurrent.futures as futures
+from datetime import date
+import gzip
+import json
+import math
+from pathlib import Path
+import re
+import time
+import urllib.request
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
 def seconds(hms):
-    h,m,s=map(int,hms.split(':'))
-    assert 0<=h<24 and 0<=m<60 and 0<=s<60
-    return 3600*h+60*m+s
-def dated_details(sym):
-    url='https://web.ifzq.gtimg.cn/appstock/app/dealinfo/getMingxiV2?code='+sym+'&limit=100&direction=1'
-    seq=None
-    records={}
-    while seq is None or seq>=0:
-        with urllib.request.urlopen(url+('' if seq is None else '&id='+str(seq)),timeout=8) as r:
-            d=json.load(r)['data']
-        assert str(d['date'])==day.replace('-','') and d['data'],'wrong or empty day'
-        topseq=int(d['data'][0].split('/')[0])
-        for line in d['data']:
-            i,t,v,*rest=line.split('/')
-            if seq is None:seq=int(i)
-            assert int(i)==seq and 0<=seq<50000 and float(v)>0,(seq,i)
-            stamp=seconds(t)
-            assert records.setdefault(stamp,float(v))==float(v),('conflicting prices',t)
-            seq-=1
-        # Different servers may assign different running sequence numbers. Use
-        # overlapping time windows and accept a repeated instant only if prices agree.
-        if seq>=0:seq=topseq-50
-        time.sleep(.14)
-    return [[t,records[t]] for t in sorted(records)]
-def paged_details(sym):
-    def index():
-        stamp,raw=query(sym)
-        assert str(stamp)==day.replace('-',''),stamp
-        return raw.split('|')
-    ranges=index()
-    records=[]
-    for i,span in enumerate(ranges):
-        if span[:8]>'15:00:10':break
-        time.sleep(.14)
-        page,raw=query(sym,i)
-        rows=[v.split('/') for v in raw.split('|')]
-        start,finish=span.split('~')
-        # The vendor updates after-hours trades independently of its page directory.
-        # Require the exact start, then either a matching end or a complete close.
-        assert page==i and rows[0][1]==start and (rows[-1][1]==finish or
-            (finish>='15:00:00' and any('15:00:00'<=r[1]<='15:00:10' for r in rows))), (i,span)
-        for r in rows:
-            assert int(r[0])==len(records) and float(r[2])>0,(i,r)
-            records.append([seconds(r[1]),float(r[2])])
-    assert ranges==index(),'date or page index changed'
-    return records
-def load(code):
-    sym=('sh' if code[0]=='6' else 'bj' if code[:2]=='92' else 'sz')+code
-    path=cache/(code+('.dated' if sym.startswith('bj') else '')+'.json.gz')
-    if path.exists():
-        with gzip.open(path,'rt') as f: return json.load(f)
-    records=dated_details(sym) if sym.startswith('bj') else paged_details(sym)
-    with gzip.open(path,'wt') as f: json.dump(records,f,separators=(',',':'))
-    return records
-def validate(code):
-    quotes=load(code)
-    l=session['lines'][code]
-    assert all(a[0]<=b[0] for a,b in zip(quotes,quotes[1:])), 'unordered'
-    auction=[v for t,v in quotes if 33900<=t<34200]
-    close=[v for t,v in quotes if 54000<=t<=54010]
-    assert not auction or auction[-1]==l['open'],('open',auction[-1:],l['open'])
-    assert not close or close[0]==l['p'][-1],('close',close[:1],l['p'][-1])
-    prev=None
-    result=[]
-    for t,v in quotes:
-        if not (34200<=t<=41405 or 46800<=t<=53825):continue
-        if l.get('up'):assert v<=l['up'] and v>=l['down'],v
-        if v!=prev:result.append([t,v])
-        prev=v
-    assert result and (auction or close),'no aligned trades'
-    return result
-def write(stocks):
-    out=root/'ten-sec.json'
-    tmp=out.with_suffix('.tmp')
-    tmp.write_text(json.dumps(dict(day=day,stocks=dict(sorted(stocks.items()))),separators=(',',':')),'utf8')
-    tmp.replace(out)
-def fetch(c):
-    try:return c,validate(c)
-    except Exception as err:return c,str(err) or repr(err)
-if __name__=='__main__':
-    args=argparse.ArgumentParser()
-    args.add_argument('--cached',action='store_true')
-    cfg=args.parse_args()
-    codes=sorted(session['lines'])
-    if cfg.cached:
-        codes=[c for c in codes if (cache/(c+('.dated' if c.startswith('92') else '')+'.json.gz')).exists()]
-    existing=root/'ten-sec.json'
-    old=json.loads(existing.read_text('utf8')) if existing.exists() else {}
-    stocks=old.get('stocks',{}) if old.get('day')==day else {}
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        for c,prices in pool.map(fetch,codes):
-            if isinstance(prices,list):
-                stocks[c]=prices
-            print(datetime.now().strftime('%T'),c,len(prices) if isinstance(prices,list) else prices,len(stocks),flush=True)
-    if stocks:write(stocks)
+    h, m, s = map(int, hms.split(':'))
+    require(0 <= h < 24 and 0 <= m < 60 and 0 <= s < 60, 'invalid time')
+    return 3600*h + 60*m + s
+
+
+class Source:
+    def __init__(self, day, deadline):
+        require(date.fromisoformat(day).isoformat() == day, 'invalid trade date')
+        self.day = day.replace('-', '')
+        self.deadline = deadline
+
+    def read(self, url):
+        for attempt in range(2):
+            remaining = self.deadline - time.monotonic()
+            if remaining < .25:
+                raise TimeoutError('time budget reached')
+            try:
+                with urllib.request.urlopen(url, timeout=min(8, remaining)) as response:
+                    return response.read()
+            except OSError:
+                if attempt or self.deadline - time.monotonic() < 1:
+                    raise
+                time.sleep(.5)
+
+    def query(self, sym, page=None):
+        action = 'pagecount' if page is None else 'data'
+        url = 'https://stock.gtimg.cn/data/index.php?appn=detail&action=' + action + '&c=' + sym
+        if page is not None:
+            url += '&p=' + str(page)
+        body = self.read(url).decode('ascii').strip().rstrip(';')
+        key, payload = body.split('=', 1)
+        require(key == 'v_detail_' + ('time_' if page is None else 'data_') + sym, 'wrong symbol')
+        return json.loads(payload)
+
+    def paged_details(self, sym):
+        def index():
+            stamp, raw = self.query(sym)
+            require(str(stamp) == self.day, 'wrong trade date')
+            return raw.split('|')
+
+        # The individual pages are undated. Check the dated directory on both
+        # sides of the fetch and match each page to its quoted time window.
+        ranges = index()
+        records = []
+        for i, span in enumerate(ranges):
+            start, finish = span.split('~')
+            if start > '15:00:10':
+                break
+            time.sleep(.14)
+            page, raw = self.query(sym, i)
+            rows = [v.split('/') for v in raw.split('|')]
+            # After-hours trades may change the end time on the closing page.
+            has_close = finish >= '15:00:00' and any('15:00:00' <= r[1] <= '15:00:10' for r in rows)
+            require(page == i and rows[0][1] == start and (rows[-1][1] == finish or has_close),
+                    'page window mismatch')
+            for row in rows:
+                require(int(row[0]) == len(records), 'missing trade')
+                records.append([seconds(row[1]), float(row[2])])
+        require(ranges == index(), 'page directory changed')
+        return records
+
+    def dated_details(self, sym):
+        url = 'https://web.ifzq.gtimg.cn/appstock/app/dealinfo/getMingxiV2?code=' + sym + '&limit=100&direction=1'
+        seq = None
+        records = {}
+        while True:
+            obj = json.loads(self.read(url + ('' if seq is None else '&id=' + str(seq))))['data']
+            require(str(obj['date']) == self.day and obj['data'], 'wrong or empty trading day')
+            top = int(obj['data'][0].split('/')[0])
+            if seq is None:
+                seq = top
+            for row in obj['data']:
+                number, stamp, value, *_ = row.split('/')
+                require(int(number) == seq and 0 <= seq < 50000, 'missing trade')
+                price = float(value)
+                require(records.setdefault(seconds(stamp), price) == price, 'conflicting trade prices')
+                seq -= 1
+            if seq < 0:
+                break
+            # Overlap windows to catch conflicting prices across servers.
+            seq = top - max(1, len(obj['data']) // 2)
+            time.sleep(.14)
+        return [[t, records[t]] for t in sorted(records)]
+
+
+def validate(quotes, line):
+    require(all(math.isfinite(v) and v > 0 for _, v in quotes), 'invalid price')
+    require(all(a[0] <= b[0] for a, b in zip(quotes, quotes[1:])), 'unordered trades')
+    auction = [v for t, v in quotes if 33900 <= t < 34200]
+    close = [v for t, v in quotes if 54000 <= t <= 54010]
+    require(auction and auction[-1] == (line.get('open') or line['p'][0]), 'missing or mismatched open')
+    require(close and close[0] == line['p'][-1], 'missing or mismatched close')
+    changes = []
+    morning = afternoon = False
+    for t, value in quotes:
+        if 34200 <= t <= 41405:
+            morning = True
+        elif 46800 <= t <= 53825:
+            afternoon = True
+        else:
+            continue
+        if line.get('up'):
+            require(value <= line['up'], 'price above limit')
+        if line.get('down'):
+            require(value >= line['down'], 'price below limit')
+        if not changes or value != changes[-1][1]:
+            changes.append([t, value])
+    require(morning and afternoon, 'incomplete trading day')
+    return changes
+
+
+def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=False):
+    """Extend already verified stocks for this day, without changing the input.
+
+    The scheduler passes only this day's existing stocks, never an undated cache.
+    The standalone CLI can also cache original trades under a date-specific path.
+    """
+    stocks = dict(existing)
+    source = Source(session['day'], time.monotonic() + budget_seconds)
+    lines = session['lines']
+
+    def fetch(code):
+        require(re.fullmatch('[0-9]{6}', code), 'invalid stock code')
+        market = 'sh' if code.startswith('6') else 'bj' if code.startswith('92') else 'sz'
+        suffix = '.dated.json.gz' if market == 'bj' else '.json.gz'
+        path = cache / session['day'] / (code + suffix) if cache else None
+        if path and path.is_file():
+            with gzip.open(path, 'rt') as f:
+                return validate(json.load(f), lines[code])
+        if cached_only:
+            return None
+        retrieve = source.dated_details if market == 'bj' else source.paged_details
+        quotes = retrieve(market + code)
+        changes = validate(quotes, lines[code])
+        if path:
+            path.parent.mkdir(exist_ok=True, parents=True)
+            tmp = path.with_suffix('.tmp')
+            with gzip.open(tmp, 'wt') as f:
+                json.dump(quotes, f, separators=(',', ':'))
+            tmp.replace(path)
+        return changes
+
+    codes = iter(sorted(lines.keys() - stocks.keys()))
+    failures = 0
+    pending = {}
+    pool = futures.ThreadPoolExecutor(max_workers=3)
+    try:
+        while True:
+            # Do not queue an entire market when a vendor is offline or has
+            # already rolled over. Finish every stock that is still in flight.
+            while len(pending) < 3 and failures < 6 and time.monotonic() < source.deadline:
+                code = next(codes, None)
+                if code is None:
+                    break
+                pending[pool.submit(fetch, code)] = code
+            if not pending:
+                break
+            remaining = max(0, source.deadline - time.monotonic())
+            finished, _ = futures.wait(pending, timeout=remaining, return_when=futures.FIRST_COMPLETED)
+            if not finished:
+                break
+            for job in finished:
+                code = pending.pop(job)
+                try:
+                    changes = job.result()
+                except Exception as error:
+                    failures += 1
+                    print('Tape unavailable', code, str(error)[:120], flush=True)
+                else:
+                    if changes:
+                        stocks[code] = changes
+                        failures = 0
+    finally:
+        # A slow DNS lookup can outlast the socket timeout. Return the completed
+        # tapes to the caller for persistence before waiting on such a lookup.
+        pool.shutdown(wait=not pending, cancel_futures=True)
+    return stocks
+
+
+def main():
+    args = argparse.ArgumentParser()
+    args.add_argument('--cached', action='store_true')
+    args.add_argument('--budget', type=int, default=1800)
+    cfg = args.parse_args()
+    root = Path(__file__).resolve().parent
+    session = json.loads((root / 'session.json').read_text('utf8'))
+    out = root / 'ten-sec.json'
+    old = json.loads(out.read_text('utf8')) if out.exists() else {}
+    existing = old.get('stocks', {}) if old.get('day') == session['day'] else {}
+    stocks = collect(session, existing, cfg.budget, cache=root / 'tick_cache', cached_only=cfg.cached)
+    print(session['day'], len(stocks), 'of', len(session['lines']), 'verified')
+    if stocks:
+        data = dict(day=session['day'], stocks=dict(sorted(stocks.items())))
+        tmp = out.with_suffix('.tmp')
+        tmp.write_text(json.dumps(data, separators=(',', ':'), allow_nan=False), 'utf8')
+        tmp.replace(out)
+
+
+if __name__ == '__main__':
+    main()
