@@ -1,0 +1,152 @@
+function graphView(goto){
+ const plot=$('plot'),cross=$('cross'),tip=$('tip'),el=$('graph');
+ let w,h,left,right,low,high,zero,base,bottom,X,Y,S,hover=-1,hoverY=-1,px=1;
+ function ctx(canvas){
+  const a=Math.round(w*px),b=Math.round(h*px);
+  if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
+  const c=canvas.getContext('2d');c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);return c
+ }
+ const mono='Consolas, monospace';
+ function draw(data){
+  S=data;w=el.clientWidth;h=el.clientHeight;if(!w||!h)return;
+  const small=w<600;
+  px=Math.min(window.devicePixelRatio||1,2.5);
+  const g=ctx(plot),n=S.end,{start,span}=S;
+  left=small?37:50;right=w-(small?48:67);bottom=h-78;zero=h-50;base=14;
+  const wide=right-left;
+  X=i=>left+wide*(i-start)/span;
+  let min=0,max=0;
+  const ext=v=>{for(let i=start;i<=n;i++)if(num(v[i])){min=Math.min(min,v[i]);max=Math.max(max,v[i])}};
+  S.stats.forEach((st,j)=>{if(S.on[j])ext(st.avg)});
+  S.lines.forEach(r=>ext(r.v));
+  let step=[.2,.5,1,2,2.5,5,10,20].find(v=>(max-min)/v<=6.5)||20;
+  if(max===min){step=2;max=4;min=-4}
+  high=Math.max(step,Math.ceil(max/step)*step);low=Math.min(-step,Math.floor(min/step)*step);
+  Y=v=>base+(high-v)/(high-low)*(bottom-base);
+  const line=(x1,y1,x2,y2,color,width=1,dash=[])=>{
+    g.beginPath();g.lineWidth=width;g.strokeStyle=color;g.setLineDash(dash);g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();g.setLineDash([])
+  };
+  function label(txt,x,y,color,align='left',size=12,font=mono){
+   g.font=size+'px '+font;g.fillStyle=color;g.textAlign=align;g.textBaseline='middle';g.fillText(txt,x,y)
+  }
+  const bg=g.createLinearGradient(0,base,0,bottom);
+  bg.addColorStop(0,'#fa836507');bg.addColorStop(.5,'#10192400');bg.addColorStop(1,'#2edb9908');
+  g.fillStyle=bg;g.fillRect(left,base,wide,bottom-base);
+  for(let k=Math.round(low/step);k<=Math.round(high/step);k++){
+    const v=Math.round(k*step*100)/100,y=Y(v);
+    line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#526276':'#263341',1,v===0?[5,4]:[2,4]);
+    label((v>0?'+':'')+v+'%',left-7,y,v===0?'#d5dfec':'#92a4ba','right',small?10:12);
+  }
+  const split=timeline.mid+.5,zoom=span<timeline.last;
+  const ticks=zoom?Array.from({length:small?4:6},(_,i)=>start+Math.round(i*span/(small?3:5))):
+    (small?[0,60,120,180,240]:[0,30,60,90,120,150,180,210,240]).map(m=>m===120?split:m*60/timeline.step+(m>120?1:0));
+  if(zoom&&split>start&&split<start+span)line(X(split),base,X(split),zero+17,'#486176',1,[5,5]);
+  for(const i of ticks){
+   const x=X(i);line(x,base,x,zero+17,i===split?'#3b4e61':'#20303e',1,i===split?[5,5]:[]);
+   label(i===split?(small?'午休':'11:30 / 13:00'):zoom?times[i]:times[i].slice(0,5),x,h-13,'#90a4ba','center',small?10:12);
+  }
+  const bars=S.stats[0].same;
+  line(left,zero,right,zero,'#364753');
+  label('同涨',left-8,zero-10,'#ed8889','right',11,'Microsoft YaHei');
+  label('同跌',left-8,zero+10,'#53cba3','right',11,'Microsoft YaHei');
+  label('100%',right+7,zero-12,'#8297ac','left',10);label('100%',right+7,zero+12,'#8297ac','left',10);
+  for(let i=start;i<=n;i++){
+    const {a,b,c}=bars[i];if(!c)continue;
+    let bw=Math.max(.7,wide/span*.76);
+    g.fillStyle='#ff787aa8';g.fillRect(X(i)-bw/2,zero-1,bw,-17*a/c);
+    g.fillStyle='#37c89caa';g.fillRect(X(i)-bw/2,zero+1,bw,17*b/c)
+  }
+  function curve(v,color,width,alpha=1,from=start,until=n,dash=[]){
+    g.strokeStyle=color;g.globalAlpha=alpha;g.lineWidth=width;g.lineJoin='round';g.lineCap='round';g.setLineDash(dash);
+    g.beginPath();let pen=false;
+    for(let i=from;i<=Math.min(until,n);i++){
+      if(!num(v[i])){pen=false;continue}
+      if(pen)g.lineTo(X(i),Y(v[i]));else{g.moveTo(X(i),Y(v[i]));g.lineTo(X(i)+.04,Y(v[i]))}
+      pen=true;
+    }g.stroke();g.setLineDash([]);g.globalAlpha=1;
+  }
+  function dot(x,y,color,r=3){
+    g.beginPath();g.fillStyle=color;g.arc(x,y,r,0,Math.PI*2);g.fill();g.strokeStyle='#0c1621';g.lineWidth=1.15;g.stroke();
+  }
+  for(const r of S.lines){
+    if(r.code===S.pin)continue;
+    const opacity=S.pin ?  .15:S.lines.length>40?.19:S.lines.length>12?.42:.77;
+    curve(r.v,r.color,1.25,opacity);
+    if(n===0&&num(r.v[0])&&!S.pin)dot(X(0),Y(r.v[0]),r.color,2.6);
+    if(S.lines.length<20&&r.j!==1&&num(r.v[r.first])&&r.first>=start&&r.first<=n&&!S.pin)dot(X(r.first),Y(r.v[r.first]),r.color,2.8)
+  }
+  const tags=[];
+  for(const j of [2,0,1]){
+    if(!S.on[j])continue;
+    const a=S.stats[j].avg,col=tones[j];
+    curve(a,'#0d1722',4.6,.77);curve(a,col,2.5,S.pin ? .66:1);
+    if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
+  }
+  for(const e of S.signals){
+    if(e.i>n||e.i<start)continue;
+    const j=e.kind.startsWith('溢价')?1:0,a=S.stats[j].avg[e.i];
+    if(!S.on[j]||!num(a))continue;
+    const x=X(e.i),y=Y(a),up=!['同步回落','溢价转负'].includes(e.kind),dy=up?1:-1;
+    g.beginPath();g.moveTo(x,y+dy*4);g.lineTo(x+4.6,y+dy*12);g.lineTo(x-4.6,y+dy*12);g.closePath();
+    g.fillStyle=e.kind==='集中触板'?'#ffcf74':up?'#ff777e':'#47d4ac';g.fill();
+    g.strokeStyle='#101924';g.lineWidth=1;g.stroke()
+  }
+  const focus=S.lines.find(r=>r.code===S.pin);
+  if(focus){
+    curve(focus.v,'#111b27',4.4);curve(focus.v,'#ffe293',2.3);
+    if(num(focus.v[n]))tags.push({y:Y(focus.v[n]),color:'#ffe293',value:focus.v[n]})
+  }
+  tags.sort((a,b)=>a.y-b.y);let p=base-22;
+  for(const t of tags){t.top=Math.max(p+21,t.y);p=t.top}
+  p=bottom+22;
+  for(const t of tags.reverse()){
+    t.top=Math.min(t.top,p-21);p=t.top;
+    const x=X(n);
+    dot(x,t.y,t.color,3.7);
+    if(Math.abs(t.top-t.y)>2)line(right,t.y,right+6,t.top,t.color);
+    g.fillStyle=t.color+'20';g.beginPath();g.roundRect(right+5,t.top-9,w-right-7,18,3);g.fill();
+    label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,t.color,'center',small?10:12)
+  }
+  if(n<timeline.last)line(X(n),base,X(n),zero+17,'#8ba7c3',1,[3,4]);
+  $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&s.avg.slice(0,n+1).some(num)));
+  $('noChart').textContent='当前时点暂无可画分时，可切换题材、图层或时间';
+  inspect(hover,hoverY)
+ }
+ function inspect(i,y){
+  const g=ctx(cross);hover=i;hoverY=y;
+  if(i<S.start||i>S.end||!w){tip.hidden=true;return}
+  const x=X(i);
+  g.strokeStyle='#829eb5';g.setLineDash([4,4]);g.beginPath();g.moveTo(x,base);g.lineTo(x,zero+20);
+  if(y>=base&&y<=bottom){g.moveTo(left,y);g.lineTo(right,y)}g.stroke();g.setLineDash([]);
+  const mark=(v,c)=>{
+    if(!num(v))return;g.beginPath();g.fillStyle=c;g.arc(x,Y(v),3.5,0,Math.PI*2);g.fill();g.strokeStyle='#0e1b25';g.stroke()
+  };
+  let html='<div><b>'+timeLabel(i)+'</b><span class="muted">较昨收</span></div>';
+  for(const e of S.signals.filter(e=>e.i===i))html+='<div style="color:#ffcf74">'+e.kind+'　'+esc(e.name)+'</div>';
+  displayOrder.forEach(j=>{
+    const s=S.stats[j];
+    if(!S.on[j])return;
+    mark(s.avg[i],tones[j]);html+='<div style="color:'+tones[j]+'"><span>'+(globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j])+' · '+s.n[i]+'</span><b class="num">'+pct(s.avg[i])+'</b></div>'
+  });
+  const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>(a.code===S.pin?-1:b.code===S.pin?1:Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y)));
+  stocks.slice(0,w<550?3:6).forEach((r,k)=>{
+    if(!k)mark(r.v[i],r.color);
+    const asof=timeline===Ten&&r.quality[i]===3?' · 沿用 '+Ten.hms(r.bucket[i]):'';
+    html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
+  });
+  const {a,b,c}=S.stats[0].same[i];
+  if(c)html+='<div class="sep">5 分钟 <span>'+a+' 涨 · '+b+' 跌 / '+c+'</span></div>';
+  tip.innerHTML=html;tip.hidden=false;
+  tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x+tip.offsetWidth+18<w?x+12:x-tip.offsetWidth-12))+'px';tip.style.top='4px'
+ }
+ const point=e=>{let b=el.getBoundingClientRect();return [Math.min(S.end,Math.max(S.start,S.start+Math.round((e.clientX-b.left-left)/(right-left)*S.span))),e.clientY-b.top]};
+ el.addEventListener('pointermove',e=>{if(S)inspect(...point(e))});
+ el.addEventListener('pointerleave',()=>inspect(-1,0));
+ el.addEventListener('click',e=>{if(S){goto(point(e)[0]);inspect(-1,0)}});
+ el.addEventListener('keydown',e=>{
+  if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
+  if(e.key==='Enter'&&hover>=0)goto(hover);if(e.key==='Escape')inspect(-1,0)
+ });
+ new ResizeObserver(()=>{if(S)draw(S)}).observe(el);
+ return draw
+}

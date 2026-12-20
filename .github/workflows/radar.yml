@@ -73,7 +73,8 @@ jobs:
       - name: Prepare public assets
         run: |
           python3 -B online/build.py
-          mkdir -p _site/online _site/盘面雷达
+          mkdir -p _site/online _site/盘面雷达 _site/resonance
+          cp resonance/index.html _site/resonance/
           cp index.html *收盘快照.html _site/
           cp online/*.js online/*.css _site/online/
           cp 盘面雷达/{app.js,insights.js,style.css,concepts_seed.json} _site/盘面雷达/

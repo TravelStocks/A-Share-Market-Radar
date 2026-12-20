@@ -1,0 +1,257 @@
+/* Keep the minute feed intact. Build a separate, right-closed trading clock for display. */
+function createModel(step=60){
+const fine=step===10,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
+const pad=n=>String(n).padStart(2,'0');
+const hms=x=>pad(Math.floor(x/3600))+':'+pad(Math.floor(x/60)%60)+':'+pad(x%60);
+const toSec=t=>+t.slice(0,2)*3600+(+t.slice(3,5))*60+(+t.slice(6,8)||0);
+const at=i=>i<=mid?34200+i*step:46800+(i-mid-1)*step;
+const times=Array.from({length:N},(_,i)=>hms(at(i)).slice(0,fine?8:5));
+const idx=new Map(times.map((t,i)=>[t,i]));
+function index(t,ceil=false){
+ if(!t)return -1;
+ const x=toSec(t);
+ if(x<=34200)return 0;
+ if(x>=54000)return last;
+ if(x>41400&&x<46800)return ceil?mid+1:mid;
+ const offset=x<46800?x-34200:x-46800;
+ return (x<46800?0:mid+1)+(ceil?Math.ceil(offset/step):Math.floor(offset/step));
+}
+const back=(i,n=5)=>i-n*perMinute-(i>mid&&i-n*perMinute<=mid?1:0);
+const fromMinute=i=>i*perMinute-(i>120?perMinute-1:0);
+const num=Number.isFinite;
+const eq=(a,b)=>num(a)&&num(b)&&b>0&&Math.abs(a-b)<.0001;
+const pct=(x,b)=>x>0&&b>0?(x/b-1)*100:null;
+// A quote exactly at 5% must stay inside, even if floating point division rounds up.
+const band=v=>!num(v)?null:v>5+1e-9?1:v< -5-1e-9?-1:0;
+const seconds=t=>t.length===5?t+':00':t;
+const mean=a=>a.length?a.reduce((v,x)=>v+x,0)/a.length:null;
+const norm=x=>String(x||'').trim().replace(/概念$/,'').replace(/\s+/g,'')||'未分类';
+const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
+ return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
+function compile(s,allowST=false,primary=false,archive=null){
+ const minuteStamp=seconds(s.stamp||'09:30');
+ const latest=fine&&s.asof>minuteStamp?s.asof:minuteStamp;
+ const cutoff=toSec(latest);
+ const byCode=new Map(),groups=new Map(),memberships=new Map(),events=[],end=index(latest,fine);
+ const eventIndex=t=>fine?index(t,true):Math.min(index(t,true),t?.slice(0,5)===times[end]?end:last);
+ const tape=fine&&archive?.day===s.day?archive.stocks:null;
+ function series(code,name,L){
+   const p=Array(N).fill(null),raw=[],quality=new Uint8Array(N),bucket=new Int32Array(N);
+   // 1 minute source, 2 live or trade observation, 3 last known price, 4 dated trade tape.
+   function sample(time,price,qualityCode,source){
+     if(!(price>0))return;
+     const x=toSec(time),i=eventIndex(time);
+     if(i<0||i>end||fine&&x>cutoff)return;
+     raw.push({i,time,price,source});
+     if(x>=bucket[i]){bucket[i]=x;p[i]=price;quality[i]=qualityCode}
+   }
+   const history=tape?.[code];
+   if(history){
+     if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
+     for(const [t,price] of history){
+       if(t>cutoff)break;
+       if(t>=34200)sample(hms(t),price,4,'腾讯成交明细')
+     }
+     sample('15:00:00',L.p?.[241],4,'收盘价');
+   }else{
+     for(let i=0;i<242;i++){
+       const v=L.p?.[i]??(fine?undefined:L.samples?.[i]);
+       if(v>0)sample(times[fromMinute(i)],v,1,L.p?.[i]?'分钟价':'盘中采样')
+     }
+     if(fine){
+       for(let i=0;i<=end;i++){
+         const price=L.frames?.[i];
+         if(price>0)sample(hms(at(i)-(L.delays?.[i]||0)),price,2,'10 秒采样')
+       }
+       for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
+       for(const [t,v] of L.alertSamples||[])sample(t,v,2,'实时采样')
+     }
+     if(L.tick?.time&&end<last&&(fine||L.tick.i===end))sample(L.tick.time,L.tick.price,2,'最新报价')
+   }
+   if(fine){
+     let prev=-1;
+     for(let i=0;i<=end;i++){
+       if(p[i]!=null){prev=i;continue}
+       // A verified full tape is stored as price changes. With a partial feed,
+       // carry only a known prior price for up to 50s, never interpolate a future trade.
+       if(prev>=0&&(history||i-prev<perMinute&&!(prev<=mid&&i>mid))){
+         p[i]=p[prev];quality[i]=history?4:3;bucket[i]=bucket[prev]
+       }
+     }
+   }
+   return {code,name,p,quality,bucket,raw,history:!!history,open:pct(L.open,L.base),v:p.map(x=>pct(x,L.base)),base:L.base}
+ }
+ const add=(key,j,a)=>{if(!groups.has(key))groups.set(key,[[],[],[]]);groups.get(key)[j].push(a)};
+ [s.up,s.yest,s.down].forEach((pool,j)=>{
+  for(const row of pool){
+   if(!allowST && /^(?:S?\*?ST|SST)/i.test(row.name))continue;
+   const code=row.code,L=s.lines[code]||{};
+   if(!byCode.has(code))byCode.set(code,series(code,row.name,L));
+   const data=byCode.get(code);
+   const limit=(j===0?L.up:j===2?L.down:null)||row.limit;
+   let first=0,at='',how='';
+   if(j!==1){
+    const evidence=[],dated=j===0?row.first:row.last;
+    if(dated)evidence.push([eventIndex(dated),dated,j===0?'短线侠或东财首封':'东财末封']);
+    const hit=data.raw.reduce((a,x)=>eq(x.price,limit)&&(!a||x.time<a.time)?x:a,null);
+    if(hit&&(!dated||hit.i<eventIndex(dated)))evidence.push([hit.i,seconds(hit.time),hit.source]);
+    if(row.observed)evidence.push([eventIndex(row.observed),row.observed,'盘中采样']);
+    if(!evidence.length)evidence.push([index(s.stamp||'15:00'),s.stamp||'15:00','本次股池']);
+    [first,at,how]=evidence.sort((a,b)=>a[0]-b[0]||a[1].localeCompare(b[1]))[0];
+   }
+   const labels=primary?(row.tags||[]).slice(0,1):[...(row.tags||[]),...(row.concepts||[])];
+   const tags=[...new Set((labels.length?labels:['未分类']).map(norm))];
+   const r={...row,...data,limit,tags,j,first,at,how,firstReported:row.first};
+   // A change of theme does not change a stock's history across the three pools.
+   if(!memberships.has(code))memberships.set(code,[]);
+   memberships.get(code)[j]=r;
+   add('全市场',j,r);for(const tag of tags)if(tag!=='全市场')add(tag,j,r);
+  }
+ });
+ // Yesterday's closing roster is fixed. A newly known theme adds membership from the
+ // open without moving today's first touch, duplicating prices or changing yesterday's tags.
+ for(const [up,prev,down] of memberships.values()){
+   if(!prev)continue;
+   for(const tag of [...(up?.tags||[]),...(down?.tags||[])]){
+     if(tag==='全市场'||tag==='未分类'||prev.tags.includes(tag))continue;
+     prev.tags.push(tag);
+     add(tag,1,prev);
+   }
+ }
+ // Replay actual observations in time order. A later minute bar cannot replace two
+ // distinct changes of state within that minute. Each stock has just one ±5% history.
+ const logs=new Map();
+ for(const e of s.log||[]){
+   if(!logs.has(e.c))logs.set(e.c,[]);
+   logs.get(e.c).push(e);
+ }
+ for(const [c,stock] of byCode){
+   const rows=memberships.get(c),L=s.lines[c]||{},points=[],{name,base}=stock;
+   const entry=rows.filter(Boolean).sort((a,b)=>a.first-b.first||a.at.localeCompare(b.at))[0];
+   const point=(time,price,source,extra={})=>{
+     if(!time)return;
+     const i=eventIndex(time);
+     if(i>=0&&i<=end&&(!fine||toSec(time)<=cutoff))points.push({time,i,price,source,...extra})
+   };
+   points.push(...stock.raw);
+   if(!fine)for(const [time,price] of L.alertSamples||[])point(time,price,'实时采样');
+   for(const j of [0,2]){
+     const r=rows[j];if(!r)continue;
+     point(r.at,r.limit,r.how,{j,hit:true,priority:-1});
+     if(r.last&&r.last>r.at&&r.last!==r.firstReported)
+       point(r.last,r.limit,'股池末封',{j,hit:true,lastSeal:true});
+     if(r.firstOpen)point(r.firstOpen,undefined,'股池首次观测到离板',{j,hit:false,priority:1});
+     // If the pool already shows a break and quotes are missing, record the
+     // observation without pretending we know the exact second of the break.
+     const state=atLimit(r,end,end);
+     if(state!=null&&r.first<=end&&(!num(stock.p[end])||!r.limit||r.liveState!=null)){
+       const t=[r.at,L.tick?.time||'',fine?latest:times[end],...(logs.get(c)||[]).filter(e=>e.j===j).map(e=>e.time)].filter(Boolean).sort().pop();
+       point(t,state?r.limit:stock.p[end],'最新股池或报价',{j,hit:state,priority:2})
+     }
+   }
+   for(const e of logs.get(c)||[])point(e.time,e.price,'实时采样',{j:e.j,hit:e.kind==='回封'||e.kind==='再跌停',priority:1});
+   points.sort((a,b)=>seconds(a.time).localeCompare(seconds(b.time))||(a.priority||0)-(b.priority||0));
+   let zone=0;
+   const state=[],breaks=[0,0,0],sealedAt=[];
+   for(const x of points){
+     const {time,i,source,price}=x,delta=pct(price,base);
+     if(i<entry.first)continue;
+     const note=(j,kind,change,type)=>events.push({c,name,i,j,time,source,kind,change,type});
+     for(const j of [0,2]){
+       const r=rows[j];
+       if(!r||i<r.first||seconds(time)<seconds(r.at))continue;
+       const hit=x.j===j?x.hit:x.j==null&&price>0&&r.limit>0?eq(price,r.limit):null;
+       if(hit==null||state[j]==null&&!hit)continue;
+       // A timestamped final reseal can survive a break shorter than a sample.
+       // Counts alone never create a timestamp. Keep a same-minute observation once.
+       const confirmedReseal=x.j===j&&x.lastSeal&&r.count>breaks[j]&&sealedAt[j]<i;
+       if(hit===state[j]&&!confirmedReseal)continue;
+       // The auction open and a 09:30:00 first seal can coexist. An opening price
+       // recorded at that same second is not evidence of a subsequent break.
+       if(!hit&&x.j==null&&seconds(time)===seconds(r.at))continue;
+       const kind=j===0?(hit?(state[j]==null?'涨停':'回封'):'炸板'):(hit?(state[j]==null?'跌停':'再跌停'):'撬板');
+       note(j,kind,hit?pct(r.limit,base):delta,'board');
+       if(hit)sealedAt[j]=i;else breaks[j]++;
+       state[j]=hit
+     }
+     if(entry.at&&seconds(time)<seconds(entry.at))continue;
+     const next=band(delta);
+     if(next==null||next===zone)continue;
+     zone=next;
+     if(zone)note(entry.j,zone>0?'涨超5%':'跌超5%',delta,'move')
+   }
+ }
+ if(!groups.size)groups.set('全市场',[[],[],[]]);
+ return {groups,events,byCode,memberships,end,latest,hasYesterday:s.yest.length>0};
+}
+function visible(r,i,top){return r.first<=i||(!fine&&i===top&&i<last&&r.first===i+1&&r.at.slice(0,5)===times[i])}
+function stat(rows,end){
+ const avg=[],n=[],same=[],moves=[],events=[]; let state='';
+ for(let i=0;i<=end;i++){
+  const k=back(i),values=[],changes=[];
+  for(const r of rows){
+   if(!visible(r,i,end)||!num(r.v[i]))continue;
+   values.push(r.v[i]);
+   if(k>=r.first&&num(r.v[k]))changes.push(r.v[i]-r.v[k]);
+  }
+  avg.push(mean(values));n.push(values.length);
+  const a=changes.filter(x=>x>.0001).length,b=changes.filter(x=>x<-.0001).length,
+   c=changes.length,d=mean(changes);
+  same.push({a,b,c,d});
+  const flag=c<3?'':a/c>=2/3&&d>=.5?'同步走强':b/c>=2/3&&d<=-.5?'同步回落':'';
+  moves.push(flag);
+  if(flag&&flag!==state)events.push({i,time:times[i],kind:flag,source:'5 分钟同样本',j:3,name:(flag==='同步走强'?a:b)+' / '+c+' 家',d});
+  state=flag;
+ }
+ return {avg,n,same,moves,events}
+}
+function signals(sets,stats,end){
+ const out=[...stats[0].events],y=stats[1];
+ let burst=false,confirmed=0;
+ for(let i=0;i<=end;i++){
+   const k=back(i),n=sets[0].filter(r=>r.first>k&&r.first<=i).length;
+   if(n>=3&&!burst)out.push({i,time:times[i],j:3,kind:'集中触板',name:n+' 家首触',source:'近 5 个交易分钟至少 3 家首次触板'});
+   burst=n>=3;
+   // Going through zero is confirmed on the second observation, with unchanged constituents.
+   if(i<perMinute||!num(y.avg[i])||y.n[i]!==sets[1].length||y.n[i]<3)continue;
+   const sign=Math.sign(y.avg[i]);
+   if(!sign||!y.avg.slice(i-perMinute,i).every((v,k)=>Math.sign(v)===sign&&y.n[i-perMinute+k]===y.n[i]))continue;
+   if(confirmed&&confirmed!==sign)out.push({i,time:times[i],j:3,kind:sign>0?'溢价回正':'溢价转负',name:(y.avg[i]>0?'+':'')+y.avg[i].toFixed(Math.abs(y.avg[i])<.005?4:2)+'%',source:'昨封股等权溢价连续两分钟在零轴另一侧'});
+   confirmed=sign
+ }
+ return out.sort((a,b)=>a.i-b.i)
+}
+const atLimit=(r,i,latest)=>{
+ if(r.j===1)return null;
+ if(i===latest&&r.unknown)return null;
+ if(i===latest&&r.liveState!=null)return r.liveState;
+ if(num(r.p[i])&&r.limit>0)return eq(r.p[i],r.limit);
+ if(i===latest)return r.j===0?r.sealed:!r.opened;
+ return null
+};
+function stockInfo(market,code,i,latest){
+ const [up,prev,down]=market.memberships.get(code)||[];
+ const touched=up&&visible(up,i,latest),fell=down&&visible(down,i,latest);
+ const attrs=[];
+ if(prev)attrs.push('昨封板');
+ if(touched)attrs.push('今触板');
+ if(fell)attrs.push('触跌停');
+ const count=n=>Number.isSafeInteger(n)&&n>0?n:null;
+ const yesterdayHeight=count(prev?.boards);
+ // A DT record's boards field counts consecutive limit-downs. Never use it here.
+ // In replay, never look ahead to the closing streak or final sealing state.
+ const atUp=touched&&atLimit(up,i,latest)===true;
+ let todayHeight=null;
+ if(atUp){
+   const reported=i===latest&&up.sealed?count(up.boards):null;
+   todayHeight=reported||(yesterdayHeight?yesterdayHeight+1:
+     !prev&&market.hasYesterday?1:null);
+ }
+ const height=todayHeight||yesterdayHeight;
+ const boardLabel=(prefix,n)=>n?prefix+(n===1?'首板':n+'连板'):'';
+ const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
+ return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
+}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,stat,signals,visible,atLimit,num,norm,stockInfo}
+}
+const Model=createModel(60),Ten=createModel(10);

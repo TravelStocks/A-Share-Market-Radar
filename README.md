@@ -4,6 +4,10 @@
 
 ## [打开在线看板 ↗](https://travelstocks.github.io/A-Share-Market-Radar/)
 
+[打开 10 秒题材共振雷达 ↗](https://travelstocks.github.io/A-Share-Market-Radar/resonance/) · [使用说明与源码](./resonance/)
+
+按题材叠加昨封板、今日触板与触跌停个股的分时，点击异动定位回放。支持 10 秒和 1 分钟切换，可放大最近 15 个交易分钟。
+
 手机或电脑可直接访问，无需安装 Python 或保持家里的电脑开机。网页由 GitHub Pages 托管，行情由正在访问的浏览器直接请求。交易日和时刻按北京时间显示，请保持设备时间准确。
 
 - 实时版的五分钟封单变化使用当前标签页的同日样本。关闭页面后停止盘中采样，切到后台或锁屏可能暂停刷新。

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>题材共振 · 盘面雷达</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%2324c8bc'/%3E%3Cpath d='M4 13h4l3-7 3 12 3-6h4' fill='none' stroke='%2308171f' stroke-width='2'/%3E%3C/svg%3E">
+<style>/*STYLE*/</style></head>
+<body>
+<header>
+ <div class="identity"><svg width="33" height="33" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="19" cy="19" r="16" stroke="currentColor" stroke-width="2.6" stroke-dasharray="83 18" transform="rotate(-28 19 19)"/><circle cx="19" cy="19" r="9.3" stroke="currentColor" stroke-width="2.1" stroke-dasharray="45 14" transform="rotate(-21 19 19)" opacity=".75"/><path d="M19 19 33.7 4.3 34 13Z" fill="currentColor" opacity=".28"/><path d="M19 19 33 5" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/><circle cx="19" cy="19" r="3.6" fill="currentColor"/><circle cx="9" cy="26" r="2.6" fill="currentColor"/></svg><b>盘面雷达</b><i></i><h1>题材共振</h1></div>
+ <div class="status"><span id="date"></span><button id="state" title="查看数据连接与计算口径"></button><span id="asof"></span></div>
+ <div class="tools"><a href="https://travelstocks.github.io/A-Share-Market-Radar/" target="_blank" rel="noopener" class="tool home">原看板 <i data-icon="link"></i></a>
+ <button id="sound" aria-label="切换盘中异动声音提醒" aria-pressed="false" title="当前题材的涨跌停、炸板、超 5% 及全市跌停声音提醒" class="tool"></button>
+ <button class="tool" aria-label="刷新行情" id="refresh" title="刷新行情"><i data-icon="refresh"></i></button>
+ <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
+</header>
+<div id="warning" role="status" hidden></div>
+<main>
+ <aside class="panel" id="rail">
+   <div class="railhead"><h2><i data-icon="layers"></i>题材监测</h2><button id="primary" title="在多标签匹配和仅第一标签间切换">多标签</button><button id="closeRail" class="mobile tool" aria-label="关闭题材"><i data-icon="close"></i></button></div>
+   <div class="search"><i data-icon="search"></i><input id="filter" type="search" autocomplete="off" aria-label="搜索题材、个股或代码" placeholder="题材 / 个股 / 代码"><kbd>/</kbd></div>
+   <div class="cols colhdr"><span>题材</span><button data-order="0">触板</button><button data-order="1">昨封</button><button data-order="2">跌停</button></div>
+   <div id="market"></div><div id="themes"></div>
+   <div class="railfoot"><span id="numTheme"></span><button id="st" aria-pressed="false"><em></em>包含 ST</button></div>
+ </aside>
+ <div id="scrim" hidden></div>
+ <div class="desk">
+   <section id="mainchart" class="panel">
+    <div class="head graphhead">
+     <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
+      <select aria-label="昨封与跌停对照范围" id="compare" title="对照范围只影响昨封股和跌停股">
+       <option value="0">同题材对照</option><option value="1">全市昨封</option><option value="2">全市跌停</option><option value="3">全市昨封和跌停</option>
+      </select></div>
+     <div class="display">
+      <div class="segments" id="mode"><button data-mode="1">全部个股</button><button data-mode="3">昨日涨停股</button><button data-mode="0">今日触板股</button><button data-mode="2">仅均线</button></div>
+      <button id="expand" class="tool" title="放大图表" aria-label="放大图表"><i data-icon="expand"></i></button>
+     </div>
+    </div>
+    <div class="cards" id="cards"></div>
+    <div class="subbar"><div class="subleft"><span id="breadth"></span><span id="strength"></span></div><button id="pin" hidden></button><div class="subright" id="coverage"></div></div>
+    <div id="graph" tabindex="0" aria-label="个股与分组均涨幅。左右键按所选粒度查看，回车定位回放"><canvas id="plot"></canvas><canvas id="cross"></canvas><div id="tip" hidden></div><div id="noChart" hidden></div></div>
+    <div class="player">
+     <button class="play" id="play" aria-label="播放分时回放" title="播放或暂停"><i data-icon="play"></i></button>
+     <button id="prevSlot" class="slot" aria-label="上一格" title="上一格" data-icon="right"></button>
+     <b id="moment"></b>
+     <button id="nextSlot" class="slot" aria-label="下一格" title="下一格" data-icon="right"></button>
+     <input type="range" min="0" max="1441" value="1441" step="1" id="track" aria-label="定位到交易时刻">
+     <div id="granularity" class="segments" aria-label="时间粒度"><button data-step="10">10 秒</button><button data-step="60">1 分钟</button></div>
+     <button id="zoomTime" aria-pressed="false" title="放大查看当前时点之前的 15 个交易分钟">近 15 分</button>
+     <span id="resolution" class="muted"></span>
+     <button id="speed" title="每秒回放格数">5×</button><button id="latest" title="退出回放，跟随最新行情">回到最新</button>
+    </div>
+   </section>
+   <div class="lower">
+    <section class="panel members">
+     <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount" title="当前跌停股最先，其次为其余昨封股。昨封数包含正在跌停的昨封股。点击表头在组内排序。"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
+     <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
+    </section>
+    <section class="panel monitor">
+     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
+     <div class="segments" id="scope" aria-label="异动类型">
+      <button data-scope="3">全部</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
+     </div>
+     <div id="ticker"></div>
+     <details id="untimed" hidden><summary></summary><div></div></details>
+     <div id="events" aria-label="盘中异动明细，按时间倒序"></div>
+    </section>
+   </div>
+   <footer><span>北京时间 · 全部涨跌幅以昨收为基准 · 点击曲线或异动定位回放</span><span>仅供观察 · <a href="https://duanxianxia.com/#/" target="_blank" rel="noopener">短线侠</a> / 盘面雷达 / 东方财富 / 腾讯财经</span></footer>
+ </div>
+</main>
+<dialog id="modal"><div class="head"><h2>数据与计算口径</h2><button id="closeHelp" class="tool" aria-label="关闭"><i data-icon="close"></i></button></div><div id="notes"></div></dialog>
+<div id="toast" hidden role="status"></div>
+<script>const BUNDLED=/*DATA*/;</script>
+<script>/*JS*/</script>
+</body></html>

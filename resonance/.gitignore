@@ -1,0 +1,6 @@
+src/tick_cache/
+src/min-*.json
+src/*.png
+src/test.csv
+src/cold.html
+src/node_modules/
