@@ -139,6 +139,7 @@ function announce(){
    alerts.push({...e,market,change})
  }
  if(!alerts.length)return;
+ RiskRail.remember(alerts);
  presentAlerts(alerts)
 }
 function report(p){
@@ -263,7 +264,7 @@ function render(){
  $('latest').textContent=historical?(s.stamp==='15:00'?'回到收盘':'回到末尾'):seek==null?'最新分时':'回到最新';$('latest').disabled=seek==null;
  $('latest').title=historical?'定位到当前档案的最后一格':'退出回放，跟随最新行情';
  $('play').disabled=!max;
- renderTable(groups);renderEvents(groups)
+ renderTable(groups);renderEvents(groups);RiskRail.draw()
 }
 
 function rowAt(source){
@@ -434,8 +435,9 @@ function help(){
    '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
    '<p><b>个股预警</b>　相对昨收跌幅达到 5% 进入深水，回升至跌幅小于 4.5% 后允许再次提醒。跌停按实际跌停价和行情记录单独判断。</p>'+
    '<p><b>集体负反馈</b>　任一条件满足即预警。① 至少 20 只下跌且有价股平均跌幅达到 2%。② 近 5 个交易分钟至少 20 只回落且可比股平均回落至少 1 个百分点。③ 至少 6 只深水或 3 只仍跌停。</p>'+
-   '<p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮和集体负反馈响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p>'+
-   '<p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮和集体负反馈显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，深水显示 7 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
+   '<p><b>负面信号</b>　图表右栏按时间倒序保留当前题材、交易计划和情绪核心的风险记录。点记录跳到触发时刻，点「回到最新」或「回到收盘」查看后续。回放只列出截至所选时刻的信号。手机上列表位于图表下方。</p>'+
+   '<p><b>声音提醒</b>　点页头「声音关」开启，开关在本浏览器保存。正面提示一声。多次点击「试听」可依次试听一般走弱两声、深水或跌超 5% 四声、跌停或再跌停六声、计划退潮或集体负反馈十声。高风险会打断低风险提示。同批信号只播放最紧急的一档。实时和回放均生效。</p>'+
+   '<p><b>大字提醒</b>　异动在屏幕中央出现并淡出，负面信号放大显示。计划退潮和集体负反馈显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，深水显示 7 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。关闭大字或声音仍保留负面记录。</p></div>');
  $('modal').showModal();$('modal').scrollTop=0
 }
 function download(){
@@ -453,6 +455,7 @@ document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
+ if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);

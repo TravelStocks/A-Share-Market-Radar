@@ -1,0 +1,74 @@
+// Real dated fixtures, with every browser request intercepted before it leaves the machine.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
+const read=name=>fs.readFileSync(path.join(root,name));
+const roster=JSON.parse(read('hot/2026-12-22.json'));
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
+  p.on('pageerror',e=>errors.push(String(e)));p.setDefaultTimeout(7000);
+  await p.clock.install({time:new Date('2026-12-22T15:30:00Z')});
+  await p.route('**/*',route=>{
+   const url=new URL(route.request().url());
+   if(url.origin==='https://radar.test'){
+    const rel=url.pathname.replace('/resonance/','');
+    if(!rel)return route.fulfill({body:read('index.html'),contentType:'text/html; charset=utf-8'});
+    if(['history/index.json','history/2026-12-22.json.gz','hot/latest.json','hot/2026-12-22.json'].includes(rel))
+     return route.fulfill({body:read(rel),contentType:rel.endsWith('.gz')?'application/octet-stream':'application/json'});
+   }
+   return route.abort()
+  });
+  const $=q=>p.locator(q),click=q=>$(q).click();
+  const rows=$('#riskList button[data-kind][data-risk]');
+  const channel=key=>click('#riskRail [data-channel="'+key+'"]');
+  await p.goto(base+'?date=2026-12-22');
+  await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
+  await $('#hotSummary').filter({hasText:'30/30'}).waitFor();
+  await rows.first().waitFor();
+  const full=await rows.allTextContents();assert(full.length>0);
+  const allowed=new Set(['退潮预警','集体负反馈','跌停','再跌停','深水','跌超5%','炸板','同步回落','溢价转负']);
+  assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>allowed.has(k)));
+  await click('#scope [data-scope="4"]');
+  assert.deepEqual(await rows.allTextContents(),full,'ordinary event filter must not change risk history');
+  await click('#largeAlerts');
+  assert.equal(await $('#largeAlerts').getAttribute('aria-pressed'),'false');
+  assert.deepEqual(await rows.allTextContents(),full,'turning off transient notices must retain risk records');
+  await click('#largeAlerts');
+  for(const key of ['theme','plan','hot']){
+   await channel(key);assert(await rows.count()>0,key+' has dated risk history');
+   if(key==='plan')assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>k==='退潮预警'));
+   if(key==='hot')assert((await rows.allTextContents()).some(t=>roster.stocks.some(s=>t.includes(s.name))))
+  }
+  const row=rows.filter({hasText:'跌停'}).filter({hasText:'国光电器'}).first();
+  const text=await row.innerText(),eventTime=text.match(/\b\d{2}:\d{2}(?::\d{2})?\b/)?.[0];
+  assert(eventTime,'risk record exposes its event time');
+  await row.click();await $('#spotlight').waitFor();
+  assert.match(await $('#spotlight').innerText(),/异动回放/);
+  assert.match(await $('#pin').innerText(),/国光电器/);
+  const time=await $('#moment').innerText();
+  const sec=t=>t.split(':').reduce((n,v)=>n*60+Number(v),0)*(t.length===5?60:1);
+  assert(sec(time)>=sec(eventTime)&&sec(time)-sec(eventTime)<10,'replay locates containing chart bucket');
+  const popup=await $('#flashes article').first().boundingBox();
+  assert(Math.abs(popup.x+popup.width/2-720)<4,'risk popup is centered');
+  await click('#clearFlash');
+  await channel('all');
+  const layout=async width=>{
+   await p.setViewportSize({width,height:1000});
+   const graph=await $('#graph').boundingBox(),rail=await $('#riskRail').boundingBox();
+   if(width===1440)assert(rail.x>=graph.x+graph.width-1,'desktop risk column is beside chart');
+   else assert(rail.y>=graph.y+graph.height-1,'mobile risk column flows below chart');
+   const bad=await $('html,#riskRail,#riskList').evaluateAll(es=>es.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.id||e.tagName));
+   assert.deepEqual(bad,[],'no horizontal overflow at '+width)
+  };
+  await layout(1440);await layout(390);
+  await $('#track').evaluate(el=>{el.value='40';el.dispatchEvent(new Event('input',{bubbles:true}))});
+  const cursor=sec(await $('#moment').innerText());
+  const shown=await rows.allTextContents();
+  for(const t of shown){const stamp=t.match(/\b\d{2}:\d{2}(?::\d{2})?\b/)?.[0];assert(stamp&&sec(stamp)<=cursor,'future risk hidden at cursor')}
+  assert(shown.length<full.length,'earlier cursor has fewer events');
+  assert.deepEqual(errors,[]);
+  console.log('Risk column passed dated data, channels, isolated filters, persistent records, replay, centered notices and responsive layout')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

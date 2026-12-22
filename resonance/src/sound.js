@@ -1,7 +1,14 @@
 // The saved choice and the browser's playback permission are independent.
 function createAlertSound(){
  const key='theme-radar.sound.v1',button=$('sound');
- let enabled=false,context,unlocking,lastLevel=0,busyUntil=0,request=0;
+ let enabled=false,context,unlocking,lastLevel=0,busyUntil=0,request=0,preview=2;
+ const patterns=[null,
+   {name:'正面提示',notes:[660],length:.18,gap:.08,gain:.10},
+   {name:'一般走弱',notes:[620,460],length:.24,gap:.18,gain:.16},
+   {name:'深水风险',notes:[780,520,780,520],length:.18,gap:.10,gain:.19},
+   {name:'跌停风险',notes:[940,560,940,560,940,560],length:.14,gap:.055,gain:.22},
+   {name:'严重警告',notes:[1100,640,1100,640,1100,640,1100,640,1100,640],length:.11,gap:.025,gain:.24}
+ ];
  const playing=new Set();
  try{enabled=localStorage.getItem(key)==='on'}catch{}
  const running=()=>context?.state==='running';
@@ -44,21 +51,20 @@ function createAlertSound(){
    const now=context.currentTime;
    if(!manual&&now<busyUntil&&level<=lastLevel)return;
    stop();
-   // One gentle note, a descending double note, or three clear alarm notes.
-   const notes=level===3?[880,590,880]:level===2?[740,494]:[660];
-   const length=level===3 ? .30 : level===2 ? .23 : .18;
+   // Urgency comes from accelerating alternating pulses, with bounded volume.
+   const {notes,length,gap,gain}=patterns[level];
    notes.forEach((hz,i)=>{
-     const at=now+.012+i*(length+.08),o=context.createOscillator(),g=context.createGain();
+     const at=now+.012+i*(length+gap),o=context.createOscillator(),g=context.createGain();
      o.type=level===1?'sine':'triangle';o.frequency.value=hz;
      g.gain.setValueAtTime(0,at);
-     g.gain.linearRampToValueAtTime([0,.10,.20,.26][level],at+.012);
+     g.gain.linearRampToValueAtTime(gain,at+.012);
      g.gain.exponentialRampToValueAtTime(.065,at+length*.70);
      g.gain.linearRampToValueAtTime(0,at+length);
      o.connect(g);g.connect(context.destination);playing.add(o);
      o.onended=()=>{playing.delete(o);o.disconnect();g.disconnect()};
      o.start(at);o.stop(at+length+.01)
    });
-   lastLevel=level;busyUntil=now+notes.length*(length+.08)
+   lastLevel=level;busyUntil=now+.012+notes.length*(length+gap)
  }
  function save(value){
    enabled=value;draw();
@@ -73,11 +79,17 @@ function createAlertSound(){
    if(id!==request)return;
    if(!ok){toast('声音未启动，请允许此网站播放声音后重试');return}
    if(!test)save(true);
-   play(test?3:2,true);
-   toast(test?'试听退潮预警 · 三声'+(enabled?'':'，日常提醒仍关闭'):'声音已开启 · 实时和回放均有提示音')
+   const level=test?preview:1;
+   play(level,true);
+   if(test){
+     preview=preview===5?2:preview+1;
+     $('testSound').title='下次试听 · '+patterns[preview].name;
+     toast('试听 · '+patterns[level].name+' · '+patterns[level].notes.length+' 声，下一档为'+patterns[preview].name+(enabled?'':'，日常提醒仍关闭'))
+   }else toast('声音已开启 · 风险越高，警报越急')
  }
  button.onclick=()=>control(false);
  $('testSound').onclick=()=>control(true);
+ $('testSound').title='依次试听一般走弱、深水、跌停、严重警告';
  // Reuse a prior opt-in where allowed. Otherwise unlock on the first gesture.
  if(enabled)try{prepare()}catch{}
  draw();
@@ -92,8 +104,8 @@ function createAlertSound(){
    let level=1;
    for(const e of events){
      const risk=signalStyle(e.kind).risk;
-     if(risk==='critical'){level=3;break}
-     if(risk)level=2
+     const value=risk==='critical'?5:risk==='limit'?4:risk==='drop'?3:risk?2:1;
+     level=Math.max(level,value)
    }
    play(level,manual)
  }

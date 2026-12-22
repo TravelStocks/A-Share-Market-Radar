@@ -105,6 +105,6 @@ const HotCore=(()=>{
    if(!$('hotDetails').hidden)$('hotToggle').click();
    $('mainchart').scrollIntoView({block:'nearest'})
  }
- return {init,sync,watch,compile,draw,live,select,reset(){previous=null},
+ return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
    focus:code=>market?.memberships.get(code)?.[3],at:i=>records?.events.filter(e=>e.i===i)||[]}
 })();

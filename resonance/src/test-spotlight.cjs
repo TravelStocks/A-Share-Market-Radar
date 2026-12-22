@@ -52,15 +52,15 @@ const base='https://radar.test/resonance/';
    await frame('live-down');
    const layout=async()=>{
      const r=await flash.boundingBox(),v=p.viewportSize();
-     assert(Math.abs(r.y+r.height/2-v.height/2)<2&&r.y>=0);
+     assert(Math.abs(r.y+r.height/2-v.height/2)<2&&r.y>=0,'outside viewport '+JSON.stringify({r,v}));
      const cards=await $('#flashes article').evaluateAll(nodes=>nodes.map(el=>({
        x:el.offsetLeft+el.offsetParent.getBoundingClientRect().left,width:el.offsetWidth,
        risk:!!el.dataset.risk,size:parseFloat(getComputedStyle(el.querySelector('.flashBody b')).fontSize)
      })));
      for(const card of cards){
        if(card.risk){
-         assert(v.width-card.x-card.width<=34,'risk must stay right-aligned');
-         if(v.width>=960)assert(card.width>=600&&card.size>=38,'large risk typography');
+         assert(Math.abs(card.x+card.width/2-v.width/2)<4,'risk remains centered');
+         if(v.width>=960&&cards.length===1)assert(card.width>=900&&card.size>=64,'double-size risk typography');
        }else assert(Math.abs(card.x+card.width/2-v.width/2)<4,'positive alerts remain centered')
      }
      const overflow=await flash.evaluate(el=>[el,...el.querySelectorAll('.flash,.flashBody')].filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>[x.className,x.scrollWidth,x.clientWidth]));
@@ -72,6 +72,8 @@ const base='https://radar.test/resonance/';
    await verifyStyle('跌停','limit',8000);await verifyStyle('跌超5%','drop',3200);
    await tick(3500);assert.deepEqual(await kinds(),['跌停']);
    await tick(3450);assert.equal(await flash.isVisible(),false,'auto dismiss after 8s');
+   assert.equal(await $('#riskList [data-risk="limit"][data-stock="002467"]').count(),1,'keep one record after fading');
+   assert.equal(await $('#riskList [data-kind="涨超5%"]').count(),0);
    await fresh({'002583':11});
    assert((await kinds()).includes('涨停'));
    await verifyStyle('涨停',null,8000);
@@ -91,6 +93,7 @@ const base='https://radar.test/resonance/';
    await fresh({'002583':11,'003029':11,'603232':9});
    assert(!await flash.isVisible());
    assert.equal(await $('#events [data-kind="跌停"][data-stock="603232"]').count(),1);
+   assert.equal(await $('#riskList [data-kind="跌停"][data-stock="603232"]').count(),1,'record live risks with large text off');
    await p.reload();await tick(1250);assert.equal(await $('#largeAlerts').getAttribute('aria-pressed'),'false');
    await click('#largeAlerts');
    await click('[data-scope="5"]');
@@ -130,7 +133,7 @@ const base='https://radar.test/resonance/';
    assert.equal(await $('.planStock.alarm').count(),3);
    assert.equal(await $('#events [data-risk="critical"]').count(),0,'separate plan alerts from the selected theme');
    await layout();
-   for(const [width,height] of [[1280,720],[390,844],[320,568],[844,390]]){
+   for(const [width,height] of [[1920,900],[1670,865],[1280,720],[390,844],[320,568],[844,390]]){
      await p.setViewportSize({width,height});await layout()
    }
    await p.setViewportSize({width:1350,height:910});

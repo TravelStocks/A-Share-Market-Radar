@@ -1,0 +1,91 @@
+// A dated, seekable log. The screen overlay and the lower monitor have their
+// own filters and timers, neither of which can remove an entry from this list.
+const RiskRail=(()=>{
+ let channel='all',source,entries=[],shown=[],day='',view='',lastCount=-1;
+ const observed=new Map();
+ const family=e=>signalStyle(e.kind).risk;
+ const order={critical:4,limit:3,drop:2,break:1,slide:1};
+ const group=e=>e.hot?'hot':e.kind==='退潮预警'?'plan':'theme';
+ const label=e=>e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):
+   group(e)==='plan'?'交易计划 · '+e.theme:e.market?'全市场':theme;
+ const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
+ function remember(events){
+   // Keep a received quote even if a later update replaces the latest price in
+   // this bucket. Only the active theme, plans and the top 30 may contribute.
+   for(const e of events){
+     if(!family(e))continue;
+     const area=group(e)==='theme'?theme:'';
+     const record={...e,area,review:reviewMode};
+     observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
+   }
+   source=null;draw()
+ }
+ function collect(){
+   const starts=new Map(),rows=new Map(),sampled=new Set();
+   for(const r of cache.sets.flat())starts.set(r.code,Math.min(r.first,starts.get(r.code)??Infinity));
+   function add(e){
+     const risk=family(e),kind=group(e);
+     if(!risk||channel!=='all'&&channel!==kind)return;
+     const id=key(e);
+     // A ranked stock can also belong to the selected theme. Its two source
+     // tabs retain the record, while the combined view shows one crossing.
+     if(!rows.has(id)||e.hot)rows.set(id,e);
+     if(e.hot||e.type==='signal'||!e.c)sampled.add([kind,e.c,e.kind,e.i].join('/'))
+   }
+   for(const e of cache.signals)add(e);
+   for(const e of compiled.events){
+     if(starts.has(e.c)&&e.i>=starts.get(e.c))add(e);
+     else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
+   }
+   for(const e of PlanMonitor.events)add(e);
+   for(const e of HotCore.events)add(e);
+   if(!historical)for(const e of observed.values()){
+     if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
+     const i=Math.min(max,index(e.time,true));
+     if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})
+   }
+   entries=[...rows.values()].sort((a,b)=>b.i-a.i||Model.seconds(b.time).localeCompare(Model.seconds(a.time))||
+     order[family(b)]-order[family(a)]);
+   source=cache;lastCount=-1
+ }
+ function item(e,id){
+   const risk=family(e),area=label(e),value=signalValue(e);
+   const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
+   return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
+     '" data-risk="'+risk+'" title="'+esc(title)+'">'+
+     '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
+     '<span class="num '+sign(e.change??e.d)+'">'+esc(value)+'</span></span>'+
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time><span>'+esc(area)+'</span>'+icon('right',13)+'</span></button>'
+ }
+ function draw(){
+   if(!s||!cache)return;
+   if(day!==s.day){day=s.day;observed.clear()}
+   if(!reviewMode&&channel==='plan')channel='all';
+   const next=[day,theme,reviewMode,historical?.source,channel].join('/');
+   for(const btn of $('riskChannels').children){
+     btn.hidden=btn.dataset.channel==='plan'&&!reviewMode;
+     btn.setAttribute('aria-pressed',String(btn.dataset.channel===channel))
+   }
+   if(source!==cache||next!==view)collect();
+   const offset=entries.findIndex(e=>e.i<=top),count=offset<0?0:entries.length-offset;
+   if(lastCount===count&&count)return;
+   const el=$('riskList'),follow=next!==view||el.scrollTop<3||count<shown.length;
+   shown=count?entries.slice(offset):[];
+   $('riskCount').textContent=count+' 条';
+   set('riskList',shown.map(item).join('')||'<div class="riskEmpty">截至 '+timeLabel(top)+' 暂无负面信号</div>');
+   if(follow)el.scrollTop=0;
+   lastCount=count;view=next
+ }
+ function select(d){
+   if(d.channel){channel=d.channel;draw();return}
+   const e=shown[+d.record];
+   if(!e)return;
+   if(e.market&&theme!=='全市场')choose('全市场');
+   else if(group(e)==='plan'&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
+   pin=e.c||'';tab=ALL;
+   if(!e.hot)on[e.c?e.j??(reviewMode?3:0):signalLayer(e)]=true;
+   jump(e.i);presentAlerts([e],true,true);
+   $('graph').scrollIntoView({block:'nearest'})
+ }
+ return {draw,remember,select}
+})();

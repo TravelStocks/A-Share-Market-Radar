@@ -1,7 +1,9 @@
 // Real WebAudio samples are measured before a muted output. No network or speaker output.
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const html=fs.readFileSync(path.join(__dirname,'../index.html'));
+const built=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const html=built.replace('const alertSound=createAlertSound();','const alertSound=window.alertSound=createAlertSound();');
+assert.notEqual(html,built,'Expose only the built notification API for level tests');
 const base='https://radar.test/resonance/';
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
@@ -12,7 +14,9 @@ const base='https://radar.test/resonance/';
   await p.route('**/*',r=>r.request().url()===base?r.fulfill({body:html,contentType:'text/html; charset=utf-8'}):r.abort());
   await p.addInitScript(()=>{
    const raw=AudioNode.prototype.connect,analysers=new Map();
-   window.audioProbe={peak:0,connections:0};
+   window.audioProbe={peak:0,connections:0,starts:[]};
+   const start=OscillatorNode.prototype.start;
+   OscillatorNode.prototype.start=function(at){audioProbe.starts.push(at);return start.call(this,at)};
    AudioNode.prototype.connect=function(destination,...rest){
     if(destination===this.context.destination){
      let a=analysers.get(this.context);
@@ -52,6 +56,34 @@ const base='https://radar.test/resonance/';
   console.log('enable peak',await audible(()=>click('#sound')));
   assert.equal(await $('#sound').getAttribute('aria-pressed'),'true');
   assert.equal(await $('#testSound').isDisabled(),false);
+  const measure=async(kind,count)=>{
+   await clear();await p.evaluate(()=>{audioProbe.connections=0;audioProbe.starts=[]});
+   await p.evaluate(kind=>alertSound.notify([{kind}],true),kind);
+   await p.waitForTimeout(1500);
+   const out=await p.evaluate(()=>({...audioProbe}));
+   assert.equal(out.connections,count,kind);assert(out.peak>.001&&out.peak<.3,kind+' bounded audible signal');
+   return count>1?out.starts[1]-out.starts[0]:null
+  };
+  const gaps=[];
+  for(const [kind,count] of [['涨停',1],['同步回落',2],['深水',4],['跌超5%',4],['跌停',6],['再跌停',6],['退潮预警',10],['集体负反馈',10]]){
+   const gap=await measure(kind,count);if(['同步回落','深水','跌停','退潮预警'].includes(kind))gaps.push(gap)
+  }
+  assert(gaps.every((g,i)=>!i||g<gaps[i-1]),'more severe alerts must accelerate');
+  await clear();
+  const priority=await p.evaluate(async()=>{
+   audioProbe.connections=0;
+   await alertSound.notify([{kind:'深水'}]);const deep=audioProbe.connections;
+   await alertSound.notify([{kind:'涨停'}]);const lower=audioProbe.connections;
+   await alertSound.notify([{kind:'跌停'}]);const floor=audioProbe.connections;
+   await alertSound.notify([{kind:'集体负反馈'},{kind:'深水'}]);
+   return [deep,lower,floor,audioProbe.connections]
+  });
+  assert.deepEqual(priority,[4,4,10,20],'upgrade interrupts, lower does not, batch chooses highest');
+  for(const [label,count] of [['一般走弱',2],['深水风险',4],['跌停风险',6],['严重警告',10]]){
+   await clear();await p.evaluate(()=>audioProbe.connections=0);await click('#testSound');
+   assert.equal(await p.evaluate(()=>audioProbe.connections),count);
+   assert.match(await $('#toast').innerText(),new RegExp(label))
+  }
   console.log('preview peak',await audible(()=>click('#testSound')));
   console.log('live peak',await audible(()=>fresh({'002583':9})));
   await $('#events [data-kind="跌停"][data-stock="002583"]').first().waitFor();

@@ -24,13 +24,13 @@ function createSpotlight(){
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
  function setting(){
    toggle.setAttribute('aria-pressed',enabled);
-   toggle.title=enabled?'关闭大字提醒，保留列表和声音':'开启大字提醒，风险放大显示在右侧';
+   toggle.title=enabled?'关闭中央大字，保留列表和声音':'开启中央大字，负面信号加倍放大';
  }
  setting();
  toggle.onclick=()=>{
    enabled=!enabled;clear();setting();
    try{localStorage.setItem(storage,enabled?'on':'off')}catch{}
-   toast(enabled?'已开启大字提醒，风险显示在右侧':'已关闭大字提醒，异动列表继续记录')
+   toast(enabled?'已开启中央大字提醒':'已关闭大字提醒，负面信号仍保留在列表中')
  };
  const remove=x=>{
    clearTimeout(x.fade);clearTimeout(x.expire);x.node.remove();
@@ -41,7 +41,8 @@ function createSpotlight(){
  }
  $('clearFlash').onclick=clear;
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
- const order=(a,b)=>b.rank-a.rank||Number(!!b.risk)-Number(!!a.risk)||b.at-a.at;
+ const weight=x=>x.risk?({critical:8,limit:7,drop:6}[x.risk]||5):x.rank;
+ const order=(a,b)=>weight(b)-weight(a)||b.at-a.at;
  function mount(x){
    const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
    x.node=el;el.className='flash tone-'+tone+(rank===3?' major':'');
@@ -50,7 +51,7 @@ function createSpotlight(){
    const value=signalValue(e);
    const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
    el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+heading+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
-     '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
+     '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>'+
      (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
@@ -66,7 +67,7 @@ function createSpotlight(){
    if(box.hidden)skipped=0;
    const n=waiting.length+skipped;
    $('flashCount').hidden=!n;
-   $('flashCount').textContent=n?'另有 '+n+' 条 · 查看盘中异动':''
+   $('flashCount').textContent=n?'另有 '+n+' 条 · 可在列表回看':''
  }
  function show(events,replay=false){
    if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
@@ -91,7 +92,7 @@ function createSpotlight(){
    // with the least important on screen. Equal priority waits its turn.
    while(active.length&&waiting.length){
      const i=3-active.length;
-     if(!waiting[i]||waiting[i].rank<=active[active.length-1].rank)break;
+     if(!waiting[i]||weight(waiting[i])<=weight(active[active.length-1]))break;
      remove(active[active.length-1])
    }
    fill()

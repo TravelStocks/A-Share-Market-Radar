@@ -588,18 +588,113 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  .identity svg{display:none}
  .tools #sound,.tools #testSound{padding-inline:5px}
 }
-/* Keep separate horizontal anchors in a single stack so simultaneous cards
-   cannot cover each other. Only the dismiss control catches pointer events. */
+/* Keep the plan and popularity roster centered across the whole desk. */
+.chartWorkspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(311px,28%,396px);min-width:0}
+.chartPane{display:flex;flex-direction:column;min-width:0;container:chartPane / inline-size}
+.chartPane>*{flex-shrink:0}
+body.big .chartWorkspace{flex:1 0 auto}
+#riskRail{display:flex;flex-direction:column;min-width:0;border-left:1px solid #324153;background:#0e1824;container:riskRail / inline-size}
+.riskHead{display:flex;align-items:center;gap:9px;padding:0 15px;min-height:48px}
+.riskHead h2{color:#ffe4c6;font-size:16px}
+.riskHead h2 i{color:#ffab5c}
+.riskHead small{margin-left:auto;font-size:12px;color:var(--muted)}
+#riskCount{font-size:13px;color:#ffba76}
+#riskChannels{display:flex;align-items:stretch;padding:0 10px;gap:5px;border-bottom:1px solid #344255}
+#riskChannels button{flex:1;padding:3px 2px 9px;font-size:13px;color:var(--sub);border-bottom:2px solid transparent}
+#riskChannels button[aria-pressed=true]{color:#ffc384;border-color:#ffad59;font-weight:700}
+#riskChannels button:hover{color:#fff}
+#riskList{height:0;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+#riskList button{--flag:#61dfb4;display:block;text-align:left;width:100%;padding:9px 12px 8px 14px;border-bottom:1px solid #263646;box-shadow:inset 3px 0 var(--flag)}
+#riskList [data-risk="limit"]{--flag:#66ffc0;background:linear-gradient(100deg,#123e35,#10252a)}
+#riskList [data-risk="break"]{--flag:#ffc669}
+#riskList [data-risk="critical"]{--flag:#ffa15e;background:linear-gradient(100deg,#48291e,#2d2120)}
+#riskList [data-risk="slide"]{--flag:#7bdad6}
+#riskList button:is(:hover,:focus-visible){background-color:#233348;filter:brightness(1.17)}
+.riskRow,.riskMeta{display:flex;align-items:center;gap:9px}
+.riskRow strong{font-size:13px;line-height:23px;min-width:46px;text-align:center;color:var(--flag);background:color-mix(in srgb,var(--flag) 12%,#0b1420);border-radius:4px;padding:0 6px;font-weight:700}
+#riskList :is([data-risk="critical"],[data-risk="limit"]) strong{background:var(--flag);color:#0b171c}
+.riskRow b,.riskMeta span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.riskRow b{font-size:17px;font-weight:700;color:#f2f6fc}
+.riskRow .num{margin-left:auto;font-size:18px;font-weight:700;flex:none}
+#riskList [data-risk="slide"] .num{font-size:13px}
+#riskList [data-risk="limit"] .num{color:var(--flag)!important}
+.riskMeta{font-size:12px;margin-top:4px;color:#a3b7cd}
+.riskMeta time{font:13px var(--mono);color:#bfd0e4}
+.riskMeta span{border-left:1px solid #405265;padding-left:9px;line-height:1.12}
+.riskMeta svg{margin-left:auto;color:#8ba1b6}
+.riskEmpty{text-align:center;font-size:13px;color:var(--muted);padding:32px 0}
+@container riskRail (max-width:300px){
+ .riskHead{padding-inline:10px}
+ #riskChannels{padding-inline:6px;gap:2px}
+ #riskChannels button{font-size:12px}
+ #riskList button{padding:8px 8px 8px 10px}
+ .riskRow{gap:6px}
+ .riskRow b{font-size:15px}
+ .riskRow strong{font-size:12px;padding-inline:4px;min-width:38px}
+ .riskRow .num{font-size:16px}
+ #riskList [data-risk="slide"] .num{font-size:12px}
+}
+@media(max-width:1280px){.chartWorkspace{grid-template-columns:minmax(0,1fr) 300px}}
+@media(max-width:1160px){.chartWorkspace{grid-template-columns:minmax(0,1fr) 258px}}
+@media(max-width:780px){
+ .chartWorkspace{grid-template-columns:minmax(0,1fr)}
+ #riskRail{border-left:0;border-top:1px solid #344255}
+ #riskList{height:auto;flex:none;max-height:224px}
+ body.big .chartWorkspace{grid-template-rows:minmax(0,1fr) auto}
+ .riskHead{min-height:42px}
+}
+@container chartPane (min-width:420px) and (max-width:850px){
+ .graphhead{padding-inline:12px}
+ .graphhead .title{gap:6px}
+ #subtitle{display:none}
+ #mode button{padding-inline:7px}
+ .cards{gap:6px;padding-inline:10px}
+ .card,.watching .card{padding:8px}
+ .card .caption{font-size:12px;gap:4px}
+ .card .caption:before{width:9px}
+ .card .caption small{font-size:11px}
+ .metric{font-size:22px}
+ .spark{width:29%;height:42px}
+ .subbar{flex-wrap:wrap;gap:5px;padding:5px 11px;font-size:11px}
+ .subleft{flex-wrap:wrap;gap:4px 8px}
+ .player{gap:5px;padding-inline:9px}
+ .player #resolution{font-size:11px}
+}
+@container chartPane (min-width:420px) and (max-width:720px){
+ .graphhead{min-height:50px;flex-wrap:wrap;padding-block:7px}
+ #choose strong{font-size:17px;max-width:24cqw}
+ #mode button{font-size:12px;padding:5px}
+ .card .spark{display:none}
+ .card .caption small{letter-spacing:-.4px}
+ .card .detail{font-size:11px}
+ .player{display:grid;height:auto;padding-block:6px;grid-template-columns:auto auto auto auto minmax(30px,1fr) auto auto;row-gap:5px}
+ #track{grid-column:5 / 8;width:100%}
+ #granularity{grid-column:1 / 4;justify-self:start}
+ #zoomTime{grid-column:4 / 5}
+ #resolution{grid-column:5}
+ #speed{grid-column:6}
+ #latest{grid-column:7}
+}
+@container chartPane (min-width:420px) and (max-width:590px){
+ .graphhead .title,.display{width:100%;justify-content:space-between}
+ #choose strong{max-width:45cqw}
+ .display .segments{flex:1}
+ #mode button{flex:1}
+ .watching .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .watching .card .spark{display:block;width:40%}
+ #resolution{white-space:normal}
+}
+/* Both types of notice originate and fade at the center of the viewport. */
 #spotlight{--edge:clamp(12px,1.5vw,32px);position:fixed;z-index:12;left:var(--edge);right:var(--edge);top:50%;transform:translateY(-50%);pointer-events:none;isolation:isolate}
 #flashes{display:flex;flex-direction:column;align-items:center;gap:9px}
 #flashes .flash{width:min(560px,100%)}
-#flashes .flash[data-risk]{width:min(100%,clamp(600px,46vw,740px));align-self:flex-end;transform-origin:right center}
+#spotlight{--risk-width:min(100%,clamp(1030px,86vw,1440px))}
+#flashes .flash[data-risk]{width:var(--risk-width)}
 #clearFlash{pointer-events:auto;position:absolute;top:7px;right:calc(max(0px,50% - 280px) + 7px);width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#d1dae6}
-#spotlight:has(.flash:first-child[data-risk]) #clearFlash{right:7px}
-#spotlight:has(.flash[data-risk]) #flashCount{margin-right:0}
+#spotlight:has(.flash:first-child[data-risk]) #clearFlash{right:calc((100% - var(--risk-width))/2 + 7px)}
 #clearFlash:hover{background:#fff2}
 #flashCount{display:block;width:fit-content;margin:6px auto 0;background:#0c1725f5;border:1px solid #40536a;color:#d2dfed;padding:4px 12px;border-radius:6px;font-size:12px}
-.flash{position:relative;overflow:hidden;padding:14px 22px 22px;border:1px solid color-mix(in srgb,var(--accent) 56%,#213343);border-radius:14px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 13%,#0a1420),#101a27 74%);box-shadow:0 16px 54px #0009,0 0 0 4px #0a121d77;animation:flash-in .32s cubic-bezier(.2,.83,.24,1.16) both}
+.flash{position:relative;overflow:hidden;padding:14px 22px 22px;border:1px solid color-mix(in srgb,var(--accent) 56%,#213343);border-radius:14px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 13%,#0a1420),#101a27 74%);box-shadow:0 16px 54px #0009,0 0 0 4px #0a121d77;animation:flash-in .32s cubic-bezier(.2,.83,.24,1) both}
 .flash:not([data-risk]){background:#111d2b;border-color:#44536a;box-shadow:0 8px 25px #0007;padding-block:12px 16px}
 .flash:not([data-risk]):not(.fading){animation-duration:.23s}
 .flash:not([data-risk]) .flashBody{margin-top:9px}
@@ -633,20 +728,38 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .flash[data-risk="critical"] .flashTop b{font-size:17px;color:#ffbc7c}
 .flash[data-risk="critical"] .flashBody strong{font-size:24px;padding:9px;color:#2d1205}
 .flashReason{font-size:16px;font-weight:600;line-height:1.5;color:#ffe3c8;margin-top:10px;overflow-wrap:anywhere}
-@media(min-width:601px) and (min-height:521px){
- .flash[data-risk]{padding:18px 24px 25px}
- .flash[data-risk] .flashTop,.flash[data-risk="critical"] .flashTop b{font-size:17px}
- .flash[data-risk] .flashTop time{font-size:17px}
- .flash[data-risk] .flashBody{gap:18px;margin-top:16px}
- .flash[data-risk] .flashBody strong{font-size:30px;padding:11px 15px}
- .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:clamp(38px,3.1vw,48px)}
- .flash[data-risk="limit"] .flashBody b,.flash[data-risk="limit"] .flashValue,
- .flash[data-risk="critical"] .flashBody b,.flash[data-risk="critical"] .flashValue{font-size:clamp(40px,3.35vw,52px)}
- .flash[data-risk="limit"] .flashBody strong{font-size:35px}
- .flash[data-risk] .flashBody small{font-size:18px}
- .flash[data-risk] .flashReason{font-size:19px}
- .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(26px,2vw,32px)}
+/* Double the primary risk type at desktop sizes. Other notices keep their
+   original size. Short screens and clusters share the available height. */
+@media(min-width:601px){
+ .flash[data-risk]{--size:clamp(60px,6.2vw,96px);padding:clamp(14px,2vh,28px) clamp(18px,2.25vw,38px) clamp(20px,3vh,36px)}
+ .flash[data-risk="limit"],.flash[data-risk="critical"]{--size:clamp(60px,6.7vw,104px)}
+ .flash[data-risk] .flashTop,.flash[data-risk="critical"] .flashTop b,.flash[data-risk] .flashTop time{font-size:clamp(16px,1.7vw,25px);line-height:1.25}
+ .flash[data-risk] .flashTop svg{width:1.2em;height:1.2em}
+ .flash[data-risk] .flashBody{gap:clamp(12px,1.8vw,32px);margin-top:clamp(14px,2vh,24px)}
+ .flash[data-risk] .flashBody strong{font-size:min(4vw,60px);padding:.24em .34em}
+ .flash[data-risk="limit"] .flashBody strong{font-size:min(4.65vw,70px)}
+ .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:var(--size)}
+ .flash[data-risk] .flashBody b{line-height:1.12}
+ .flash[data-risk] .flashBody small{font-size:clamp(16px,2vw,27px)}
+ .flash[data-risk] .flashReason{font-size:clamp(18px,2vw,30px);line-height:1.36}
+ .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(30px,4vw,64px)}
+ .flash[data-risk="slide"] .flashValue{font-size:clamp(19px,2.45vw,40px)}
  .flash[data-risk][data-stock=""] .flashBody{flex-wrap:wrap;gap:12px}
+ .flash[data-risk] .flashBody b{white-space:nowrap}
+ .flash[data-risk] .flashBody:has(.longName) b{font-size:min(var(--size),5.45vw)}
+}
+@media(min-width:601px) and (max-width:999px){
+ .flash[data-risk]{--size:6.7vw}
+ .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:4.1vw}
+ .flash[data-risk="slide"] .flashValue{font-size:2.7vw}
+}
+@media(min-width:601px){
+ #flashes:has(.flash:nth-child(3)) .flash[data-risk]{--size:min(6.7vw,9vh,104px);padding-block:12px 17px}
+ #flashes:has(.flash:nth-child(3)) .flashTop,#flashes:has(.flash:nth-child(3)) .flashTop b{font-size:16px}
+ #flashes:has(.flash:nth-child(3)) .flashBody{margin-top:8px}
+ #flashes:has(.flash:nth-child(3)) .flashBody strong{font-size:min(4vw,6vh)}
+ #flashes:has(.flash:nth-child(3)) .flashBody small{font-size:15px;margin-top:1px}
+ #flashes:has(.flash:nth-child(3)) .flashReason{font-size:17px;margin-top:5px}
 }
 .flash.fading{animation:flash-out .45s ease-in both}
 @keyframes flash-in{from{opacity:0;transform:scale(.68) translateY(12px)}to{opacity:1;transform:scale(1)}}
@@ -676,21 +789,32 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  #clearFlash{top:0}
 }
 @media(max-width:600px){
- #spotlight{--edge:8px;left:14px}
- .flash[data-risk] .flashBody strong{font-size:clamp(16px,4.8vw,24px)}
- .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:clamp(20px,6.3vw,32px)}
- .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(16px,4.7vw,21px)}
+ #spotlight{--edge:8px}
+ .flash[data-risk] .flashBody{display:grid;grid-template-columns:1fr auto;gap:8px}
+ .flash[data-risk] .flashBody strong{grid-column:1/-1;justify-self:start;font-size:clamp(20px,6vw,32px);padding:4px 9px}
+ .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:clamp(27px,9vw,50px)}
+ .flash[data-risk] .flashBody .longName{font-size:7vw}
+ .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(20px,6vw,32px)}
+ .flash[data-risk="slide"] .flashBody .flashValue{font-size:4.5vw}
  .flash[data-risk="critical"] .flashTop b{font-size:13px}
  .flash[data-risk="critical"] .flashTop span{display:none}
- .flash[data-risk="critical"] .flashBody strong{font-size:15px;padding:6px}
  .flash[data-risk="critical"] .flashBody{gap:7px}
- .flash[data-risk="critical"] .flashBody b,.flash[data-risk="critical"] .flashValue{font-size:clamp(17px,5.6vw,30px)}
  .flashReason{font-size:13px;margin-top:5px}
+}
+@media(min-width:601px) and (max-height:730px){
+ #flashes:has(.flash:nth-child(2)) .flash[data-risk]{--size:min(6.7vw,10vh);padding-block:9px 14px}
+ #flashes:has(.flash:nth-child(2)) .flashBody strong{font-size:min(4vw,6vh)}
+ #flashes:has(.flash:nth-child(2)) .flashReason{font-size:16px;margin-top:5px}
+ #flashes:has(.flash:nth-child(2)) .flashBody small{display:none}
 }
 @media(max-height:730px){
  #flashes:has(.flash:nth-child(3)) .flash{padding:9px 14px 14px}
  #flashes:has(.flash:nth-child(3)) .flashBody{margin-top:6px;gap:9px}
  #flashes:has(.flash:nth-child(3)) .flashReason{font-size:14px;margin-top:5px}
+ #flashes:has(.flash:nth-child(3)) .flashBody small{display:none}
+ #flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashBody{display:flex;flex-wrap:wrap}
+ #flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashBody b,#flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashValue{font-size:min(6.1vw,8vh)}
+ #flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashBody strong{font-size:min(4.3vw,5vh)}
 }
 @media(max-height:480px){
  #flashes{gap:4px}
@@ -717,7 +841,7 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  <button class="tool" id="backLive" hidden>回到实时</button>
  <div class="soundTools" role="group" aria-label="异动声音">
   <button id="sound" aria-pressed="false" class="tool">声音关</button>
-  <button id="testSound" class="tool" title="试听退潮预警的三声提示，不改变声音开关">试听</button>
+  <button id="testSound" class="tool" title="依次试听四档风险提示音">试听</button>
  </div>
  <button class="tool" aria-label="刷新行情" id="refresh" title="刷新行情"><i data-icon="refresh"></i></button>
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
@@ -751,6 +875,8 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
       <div id="hotLog" aria-label="情绪核心预警记录"></div>
      </div>
     </section>
+    <div class="chartWorkspace">
+    <div class="chartPane">
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
       <a id="mobileReview" target="_blank" rel="noopener"></a>
@@ -777,6 +903,15 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
      <button id="zoomTime" aria-pressed="false" title="放大查看当前时点之前的 15 个交易分钟">近 15 分</button>
      <span id="resolution" class="muted"></span>
      <button id="speed" title="每秒回放格数">5×</button><button id="latest" title="退出回放，跟随最新行情">回到最新</button>
+    </div>
+    </div>
+    <aside id="riskRail" aria-labelledby="riskTitle">
+     <div class="riskHead"><h2 id="riskTitle"><i data-icon="warning"></i>负面信号</h2><b id="riskCount" class="num"></b><small>点击回放</small></div>
+     <div id="riskChannels" role="group" aria-label="负面信号来源">
+      <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
+     </div>
+     <div id="riskList" aria-label="截至当前时刻的负面信号，按时间倒序"></div>
+    </aside>
     </div>
    </section>
    <div class="lower">
@@ -8427,7 +8562,7 @@ const HotCore=(()=>{
    if(!$('hotDetails').hidden)$('hotToggle').click();
    $('mainchart').scrollIntoView({block:'nearest'})
  }
- return {init,sync,watch,compile,draw,live,select,reset(){previous=null},
+ return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
    focus:code=>market?.memberships.get(code)?.[3],at:i=>records?.events.filter(e=>e.i===i)||[]}
 })();
 
@@ -8457,13 +8592,13 @@ function createSpotlight(){
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
  function setting(){
    toggle.setAttribute('aria-pressed',enabled);
-   toggle.title=enabled?'关闭大字提醒，保留列表和声音':'开启大字提醒，风险放大显示在右侧';
+   toggle.title=enabled?'关闭中央大字，保留列表和声音':'开启中央大字，负面信号加倍放大';
  }
  setting();
  toggle.onclick=()=>{
    enabled=!enabled;clear();setting();
    try{localStorage.setItem(storage,enabled?'on':'off')}catch{}
-   toast(enabled?'已开启大字提醒，风险显示在右侧':'已关闭大字提醒，异动列表继续记录')
+   toast(enabled?'已开启中央大字提醒':'已关闭大字提醒，负面信号仍保留在列表中')
  };
  const remove=x=>{
    clearTimeout(x.fade);clearTimeout(x.expire);x.node.remove();
@@ -8474,7 +8609,8 @@ function createSpotlight(){
  }
  $('clearFlash').onclick=clear;
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
- const order=(a,b)=>b.rank-a.rank||Number(!!b.risk)-Number(!!a.risk)||b.at-a.at;
+ const weight=x=>x.risk?({critical:8,limit:7,drop:6}[x.risk]||5):x.rank;
+ const order=(a,b)=>weight(b)-weight(a)||b.at-a.at;
  function mount(x){
    const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
    x.node=el;el.className='flash tone-'+tone+(rank===3?' major':'');
@@ -8483,7 +8619,7 @@ function createSpotlight(){
    const value=signalValue(e);
    const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
    el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+heading+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
-     '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
+     '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>'+
      (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
@@ -8499,7 +8635,7 @@ function createSpotlight(){
    if(box.hidden)skipped=0;
    const n=waiting.length+skipped;
    $('flashCount').hidden=!n;
-   $('flashCount').textContent=n?'另有 '+n+' 条 · 查看盘中异动':''
+   $('flashCount').textContent=n?'另有 '+n+' 条 · 可在列表回看':''
  }
  function show(events,replay=false){
    if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
@@ -8524,7 +8660,7 @@ function createSpotlight(){
    // with the least important on screen. Equal priority waits its turn.
    while(active.length&&waiting.length){
      const i=3-active.length;
-     if(!waiting[i]||waiting[i].rank<=active[active.length-1].rank)break;
+     if(!waiting[i]||weight(waiting[i])<=weight(active[active.length-1]))break;
      remove(active[active.length-1])
    }
    fill()
@@ -8535,7 +8671,14 @@ function createSpotlight(){
 // The saved choice and the browser's playback permission are independent.
 function createAlertSound(){
  const key='theme-radar.sound.v1',button=$('sound');
- let enabled=false,context,unlocking,lastLevel=0,busyUntil=0,request=0;
+ let enabled=false,context,unlocking,lastLevel=0,busyUntil=0,request=0,preview=2;
+ const patterns=[null,
+   {name:'正面提示',notes:[660],length:.18,gap:.08,gain:.10},
+   {name:'一般走弱',notes:[620,460],length:.24,gap:.18,gain:.16},
+   {name:'深水风险',notes:[780,520,780,520],length:.18,gap:.10,gain:.19},
+   {name:'跌停风险',notes:[940,560,940,560,940,560],length:.14,gap:.055,gain:.22},
+   {name:'严重警告',notes:[1100,640,1100,640,1100,640,1100,640,1100,640],length:.11,gap:.025,gain:.24}
+ ];
  const playing=new Set();
  try{enabled=localStorage.getItem(key)==='on'}catch{}
  const running=()=>context?.state==='running';
@@ -8578,21 +8721,20 @@ function createAlertSound(){
    const now=context.currentTime;
    if(!manual&&now<busyUntil&&level<=lastLevel)return;
    stop();
-   // One gentle note, a descending double note, or three clear alarm notes.
-   const notes=level===3?[880,590,880]:level===2?[740,494]:[660];
-   const length=level===3 ? .30 : level===2 ? .23 : .18;
+   // Urgency comes from accelerating alternating pulses, with bounded volume.
+   const {notes,length,gap,gain}=patterns[level];
    notes.forEach((hz,i)=>{
-     const at=now+.012+i*(length+.08),o=context.createOscillator(),g=context.createGain();
+     const at=now+.012+i*(length+gap),o=context.createOscillator(),g=context.createGain();
      o.type=level===1?'sine':'triangle';o.frequency.value=hz;
      g.gain.setValueAtTime(0,at);
-     g.gain.linearRampToValueAtTime([0,.10,.20,.26][level],at+.012);
+     g.gain.linearRampToValueAtTime(gain,at+.012);
      g.gain.exponentialRampToValueAtTime(.065,at+length*.70);
      g.gain.linearRampToValueAtTime(0,at+length);
      o.connect(g);g.connect(context.destination);playing.add(o);
      o.onended=()=>{playing.delete(o);o.disconnect();g.disconnect()};
      o.start(at);o.stop(at+length+.01)
    });
-   lastLevel=level;busyUntil=now+notes.length*(length+.08)
+   lastLevel=level;busyUntil=now+.012+notes.length*(length+gap)
  }
  function save(value){
    enabled=value;draw();
@@ -8607,11 +8749,17 @@ function createAlertSound(){
    if(id!==request)return;
    if(!ok){toast('声音未启动，请允许此网站播放声音后重试');return}
    if(!test)save(true);
-   play(test?3:2,true);
-   toast(test?'试听退潮预警 · 三声'+(enabled?'':'，日常提醒仍关闭'):'声音已开启 · 实时和回放均有提示音')
+   const level=test?preview:1;
+   play(level,true);
+   if(test){
+     preview=preview===5?2:preview+1;
+     $('testSound').title='下次试听 · '+patterns[preview].name;
+     toast('试听 · '+patterns[level].name+' · '+patterns[level].notes.length+' 声，下一档为'+patterns[preview].name+(enabled?'':'，日常提醒仍关闭'))
+   }else toast('声音已开启 · 风险越高，警报越急')
  }
  button.onclick=()=>control(false);
  $('testSound').onclick=()=>control(true);
+ $('testSound').title='依次试听一般走弱、深水、跌停、严重警告';
  // Reuse a prior opt-in where allowed. Otherwise unlock on the first gesture.
  if(enabled)try{prepare()}catch{}
  draw();
@@ -8626,13 +8774,105 @@ function createAlertSound(){
    let level=1;
    for(const e of events){
      const risk=signalStyle(e.kind).risk;
-     if(risk==='critical'){level=3;break}
-     if(risk)level=2
+     const value=risk==='critical'?5:risk==='limit'?4:risk==='drop'?3:risk?2:1;
+     level=Math.max(level,value)
    }
    play(level,manual)
  }
  return {notify}
 }
+
+// A dated, seekable log. The screen overlay and the lower monitor have their
+// own filters and timers, neither of which can remove an entry from this list.
+const RiskRail=(()=>{
+ let channel='all',source,entries=[],shown=[],day='',view='',lastCount=-1;
+ const observed=new Map();
+ const family=e=>signalStyle(e.kind).risk;
+ const order={critical:4,limit:3,drop:2,break:1,slide:1};
+ const group=e=>e.hot?'hot':e.kind==='退潮预警'?'plan':'theme';
+ const label=e=>e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):
+   group(e)==='plan'?'交易计划 · '+e.theme:e.market?'全市场':theme;
+ const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
+ function remember(events){
+   // Keep a received quote even if a later update replaces the latest price in
+   // this bucket. Only the active theme, plans and the top 30 may contribute.
+   for(const e of events){
+     if(!family(e))continue;
+     const area=group(e)==='theme'?theme:'';
+     const record={...e,area,review:reviewMode};
+     observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
+   }
+   source=null;draw()
+ }
+ function collect(){
+   const starts=new Map(),rows=new Map(),sampled=new Set();
+   for(const r of cache.sets.flat())starts.set(r.code,Math.min(r.first,starts.get(r.code)??Infinity));
+   function add(e){
+     const risk=family(e),kind=group(e);
+     if(!risk||channel!=='all'&&channel!==kind)return;
+     const id=key(e);
+     // A ranked stock can also belong to the selected theme. Its two source
+     // tabs retain the record, while the combined view shows one crossing.
+     if(!rows.has(id)||e.hot)rows.set(id,e);
+     if(e.hot||e.type==='signal'||!e.c)sampled.add([kind,e.c,e.kind,e.i].join('/'))
+   }
+   for(const e of cache.signals)add(e);
+   for(const e of compiled.events){
+     if(starts.has(e.c)&&e.i>=starts.get(e.c))add(e);
+     else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
+   }
+   for(const e of PlanMonitor.events)add(e);
+   for(const e of HotCore.events)add(e);
+   if(!historical)for(const e of observed.values()){
+     if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
+     const i=Math.min(max,index(e.time,true));
+     if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})
+   }
+   entries=[...rows.values()].sort((a,b)=>b.i-a.i||Model.seconds(b.time).localeCompare(Model.seconds(a.time))||
+     order[family(b)]-order[family(a)]);
+   source=cache;lastCount=-1
+ }
+ function item(e,id){
+   const risk=family(e),area=label(e),value=signalValue(e);
+   const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
+   return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
+     '" data-risk="'+risk+'" title="'+esc(title)+'">'+
+     '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
+     '<span class="num '+sign(e.change??e.d)+'">'+esc(value)+'</span></span>'+
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time><span>'+esc(area)+'</span>'+icon('right',13)+'</span></button>'
+ }
+ function draw(){
+   if(!s||!cache)return;
+   if(day!==s.day){day=s.day;observed.clear()}
+   if(!reviewMode&&channel==='plan')channel='all';
+   const next=[day,theme,reviewMode,historical?.source,channel].join('/');
+   for(const btn of $('riskChannels').children){
+     btn.hidden=btn.dataset.channel==='plan'&&!reviewMode;
+     btn.setAttribute('aria-pressed',String(btn.dataset.channel===channel))
+   }
+   if(source!==cache||next!==view)collect();
+   const offset=entries.findIndex(e=>e.i<=top),count=offset<0?0:entries.length-offset;
+   if(lastCount===count&&count)return;
+   const el=$('riskList'),follow=next!==view||el.scrollTop<3||count<shown.length;
+   shown=count?entries.slice(offset):[];
+   $('riskCount').textContent=count+' 条';
+   set('riskList',shown.map(item).join('')||'<div class="riskEmpty">截至 '+timeLabel(top)+' 暂无负面信号</div>');
+   if(follow)el.scrollTop=0;
+   lastCount=count;view=next
+ }
+ function select(d){
+   if(d.channel){channel=d.channel;draw();return}
+   const e=shown[+d.record];
+   if(!e)return;
+   if(e.market&&theme!=='全市场')choose('全市场');
+   else if(group(e)==='plan'&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
+   pin=e.c||'';tab=ALL;
+   if(!e.hot)on[e.c?e.j??(reviewMode?3:0):signalLayer(e)]=true;
+   jump(e.i);presentAlerts([e],true,true);
+   $('graph').scrollIntoView({block:'nearest'})
+ }
+ return {draw,remember,select}
+})();
 
 'use strict';
 const $=id=>document.getElementById(id),{num,eq,mean}=Model;
@@ -8775,6 +9015,7 @@ function announce(){
    alerts.push({...e,market,change})
  }
  if(!alerts.length)return;
+ RiskRail.remember(alerts);
  presentAlerts(alerts)
 }
 function report(p){
@@ -8899,7 +9140,7 @@ function render(){
  $('latest').textContent=historical?(s.stamp==='15:00'?'回到收盘':'回到末尾'):seek==null?'最新分时':'回到最新';$('latest').disabled=seek==null;
  $('latest').title=historical?'定位到当前档案的最后一格':'退出回放，跟随最新行情';
  $('play').disabled=!max;
- renderTable(groups);renderEvents(groups)
+ renderTable(groups);renderEvents(groups);RiskRail.draw()
 }
 
 function rowAt(source){
@@ -9070,8 +9311,9 @@ function help(){
    '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
    '<p><b>个股预警</b>　相对昨收跌幅达到 5% 进入深水，回升至跌幅小于 4.5% 后允许再次提醒。跌停按实际跌停价和行情记录单独判断。</p>'+
    '<p><b>集体负反馈</b>　任一条件满足即预警。① 至少 20 只下跌且有价股平均跌幅达到 2%。② 近 5 个交易分钟至少 20 只回落且可比股平均回落至少 1 个百分点。③ 至少 6 只深水或 3 只仍跌停。</p>'+
-   '<p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮和集体负反馈响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p>'+
-   '<p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮和集体负反馈显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，深水显示 7 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
+   '<p><b>负面信号</b>　图表右栏按时间倒序保留当前题材、交易计划和情绪核心的风险记录。点记录跳到触发时刻，点「回到最新」或「回到收盘」查看后续。回放只列出截至所选时刻的信号。手机上列表位于图表下方。</p>'+
+   '<p><b>声音提醒</b>　点页头「声音关」开启，开关在本浏览器保存。正面提示一声。多次点击「试听」可依次试听一般走弱两声、深水或跌超 5% 四声、跌停或再跌停六声、计划退潮或集体负反馈十声。高风险会打断低风险提示。同批信号只播放最紧急的一档。实时和回放均生效。</p>'+
+   '<p><b>大字提醒</b>　异动在屏幕中央出现并淡出，负面信号放大显示。计划退潮和集体负反馈显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，深水显示 7 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。关闭大字或声音仍保留负面记录。</p></div>');
  $('modal').showModal();$('modal').scrollTop=0
 }
 function download(){
@@ -9089,6 +9331,7 @@ document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
+ if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);

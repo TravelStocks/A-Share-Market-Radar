@@ -16,7 +16,7 @@
  <button class="tool" id="backLive" hidden>回到实时</button>
  <div class="soundTools" role="group" aria-label="异动声音">
   <button id="sound" aria-pressed="false" class="tool">声音关</button>
-  <button id="testSound" class="tool" title="试听退潮预警的三声提示，不改变声音开关">试听</button>
+  <button id="testSound" class="tool" title="依次试听四档风险提示音">试听</button>
  </div>
  <button class="tool" aria-label="刷新行情" id="refresh" title="刷新行情"><i data-icon="refresh"></i></button>
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
@@ -50,6 +50,8 @@
       <div id="hotLog" aria-label="情绪核心预警记录"></div>
      </div>
     </section>
+    <div class="chartWorkspace">
+    <div class="chartPane">
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
       <a id="mobileReview" target="_blank" rel="noopener"></a>
@@ -76,6 +78,15 @@
      <button id="zoomTime" aria-pressed="false" title="放大查看当前时点之前的 15 个交易分钟">近 15 分</button>
      <span id="resolution" class="muted"></span>
      <button id="speed" title="每秒回放格数">5×</button><button id="latest" title="退出回放，跟随最新行情">回到最新</button>
+    </div>
+    </div>
+    <aside id="riskRail" aria-labelledby="riskTitle">
+     <div class="riskHead"><h2 id="riskTitle"><i data-icon="warning"></i>负面信号</h2><b id="riskCount" class="num"></b><small>点击回放</small></div>
+     <div id="riskChannels" role="group" aria-label="负面信号来源">
+      <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
+     </div>
+     <div id="riskList" aria-label="截至当前时刻的负面信号，按时间倒序"></div>
+    </aside>
     </div>
    </section>
    <div class="lower">
