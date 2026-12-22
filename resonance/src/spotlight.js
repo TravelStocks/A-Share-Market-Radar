@@ -2,13 +2,13 @@
 function signalStyle(kind){
  switch(kind){
    case '涨停':case '回封':return {tone:'up',rank:3,ms:8000};
-   case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000};
+   case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '涨超5%':return {tone:'up',rank:1,ms:3200};
-   case '跌超5%':return {tone:'down',rank:1,ms:3200};
-   case '炸板':return {tone:'amber',rank:2,ms:5000};
+   case '跌超5%':return {tone:'down',rank:1,ms:3200,risk:'drop'};
+   case '炸板':return {tone:'amber',rank:2,ms:5000,risk:'break'};
    case '撬板':return {tone:'blue',rank:2,ms:5000};
    case '同步走强':case '溢价回正':return {tone:'up',rank:2,ms:5000};
-   case '同步回落':case '溢价转负':return {tone:'down',rank:2,ms:5000};
+   case '同步回落':case '溢价转负':return {tone:'down',rank:2,ms:5000,risk:'slide'};
    default:return {tone:'amber',rank:2,ms:5000}
  }
 }
@@ -39,13 +39,14 @@ function createSpotlight(){
  }
  $('clearFlash').onclick=clear;
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
- const order=(a,b)=>b.rank-a.rank||b.at-a.at;
+ const order=(a,b)=>b.rank-a.rank||Number(!!b.risk)-Number(!!a.risk)||b.at-a.at;
  function mount(x){
-   const {e,tone,rank,ms}=x,el=document.createElement('article');
+   const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
    x.node=el;el.className='flash tone-'+tone+(rank===3?' major':'');
+   if(risk)el.dataset.risk=risk;
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
-   el.innerHTML='<div class="flashTop">'+icon('pulse',18)+'<b>'+x.label+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
+   el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+x.label+(risk?' · 风险':'')+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
      '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
      (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>';
    active.push(x);active.sort(order);

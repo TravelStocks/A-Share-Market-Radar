@@ -389,19 +389,58 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 #largeAlerts svg{width:15px;height:15px}
 #largeAlerts[aria-pressed=true]{background:#103435;border-color:#24615e;color:var(--teal)}
 #largeAlerts:hover{filter:brightness(1.25)}
-.monitor .evt.board,.monitor .evt.signal{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 10%,transparent),transparent);box-shadow:inset 3px 0 var(--accent)}
-.monitor .evt.major{height:48px;background:linear-gradient(95deg,color-mix(in srgb,var(--accent) 19%,transparent),color-mix(in srgb,var(--accent) 6%,transparent));box-shadow:inset 4px 0 var(--accent)}
-.monitor .evt.major .badge{background:var(--accent);color:#0c1620;padding:4px 7px;font-weight:800}
-.monitor .evt.major .ename,.monitor .evt.major .num{font-weight:700;font-size:14px}
-.monitor .evt.move .badge{background:color-mix(in srgb,var(--accent) 11%,transparent);font-weight:600;padding-inline:5px}
-.monitor .evt:hover,.monitor .evt:focus-visible{background-color:#1f3040}
-.monitor .evt.major time{color:#e0e8f2}
+/* Risk is determined by the event, independently of the signed return. */
+.monitor #scope [data-scope="5"]{display:flex;align-items:center;justify-content:center;gap:4px;color:#ffc677}
+.monitor #scope [data-scope="5"].active{background:#ffbd63;color:#1f150a;font-weight:750}
+#scope svg{width:14px;height:14px;stroke-width:2.25}
+#moveCounts .hasDrops{font-weight:650;color:#62edbc!important}
+.tickerline .atFloor{display:flex;align-items:center;gap:6px;color:#afffe4;background:#154439;border:1px solid #24755a;padding:2px 8px;border-radius:5px}
+.tickerline .atFloor b{color:#6bffbe;font-weight:800}
+.monitor .evt{grid-template-columns:61px 79px minmax(0,1fr) auto 12px;gap:5px;height:41px}
+.monitor .evt.board{box-shadow:none}
+.monitor .evt.major:not([data-risk]) .badge{background:#40242e;color:#ff9a9e}
+.monitor .evt:not([data-risk]) .ename{color:#d8e2ee;font-weight:500}
+.monitor .evt[data-risk]{height:48px;background:linear-gradient(95deg,#113c36,#0e2828);box-shadow:inset 4px 0 var(--flag);--flag:#58eaba;border-bottom-color:#265248}
+.monitor .evt[data-risk] .badge{display:inline-flex;gap:3px;align-items:center;justify-content:center;font-weight:750;font-size:13px;color:var(--flag);padding:4px 5px;border-radius:4px;border:1px solid var(--flag);background:#0a211c}
+.evt[data-risk] .badge svg{stroke-width:2.65}
+.monitor .evt[data-risk] time{color:#c2d8df;font-weight:550}
+.monitor .evt[data-risk] .ename{font-size:15px;font-weight:700;color:#fff}
+.monitor .evt[data-risk] .num{font-size:16px;font-weight:750}
+.monitor .evt[data-risk] .num.neg{color:var(--flag)!important}
+.monitor .evt[data-risk] i{color:var(--flag)}
+.monitor .evt[data-risk="limit"]{--flag:#67ffba;height:54px;background:linear-gradient(100deg,#086048,#093e35 70%,#0e4939);box-shadow:inset 6px 0 var(--flag),inset 0 1px #60ffb745;border-bottom-color:#39ab7b}
+.monitor .evt[data-risk="limit"] .badge,.monitor .evt[data-risk="break"] .badge{background:var(--flag);color:#071e1a;font-size:14px;font-weight:850}
+.monitor .evt[data-risk="limit"] .badge svg{stroke-width:3.4}
+.monitor .evt[data-risk="limit"] .num{font-size:17px}
+.monitor .evt[data-risk="limit"] time{color:#e3fff2}
+.monitor .evt[data-risk="break"]{--flag:#ffc05e;background:linear-gradient(100deg,#533214,#332519 70%,#282022);border-bottom-color:#765129}
+.monitor .evt[data-risk="break"] .badge{color:#301903}
+.monitor .evt[data-risk="break"] .num.pos{color:#ff9893!important}
+.monitor .evt[data-risk="break"] .num.neg{color:#62e7b8!important}
+.monitor .evt[data-risk="break"] time{color:#ffe3bc}
+.monitor .evt[data-risk="slide"]{--flag:#70f1ce;background:linear-gradient(95deg,#123e40,#0c292c)}
+.monitor .evt[data-risk="slide"] .badge{padding-inline:3px}
+.monitor .evt[data-risk="slide"] .ename{font-size:14px}
+.monitor .evt:is(:hover,:focus-visible){filter:brightness(1.16);background-color:#21354b}
 @container (max-width:385px){#largeAlerts span{display:none}#largeAlerts{padding:5px 6px}}
 @container (max-width:355px){
  .monitor .head{gap:3px;padding-inline:8px}
  .monitor .head h2 i{display:none}
- .monitor .evt.major .ename,.monitor .evt.major .num{font-size:13px}
- .monitor .evt.major .badge{padding-inline:5px}
+ .monitor .evt{grid-template-columns:57px 70px minmax(0,1fr) auto;gap:4px;padding:0 7px 0 10px}
+ .monitor .evt[data-risk] .ename{font-size:14px}
+ .monitor .evt[data-risk] .num{font-size:14px}
+ .monitor .evt[data-risk="limit"] .num{font-size:15px}
+ .monitor .evt[data-risk] .badge{font-size:12px;gap:2px;padding-inline:4px}
+ .monitor .evt[data-risk="slide"] .badge{padding-inline:2px}
+ .monitor .evt[data-risk] .badge svg{width:13px}
+ .monitor .evt[data-risk="limit"] .badge,.monitor .evt[data-risk="break"] .badge{font-size:13px}
+ body:not(.watching) .monitor #scope [data-scope="5"] i{display:none}
+ .monitor #scope{gap:1px;margin-inline:6px}
+ .monitor #scope button{padding-inline:2px}
+}
+@media(min-width:721px) and (max-width:1160px){
+ .monitor #events .evt{height:auto;min-height:44px}
+ .monitor #events .evt[data-risk]{min-height:49px}
 }
 @container (max-width:300px){
  #largeAlerts i{display:none}
@@ -413,7 +452,19 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 #clearFlash:hover{background:#fff2}
 #flashCount{display:block;width:fit-content;margin:6px auto 0;background:#0c1725f5;border:1px solid #40536a;color:#d2dfed;padding:4px 12px;border-radius:6px;font-size:12px}
 .flash{position:relative;overflow:hidden;padding:14px 22px 22px;border:1px solid color-mix(in srgb,var(--accent) 56%,#213343);border-radius:14px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 13%,#0a1420),#101a27 74%);box-shadow:0 16px 54px #0009,0 0 0 4px #0a121d77;animation:flash-in .32s cubic-bezier(.2,.83,.24,1.16) both}
-.flash.major{border-color:var(--accent);box-shadow:0 20px 70px #000b,0 0 0 4px color-mix(in srgb,var(--accent) 14%,transparent),0 0 42px color-mix(in srgb,var(--accent) 16%,transparent)}
+.flash:not([data-risk]){background:#111d2b;border-color:#44536a;box-shadow:0 8px 25px #0007;padding-block:12px 16px}
+.flash:not([data-risk]):not(.fading){animation-duration:.23s}
+.flash:not([data-risk]) .flashBody{margin-top:9px}
+.flash:not([data-risk]) .flashBody strong{background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);border:0;font-size:21px;letter-spacing:0;padding:7px 11px}
+.flash:not([data-risk]) .flashBody b,.flash:not([data-risk]) .flashValue{font-size:29px;font-weight:600}
+.flash[data-risk]{border:2px solid var(--accent);box-shadow:0 20px 70px #000b,0 0 0 5px color-mix(in srgb,var(--accent) 16%,transparent),0 0 44px color-mix(in srgb,var(--accent) 20%,transparent)}
+.flash[data-risk="limit"]{--accent:#67ffba;background:linear-gradient(110deg,#0a4c39,#092d29 75%)}
+.flash[data-risk="break"]{--accent:#ffc05e;background:linear-gradient(110deg,#533214,#261e1c)}
+.flash[data-risk] .flashTop svg{stroke-width:2.6}
+.flash[data-risk] .flashBody strong{background:var(--accent);color:#0a191c;font-weight:850}
+.flash[data-risk] .flashValue{font-weight:800}
+.flash[data-risk]::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 32%,#ffffff25 50%,transparent 68%);animation:risk-sweep .75s ease-out both}
+@keyframes risk-sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 .flash::after{content:'';position:absolute;inset:auto 0 0;height:4px;background:var(--accent);transform-origin:left;animation:flash-clock var(--hold) linear both}
 .flashTop,.flashBody{display:flex;align-items:center}
 .flashTop{gap:8px;font-size:14px;line-height:20px;color:var(--accent);padding-right:28px}
@@ -428,7 +479,7 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 .flashBody b{font-size:34px;font-weight:750;letter-spacing:.01em;color:#fff;white-space:normal;overflow-wrap:anywhere}
 .flashBody small{display:block;font:16px var(--mono);color:#c3d1e1;letter-spacing:.08em;margin-top:5px}
 .flashValue{margin-left:auto;font:700 30px var(--mono);color:var(--accent)}
-.flash.major .flashBody b,.flash.major .flashValue{font-size:38px}
+.flash[data-risk="limit"] .flashBody b,.flash[data-risk="limit"] .flashValue{font-size:38px}
 .flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:23px}
 .flash.fading{animation:flash-out .45s ease-in both}
 @keyframes flash-in{from{opacity:0;transform:scale(.68) translateY(12px)}to{opacity:1;transform:scale(1)}}
@@ -443,9 +494,11 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
  .flashBody{margin-top:10px;gap:10px}
  .flashBody strong{padding:7px;font-size:clamp(15px,4.5vw,21px)}
  .flash.major strong{font-size:clamp(18px,5.7vw,26px)}
- .flash .flashBody b,.flash.major .flashBody b{font-size:clamp(20px,6.1vw,31px)}
+ .flash .flashBody b,.flash[data-risk="limit"] .flashBody b{font-size:clamp(20px,6.1vw,31px)}
+ .flash:not([data-risk]) .flashBody strong{font-size:clamp(14px,4vw,18px);padding:6px}
  .flashBody small{font-size:13px;margin-top:4px}
- .flash .flashValue,.flash.major .flashValue{font-size:clamp(19px,5.7vw,27px)}
+ .flash .flashValue,.flash[data-risk="limit"] .flashValue{font-size:clamp(19px,5.7vw,27px)}
+ .flash:not([data-risk]) .flashBody b,.flash:not([data-risk]) .flashValue{font-size:clamp(16px,5vw,24px)}
  .flash[data-stock=""] .flashBody{flex-wrap:wrap}
  .flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:16px}
 }
@@ -457,6 +510,7 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 }
 @media(prefers-reduced-motion:reduce){
  .flash,.flash::after,.flash.fading{animation:none}
+ .flash[data-risk]::before{display:none}
  .flash{transition:opacity .18s ease!important}
  .flash.fading{opacity:0}
 }
@@ -526,7 +580,7 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
     <section class="panel monitor">
      <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="居中大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
-      <button data-scope="3">全部</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
+      <button data-scope="3">全部</button><button data-scope="5" title="仅看跌停、再跌停、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>
      <div id="ticker"></div>
      <details id="untimed" hidden><summary></summary><div></div></details>
@@ -7674,13 +7728,13 @@ const Watch = (()=>{
 function signalStyle(kind){
  switch(kind){
    case '涨停':case '回封':return {tone:'up',rank:3,ms:8000};
-   case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000};
+   case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '涨超5%':return {tone:'up',rank:1,ms:3200};
-   case '跌超5%':return {tone:'down',rank:1,ms:3200};
-   case '炸板':return {tone:'amber',rank:2,ms:5000};
+   case '跌超5%':return {tone:'down',rank:1,ms:3200,risk:'drop'};
+   case '炸板':return {tone:'amber',rank:2,ms:5000,risk:'break'};
    case '撬板':return {tone:'blue',rank:2,ms:5000};
    case '同步走强':case '溢价回正':return {tone:'up',rank:2,ms:5000};
-   case '同步回落':case '溢价转负':return {tone:'down',rank:2,ms:5000};
+   case '同步回落':case '溢价转负':return {tone:'down',rank:2,ms:5000,risk:'slide'};
    default:return {tone:'amber',rank:2,ms:5000}
  }
 }
@@ -7711,13 +7765,14 @@ function createSpotlight(){
  }
  $('clearFlash').onclick=clear;
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
- const order=(a,b)=>b.rank-a.rank||b.at-a.at;
+ const order=(a,b)=>b.rank-a.rank||Number(!!b.risk)-Number(!!a.risk)||b.at-a.at;
  function mount(x){
-   const {e,tone,rank,ms}=x,el=document.createElement('article');
+   const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
    x.node=el;el.className='flash tone-'+tone+(rank===3?' major':'');
+   if(risk)el.dataset.risk=risk;
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
-   el.innerHTML='<div class="flashTop">'+icon('pulse',18)+'<b>'+x.label+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
+   el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+x.label+(risk?' · 风险':'')+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
      '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
      (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>';
    active.push(x);active.sort(order);
@@ -7779,6 +7834,10 @@ let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups;
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&e.kind.startsWith('同步')?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
+ warning:'M10.3 4a2 2 0 0 1 3.4 0l8.4 14.3a1.9 1.9 0 0 1-1.7 2.8H3.6a1.9 1.9 0 0 1-1.7-2.8L10.3 4ZM12 9v5m0 3.1v.1',
+ limit:'m5 5 7 6 7-6M5 13l7 6 7-6',
+ slide:'m2 5 7 7 5-5 8 11m-8 0h8v-8',
+ drop:'M12 3v17M5 13l7 7 7-7',
  focus:'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 16l5-9 5 9M9 13h6',
  edit:'M4 20h4l12-12-4-4L4 16v4ZM13 7l4 4M12 20h8',
  calendar:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM7 2v4M17 2v4M3 10h18M7 14h3M14 14h3M7 17h3',
@@ -8088,8 +8147,9 @@ function renderEvents(groups){
    }
    starts.set(r.code,Math.min(starts.get(r.code)??Infinity,r.first))
  }
- set('moveCounts','<span class="pos">涨超5% <b>'+zones[2]+'</b></span><span class="neg">跌超5% <b>'+zones[0]+'</b></span>');
- const events=scope===2||scope===3?cache.signals.filter(e=>e.i<=top):[];
+ set('moveCounts','<span class="pos">涨超5% <b>'+zones[2]+'</b></span><span class="neg '+(zones[0]?'hasDrops':'')+'">跌超5% <b>'+zones[0]+'</b></span>');
+ const riskOnly=scope===5;
+ const events=scope===2||scope===3||riskOnly?cache.signals.filter(e=>e.i<=top&&(!riskOnly||signalStyle(e.kind).risk)):[];
  const breaks=new Map();
  if(scope!==2)for(const e of compiled.events){
    if(e.i>top)continue;
@@ -8098,6 +8158,7 @@ function renderEvents(groups){
    }else{
      if(!starts.has(e.c)||e.i<starts.get(e.c))continue;
      if(scope===0&&e.type!=='board'||scope===4&&e.type!=='move')continue;
+     if(riskOnly&&!signalStyle(e.kind).risk)continue;
    }
    if(e.kind==='炸板')breaks.set(e.c,(breaks.get(e.c)||0)+1);
    events.push(e)
@@ -8106,7 +8167,7 @@ function renderEvents(groups){
  allEvents=events.sort((a,b)=>Model.seconds(b.time).localeCompare(Model.seconds(a.time))||priority(b)-priority(a));
  // Aggregate counts may exceed what minute prices and live samples can timestamp.
  const gaps=[];
- if((scope===0||scope===3)&&top===max&&(top===timeline.last||seek==null)){
+ if((scope===0||scope===3||riskOnly)&&top===max&&(top===timeline.last||seek==null)){
    for(const c of starts.keys()){
      const up=compiled.memberships.get(c)[0],miss=(up?.count||0)-(breaks.get(c)||0);
      if(miss>0&&visible(up))gaps.push({name:up.name,miss})
@@ -8117,13 +8178,17 @@ function renderEvents(groups){
    $('untimed').querySelector('summary').textContent='另有 '+gaps.reduce((sum,g)=>sum+g.miss,0)+' 次炸板仅有次数';
    $('untimed').querySelector('div').textContent=gaps.map(g=>g.name+' '+g.miss+' 次').join(' · ')
  }
- set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span>仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
+ set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span class="'+(n?'atFloor':'')+'">仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
  set('events',allEvents.map((e,i)=>{
-   const {tone:cls,rank}=signalStyle(e.kind);
+   const {tone:cls,rank,risk}=signalStyle(e.kind);
+   const marker=risk?icon(risk==='break'?'warning':risk,15):'';
    const change=num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
    const title=(e.c?e.name+' '+e.c+' · ':'')+e.source+' · 点击定位到 '+times[e.i];
-   return '<button data-event="'+i+'" data-stock="'+(e.c||'')+'" data-kind="'+esc(e.kind)+'" class="evt '+(e.type||'signal')+' tone-'+cls+(rank===3?' major':'')+'" title="'+esc(title)+'"><time>'+esc(e.time)+'</time><span class="badge '+cls+'">'+esc(e.kind)+'</span><span class="ename">'+esc(e.name)+'</span><span class="num '+sign(e.change??e.d)+'">'+change+'</span><i>'+icon('right',14)+'</i></button>'
- }).join('')||'<div class="empty">截至 '+times[top]+' 暂无可核验异动</div>')
+   return '<button data-event="'+i+'" data-stock="'+(e.c||'')+'" data-kind="'+esc(e.kind)+'" '+(risk?'data-risk="'+risk+'" ':'')+
+     'class="evt '+(e.type||'signal')+' tone-'+cls+(rank===3?' major':'')+'" title="'+esc(title)+'">'+
+     '<time>'+esc(e.time)+'</time><span class="badge '+cls+'">'+marker+esc(e.kind)+'</span><span class="ename">'+esc(e.name)+'</span>'+
+     '<span class="num '+sign(e.change??e.d)+'">'+change+'</span><i>'+icon('right',14)+'</i></button>'
+ }).join('')||'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
 }
 function choose(k){
  resetAlerts();

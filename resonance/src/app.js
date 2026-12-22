@@ -12,6 +12,10 @@ let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups;
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&e.kind.startsWith('同步')?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
+ warning:'M10.3 4a2 2 0 0 1 3.4 0l8.4 14.3a1.9 1.9 0 0 1-1.7 2.8H3.6a1.9 1.9 0 0 1-1.7-2.8L10.3 4ZM12 9v5m0 3.1v.1',
+ limit:'m5 5 7 6 7-6M5 13l7 6 7-6',
+ slide:'m2 5 7 7 5-5 8 11m-8 0h8v-8',
+ drop:'M12 3v17M5 13l7 7 7-7',
  focus:'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 16l5-9 5 9M9 13h6',
  edit:'M4 20h4l12-12-4-4L4 16v4ZM13 7l4 4M12 20h8',
  calendar:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM7 2v4M17 2v4M3 10h18M7 14h3M14 14h3M7 17h3',
@@ -321,8 +325,9 @@ function renderEvents(groups){
    }
    starts.set(r.code,Math.min(starts.get(r.code)??Infinity,r.first))
  }
- set('moveCounts','<span class="pos">涨超5% <b>'+zones[2]+'</b></span><span class="neg">跌超5% <b>'+zones[0]+'</b></span>');
- const events=scope===2||scope===3?cache.signals.filter(e=>e.i<=top):[];
+ set('moveCounts','<span class="pos">涨超5% <b>'+zones[2]+'</b></span><span class="neg '+(zones[0]?'hasDrops':'')+'">跌超5% <b>'+zones[0]+'</b></span>');
+ const riskOnly=scope===5;
+ const events=scope===2||scope===3||riskOnly?cache.signals.filter(e=>e.i<=top&&(!riskOnly||signalStyle(e.kind).risk)):[];
  const breaks=new Map();
  if(scope!==2)for(const e of compiled.events){
    if(e.i>top)continue;
@@ -331,6 +336,7 @@ function renderEvents(groups){
    }else{
      if(!starts.has(e.c)||e.i<starts.get(e.c))continue;
      if(scope===0&&e.type!=='board'||scope===4&&e.type!=='move')continue;
+     if(riskOnly&&!signalStyle(e.kind).risk)continue;
    }
    if(e.kind==='炸板')breaks.set(e.c,(breaks.get(e.c)||0)+1);
    events.push(e)
@@ -339,7 +345,7 @@ function renderEvents(groups){
  allEvents=events.sort((a,b)=>Model.seconds(b.time).localeCompare(Model.seconds(a.time))||priority(b)-priority(a));
  // Aggregate counts may exceed what minute prices and live samples can timestamp.
  const gaps=[];
- if((scope===0||scope===3)&&top===max&&(top===timeline.last||seek==null)){
+ if((scope===0||scope===3||riskOnly)&&top===max&&(top===timeline.last||seek==null)){
    for(const c of starts.keys()){
      const up=compiled.memberships.get(c)[0],miss=(up?.count||0)-(breaks.get(c)||0);
      if(miss>0&&visible(up))gaps.push({name:up.name,miss})
@@ -350,13 +356,17 @@ function renderEvents(groups){
    $('untimed').querySelector('summary').textContent='另有 '+gaps.reduce((sum,g)=>sum+g.miss,0)+' 次炸板仅有次数';
    $('untimed').querySelector('div').textContent=gaps.map(g=>g.name+' '+g.miss+' 次').join(' · ')
  }
- set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span>仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
+ set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span class="'+(n?'atFloor':'')+'">仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
  set('events',allEvents.map((e,i)=>{
-   const {tone:cls,rank}=signalStyle(e.kind);
+   const {tone:cls,rank,risk}=signalStyle(e.kind);
+   const marker=risk?icon(risk==='break'?'warning':risk,15):'';
    const change=num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
    const title=(e.c?e.name+' '+e.c+' · ':'')+e.source+' · 点击定位到 '+times[e.i];
-   return '<button data-event="'+i+'" data-stock="'+(e.c||'')+'" data-kind="'+esc(e.kind)+'" class="evt '+(e.type||'signal')+' tone-'+cls+(rank===3?' major':'')+'" title="'+esc(title)+'"><time>'+esc(e.time)+'</time><span class="badge '+cls+'">'+esc(e.kind)+'</span><span class="ename">'+esc(e.name)+'</span><span class="num '+sign(e.change??e.d)+'">'+change+'</span><i>'+icon('right',14)+'</i></button>'
- }).join('')||'<div class="empty">截至 '+times[top]+' 暂无可核验异动</div>')
+   return '<button data-event="'+i+'" data-stock="'+(e.c||'')+'" data-kind="'+esc(e.kind)+'" '+(risk?'data-risk="'+risk+'" ':'')+
+     'class="evt '+(e.type||'signal')+' tone-'+cls+(rank===3?' major':'')+'" title="'+esc(title)+'">'+
+     '<time>'+esc(e.time)+'</time><span class="badge '+cls+'">'+marker+esc(e.kind)+'</span><span class="ename">'+esc(e.name)+'</span>'+
+     '<span class="num '+sign(e.change??e.d)+'">'+change+'</span><i>'+icon('right',14)+'</i></button>'
+ }).join('')||'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
 }
 function choose(k){
  resetAlerts();

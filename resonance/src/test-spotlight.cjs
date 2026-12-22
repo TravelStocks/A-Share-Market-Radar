@@ -33,11 +33,17 @@ const base='https://radar.test/resonance/';
      await click('#refresh');await tick(850)
    };
    const flash=$('#spotlight'),kinds=()=>$('#flashes article').evaluateAll(nodes=>nodes.map(n=>n.dataset.kind));
+   const verifyStyle=async(kind,risk,ms)=>{
+     const card=$('#flashes [data-kind="'+kind+'"]').first();
+     assert.equal(await card.getAttribute('data-risk'),risk);
+     assert.equal(await card.evaluate(el=>el.style.getPropertyValue('--hold')),ms+'ms')
+   };
    await p.goto(base);await tick(1600);
    assert.equal(await flash.isVisible(),false,'opening must not rebroadcast the day');
    await fresh({'002268':10.56,'002368':9}); // second stock belongs to another theme
    assert.deepEqual(errors,[]);
    assert.deepEqual(await kinds(),['涨超5%']);
+   await verifyStyle('涨超5%',null,3200);
    assert.match(await flash.innerText(),/电科网安/);
    await tick(3100);assert.equal(await flash.isVisible(),false);
    await fresh({'002268':10.56,'002467':9});
@@ -52,15 +58,19 @@ const base='https://radar.test/resonance/';
    await center();
    await fresh({'002268':10.56,'002467':9,'002017':9.45});
    assert.deepEqual(await kinds(),['跌停','跌超5%']);
+   await verifyStyle('跌停','limit',8000);await verifyStyle('跌超5%','drop',3200);
    await tick(3500);assert.deepEqual(await kinds(),['跌停']);
    await tick(3450);assert.equal(await flash.isVisible(),false,'auto dismiss after 8s');
    await fresh({'002583':11});
    assert((await kinds()).includes('涨停'));
+   await verifyStyle('涨停',null,8000);
    await frame('live-up');
    await fresh({'002583':10.7});
    assert((await kinds()).includes('炸板'));assert(!(await kinds()).includes('涨停'));
+   await verifyStyle('炸板','break',5000);
    await fresh({'002583':11});
    assert((await kinds()).includes('回封'));
+   await verifyStyle('回封',null,8000);
    await p.keyboard.press('Escape');assert(!await flash.isVisible());
    await fresh({'002583':11});assert(!await flash.isVisible(),'no repeated crossing');
    await p.evaluate(()=>window.pool=[{code:'003029',name:'吉大正元',tags:['量子科技'],first:'09:30:01',limit:11,sealed:true}]);
@@ -72,13 +82,18 @@ const base='https://radar.test/resonance/';
    assert.equal(await $('#events [data-kind="跌停"][data-stock="603232"]').count(),1);
    await p.reload();await tick(1250);assert.equal(await $('#largeAlerts').getAttribute('aria-pressed'),'false');
    await click('#largeAlerts');
+   await click('[data-scope="5"]');
+   assert.equal(await $('#events .evt:not([data-risk])').count(),0);
    const row='#events .major[data-kind="跌停"][data-stock="002467"]';
    await $(row).first().click();assert.match(await flash.innerText(),/异动回放/);
+   await verifyStyle('跌停','limit',8000);
+   assert.match(await $('#pin').innerText(),/二六三/);
    for(const width of [960,390,320]){
      await p.setViewportSize({width,height:850});await center();
      if(width===390)await frame('mobile-down')
    }
    await click('#clearFlash');assert(!await flash.isVisible());
+   await click('[data-scope="3"]');
    await click('#latest');await p.setViewportSize({width:1350,height:910});
    await fresh({'002268':10.6,'002017':10.7,'003029':10.6,'603232':10.7,'000555':11});
    assert.equal((await kinds()).length,3);

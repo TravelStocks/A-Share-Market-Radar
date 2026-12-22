@@ -383,19 +383,58 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 #largeAlerts svg{width:15px;height:15px}
 #largeAlerts[aria-pressed=true]{background:#103435;border-color:#24615e;color:var(--teal)}
 #largeAlerts:hover{filter:brightness(1.25)}
-.monitor .evt.board,.monitor .evt.signal{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 10%,transparent),transparent);box-shadow:inset 3px 0 var(--accent)}
-.monitor .evt.major{height:48px;background:linear-gradient(95deg,color-mix(in srgb,var(--accent) 19%,transparent),color-mix(in srgb,var(--accent) 6%,transparent));box-shadow:inset 4px 0 var(--accent)}
-.monitor .evt.major .badge{background:var(--accent);color:#0c1620;padding:4px 7px;font-weight:800}
-.monitor .evt.major .ename,.monitor .evt.major .num{font-weight:700;font-size:14px}
-.monitor .evt.move .badge{background:color-mix(in srgb,var(--accent) 11%,transparent);font-weight:600;padding-inline:5px}
-.monitor .evt:hover,.monitor .evt:focus-visible{background-color:#1f3040}
-.monitor .evt.major time{color:#e0e8f2}
+/* Risk is determined by the event, independently of the signed return. */
+.monitor #scope [data-scope="5"]{display:flex;align-items:center;justify-content:center;gap:4px;color:#ffc677}
+.monitor #scope [data-scope="5"].active{background:#ffbd63;color:#1f150a;font-weight:750}
+#scope svg{width:14px;height:14px;stroke-width:2.25}
+#moveCounts .hasDrops{font-weight:650;color:#62edbc!important}
+.tickerline .atFloor{display:flex;align-items:center;gap:6px;color:#afffe4;background:#154439;border:1px solid #24755a;padding:2px 8px;border-radius:5px}
+.tickerline .atFloor b{color:#6bffbe;font-weight:800}
+.monitor .evt{grid-template-columns:61px 79px minmax(0,1fr) auto 12px;gap:5px;height:41px}
+.monitor .evt.board{box-shadow:none}
+.monitor .evt.major:not([data-risk]) .badge{background:#40242e;color:#ff9a9e}
+.monitor .evt:not([data-risk]) .ename{color:#d8e2ee;font-weight:500}
+.monitor .evt[data-risk]{height:48px;background:linear-gradient(95deg,#113c36,#0e2828);box-shadow:inset 4px 0 var(--flag);--flag:#58eaba;border-bottom-color:#265248}
+.monitor .evt[data-risk] .badge{display:inline-flex;gap:3px;align-items:center;justify-content:center;font-weight:750;font-size:13px;color:var(--flag);padding:4px 5px;border-radius:4px;border:1px solid var(--flag);background:#0a211c}
+.evt[data-risk] .badge svg{stroke-width:2.65}
+.monitor .evt[data-risk] time{color:#c2d8df;font-weight:550}
+.monitor .evt[data-risk] .ename{font-size:15px;font-weight:700;color:#fff}
+.monitor .evt[data-risk] .num{font-size:16px;font-weight:750}
+.monitor .evt[data-risk] .num.neg{color:var(--flag)!important}
+.monitor .evt[data-risk] i{color:var(--flag)}
+.monitor .evt[data-risk="limit"]{--flag:#67ffba;height:54px;background:linear-gradient(100deg,#086048,#093e35 70%,#0e4939);box-shadow:inset 6px 0 var(--flag),inset 0 1px #60ffb745;border-bottom-color:#39ab7b}
+.monitor .evt[data-risk="limit"] .badge,.monitor .evt[data-risk="break"] .badge{background:var(--flag);color:#071e1a;font-size:14px;font-weight:850}
+.monitor .evt[data-risk="limit"] .badge svg{stroke-width:3.4}
+.monitor .evt[data-risk="limit"] .num{font-size:17px}
+.monitor .evt[data-risk="limit"] time{color:#e3fff2}
+.monitor .evt[data-risk="break"]{--flag:#ffc05e;background:linear-gradient(100deg,#533214,#332519 70%,#282022);border-bottom-color:#765129}
+.monitor .evt[data-risk="break"] .badge{color:#301903}
+.monitor .evt[data-risk="break"] .num.pos{color:#ff9893!important}
+.monitor .evt[data-risk="break"] .num.neg{color:#62e7b8!important}
+.monitor .evt[data-risk="break"] time{color:#ffe3bc}
+.monitor .evt[data-risk="slide"]{--flag:#70f1ce;background:linear-gradient(95deg,#123e40,#0c292c)}
+.monitor .evt[data-risk="slide"] .badge{padding-inline:3px}
+.monitor .evt[data-risk="slide"] .ename{font-size:14px}
+.monitor .evt:is(:hover,:focus-visible){filter:brightness(1.16);background-color:#21354b}
 @container (max-width:385px){#largeAlerts span{display:none}#largeAlerts{padding:5px 6px}}
 @container (max-width:355px){
  .monitor .head{gap:3px;padding-inline:8px}
  .monitor .head h2 i{display:none}
- .monitor .evt.major .ename,.monitor .evt.major .num{font-size:13px}
- .monitor .evt.major .badge{padding-inline:5px}
+ .monitor .evt{grid-template-columns:57px 70px minmax(0,1fr) auto;gap:4px;padding:0 7px 0 10px}
+ .monitor .evt[data-risk] .ename{font-size:14px}
+ .monitor .evt[data-risk] .num{font-size:14px}
+ .monitor .evt[data-risk="limit"] .num{font-size:15px}
+ .monitor .evt[data-risk] .badge{font-size:12px;gap:2px;padding-inline:4px}
+ .monitor .evt[data-risk="slide"] .badge{padding-inline:2px}
+ .monitor .evt[data-risk] .badge svg{width:13px}
+ .monitor .evt[data-risk="limit"] .badge,.monitor .evt[data-risk="break"] .badge{font-size:13px}
+ body:not(.watching) .monitor #scope [data-scope="5"] i{display:none}
+ .monitor #scope{gap:1px;margin-inline:6px}
+ .monitor #scope button{padding-inline:2px}
+}
+@media(min-width:721px) and (max-width:1160px){
+ .monitor #events .evt{height:auto;min-height:44px}
+ .monitor #events .evt[data-risk]{min-height:49px}
 }
 @container (max-width:300px){
  #largeAlerts i{display:none}
@@ -407,7 +446,19 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 #clearFlash:hover{background:#fff2}
 #flashCount{display:block;width:fit-content;margin:6px auto 0;background:#0c1725f5;border:1px solid #40536a;color:#d2dfed;padding:4px 12px;border-radius:6px;font-size:12px}
 .flash{position:relative;overflow:hidden;padding:14px 22px 22px;border:1px solid color-mix(in srgb,var(--accent) 56%,#213343);border-radius:14px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 13%,#0a1420),#101a27 74%);box-shadow:0 16px 54px #0009,0 0 0 4px #0a121d77;animation:flash-in .32s cubic-bezier(.2,.83,.24,1.16) both}
-.flash.major{border-color:var(--accent);box-shadow:0 20px 70px #000b,0 0 0 4px color-mix(in srgb,var(--accent) 14%,transparent),0 0 42px color-mix(in srgb,var(--accent) 16%,transparent)}
+.flash:not([data-risk]){background:#111d2b;border-color:#44536a;box-shadow:0 8px 25px #0007;padding-block:12px 16px}
+.flash:not([data-risk]):not(.fading){animation-duration:.23s}
+.flash:not([data-risk]) .flashBody{margin-top:9px}
+.flash:not([data-risk]) .flashBody strong{background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);border:0;font-size:21px;letter-spacing:0;padding:7px 11px}
+.flash:not([data-risk]) .flashBody b,.flash:not([data-risk]) .flashValue{font-size:29px;font-weight:600}
+.flash[data-risk]{border:2px solid var(--accent);box-shadow:0 20px 70px #000b,0 0 0 5px color-mix(in srgb,var(--accent) 16%,transparent),0 0 44px color-mix(in srgb,var(--accent) 20%,transparent)}
+.flash[data-risk="limit"]{--accent:#67ffba;background:linear-gradient(110deg,#0a4c39,#092d29 75%)}
+.flash[data-risk="break"]{--accent:#ffc05e;background:linear-gradient(110deg,#533214,#261e1c)}
+.flash[data-risk] .flashTop svg{stroke-width:2.6}
+.flash[data-risk] .flashBody strong{background:var(--accent);color:#0a191c;font-weight:850}
+.flash[data-risk] .flashValue{font-weight:800}
+.flash[data-risk]::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 32%,#ffffff25 50%,transparent 68%);animation:risk-sweep .75s ease-out both}
+@keyframes risk-sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 .flash::after{content:'';position:absolute;inset:auto 0 0;height:4px;background:var(--accent);transform-origin:left;animation:flash-clock var(--hold) linear both}
 .flashTop,.flashBody{display:flex;align-items:center}
 .flashTop{gap:8px;font-size:14px;line-height:20px;color:var(--accent);padding-right:28px}
@@ -422,7 +473,7 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 .flashBody b{font-size:34px;font-weight:750;letter-spacing:.01em;color:#fff;white-space:normal;overflow-wrap:anywhere}
 .flashBody small{display:block;font:16px var(--mono);color:#c3d1e1;letter-spacing:.08em;margin-top:5px}
 .flashValue{margin-left:auto;font:700 30px var(--mono);color:var(--accent)}
-.flash.major .flashBody b,.flash.major .flashValue{font-size:38px}
+.flash[data-risk="limit"] .flashBody b,.flash[data-risk="limit"] .flashValue{font-size:38px}
 .flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:23px}
 .flash.fading{animation:flash-out .45s ease-in both}
 @keyframes flash-in{from{opacity:0;transform:scale(.68) translateY(12px)}to{opacity:1;transform:scale(1)}}
@@ -437,9 +488,11 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
  .flashBody{margin-top:10px;gap:10px}
  .flashBody strong{padding:7px;font-size:clamp(15px,4.5vw,21px)}
  .flash.major strong{font-size:clamp(18px,5.7vw,26px)}
- .flash .flashBody b,.flash.major .flashBody b{font-size:clamp(20px,6.1vw,31px)}
+ .flash .flashBody b,.flash[data-risk="limit"] .flashBody b{font-size:clamp(20px,6.1vw,31px)}
+ .flash:not([data-risk]) .flashBody strong{font-size:clamp(14px,4vw,18px);padding:6px}
  .flashBody small{font-size:13px;margin-top:4px}
- .flash .flashValue,.flash.major .flashValue{font-size:clamp(19px,5.7vw,27px)}
+ .flash .flashValue,.flash[data-risk="limit"] .flashValue{font-size:clamp(19px,5.7vw,27px)}
+ .flash:not([data-risk]) .flashBody b,.flash:not([data-risk]) .flashValue{font-size:clamp(16px,5vw,24px)}
  .flash[data-stock=""] .flashBody{flex-wrap:wrap}
  .flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:16px}
 }
@@ -451,6 +504,7 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 }
 @media(prefers-reduced-motion:reduce){
  .flash,.flash::after,.flash.fading{animation:none}
+ .flash[data-risk]::before{display:none}
  .flash{transition:opacity .18s ease!important}
  .flash.fading{opacity:0}
 }

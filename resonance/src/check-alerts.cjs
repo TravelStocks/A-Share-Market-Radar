@@ -125,6 +125,17 @@ function crossings(code, last) {
     assert(!(await check('13:41')).some(e=>e.code==='603009'&&e.kind==='跌停'));
     assert(has(await check('13:42'),'603009','跌停','13:42'));
     const close=await check('15:00');
+    const negative=new Set(['跌停','再跌停','炸板','跌超5%','同步回落','溢价转负']);
+    const riskKeys=close.filter(e=>negative.has(e.kind)).map(key);
+    assert(riskKeys.length>0&&riskKeys.length<close.length);
+    await scope(5);
+    assert.deepEqual((await list()).map(key),riskKeys,'风险按事件种类筛选并保留时间顺序');
+    assert.equal(await $('#events .evt:not([data-risk])').count(),0);
+    await scope(3);
+    assert.deepEqual((await list()).map(key),close.map(key),'退出风险筛选不丢记录');
+    assert.equal(await $('#events .evt[data-risk]').count(),riskKeys.length);
+    assert(await $('#events [data-kind="炸板"][data-risk="break"] .pos').count()>0);
+    assert(await $('#events [data-kind="撬板"]:not([data-risk]) .neg').count()>0);
     assert(await $('#untimed').isVisible());
     for(const [kind,pool] of [['涨停',data.up],['跌停',data.down]]){
       const expected=pool.filter(x=>robot.has(x.code)).map(x=>x.code).sort();
