@@ -24,13 +24,13 @@ function createSpotlight(){
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
  function setting(){
    toggle.setAttribute('aria-pressed',enabled);
-   toggle.title=enabled?'关闭中央大字，保留列表和声音':'开启中央大字，负面信号加倍放大';
+   toggle.title=enabled?'关闭左下角提醒，保留列表和声音':'开启左下角提醒，突出显示负面信号';
  }
  setting();
  toggle.onclick=()=>{
    enabled=!enabled;clear();setting();
    try{localStorage.setItem(storage,enabled?'on':'off')}catch{}
-   toast(enabled?'已开启中央大字提醒':'已关闭大字提醒，负面信号仍保留在列表中')
+   toast(enabled?'已开启左下角提醒':'已关闭大字提醒，负面信号仍保留在列表中')
  };
  const remove=x=>{
    clearTimeout(x.fade);clearTimeout(x.expire);x.node.remove();
@@ -40,6 +40,10 @@ function createSpotlight(){
    active.forEach(remove);waiting=[];skipped=0;box.hidden=true
  }
  $('clearFlash').onclick=clear;
+ // Reserve space under the theme list and, in expanded mode, under the chart.
+ new ResizeObserver(()=>{
+   document.body.style.setProperty('--notice-height',box.offsetHeight?box.offsetHeight+24+'px':'0px')
+ }).observe(box);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
  const weight=x=>x.risk?({critical:8,limit:7,drop:6}[x.risk]||5):x.rank;
  const order=(a,b)=>weight(b)-weight(a)||b.at-a.at;
@@ -50,9 +54,10 @@ function createSpotlight(){
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
    const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
-   el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+heading+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
-     '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
-     (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>'+
+   el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',15)+'<b>'+heading+'</b><time>'+esc(e.time)+'</time></div>'+
+     '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(x.area)+'</span></div>'+
+     '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
+     '<span class="flashValue">'+esc(value)+'</span></div>'+(e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
      (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);

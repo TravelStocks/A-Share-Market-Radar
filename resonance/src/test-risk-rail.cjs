@@ -50,8 +50,10 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   const time=await $('#moment').innerText();
   const sec=t=>t.split(':').reduce((n,v)=>n*60+Number(v),0)*(t.length===5?60:1);
   assert(sec(time)>=sec(eventTime)&&sec(time)-sec(eventTime)<10,'replay locates containing chart bucket');
-  const popup=await $('#flashes article').first().boundingBox();
-  assert(Math.abs(popup.x+popup.width/2-720)<4,'risk popup is centered');
+  await p.waitForTimeout(400);
+  const popup=await $('#spotlight').boundingBox(),workspace=await $('#mainchart').boundingBox();
+  assert(popup.x>=0&&popup.x<=26&&popup.y>=0&&1000-popup.y-popup.height>=-1&&1000-popup.y-popup.height<=26,'risk popup is anchored bottom-left');
+  assert(popup.x+popup.width<=workspace.x+1,'risk popup leaves the main workspace unobstructed');
   await click('#clearFlash');
   await channel('all');
   const layout=async width=>{
@@ -69,6 +71,6 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   for(const t of shown){const stamp=t.match(/\b\d{2}:\d{2}(?::\d{2})?\b/)?.[0];assert(stamp&&sec(stamp)<=cursor,'future risk hidden at cursor')}
   assert(shown.length<full.length,'earlier cursor has fewer events');
   assert.deepEqual(errors,[]);
-  console.log('Risk column passed dated data, channels, isolated filters, persistent records, replay, centered notices and responsive layout')
+  console.log('Risk column passed dated data, channels, isolated filters, persistent records, replay, bottom-left notices and responsive layout')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

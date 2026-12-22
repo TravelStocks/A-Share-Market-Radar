@@ -52,16 +52,18 @@ const base='https://radar.test/resonance/';
    await frame('live-down');
    const layout=async()=>{
      const r=await flash.boundingBox(),v=p.viewportSize();
-     assert(Math.abs(r.y+r.height/2-v.height/2)<2&&r.y>=0,'outside viewport '+JSON.stringify({r,v}));
+     const bottom=v.height-r.y-r.height;
+     assert(r.x>=0&&r.x<=26&&bottom>=-1&&bottom<=26&&r.y>=0,'bottom-left viewport anchor '+JSON.stringify({r,v}));
+     const chart=await $('#mainchart').boundingBox();
+     if(v.width>960)assert(r.x+r.width<=chart.x+1,'not covering the main workspace');
      const cards=await $('#flashes article').evaluateAll(nodes=>nodes.map(el=>({
        x:el.offsetLeft+el.offsetParent.getBoundingClientRect().left,width:el.offsetWidth,
        risk:!!el.dataset.risk,size:parseFloat(getComputedStyle(el.querySelector('.flashBody b')).fontSize)
      })));
      for(const card of cards){
-       if(card.risk){
-         assert(Math.abs(card.x+card.width/2-v.width/2)<4,'risk remains centered');
-         if(v.width>=960&&cards.length===1)assert(card.width>=900&&card.size>=64,'double-size risk typography');
-       }else assert(Math.abs(card.x+card.width/2-v.width/2)<4,'positive alerts remain centered')
+       assert(card.x>=0&&card.x<=26&&card.x+card.width<=v.width,'all alerts remain left-aligned');
+       if(card.risk)assert(card.size>=18,'readable negative stock name');
+       else assert(card.size<=30,'restrained positive typography')
      }
      const overflow=await flash.evaluate(el=>[el,...el.querySelectorAll('.flash,.flashBody')].filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>[x.className,x.scrollWidth,x.clientWidth]));
      assert.deepEqual(overflow,[],'alert overflow at '+v.width+'px '+JSON.stringify(overflow))

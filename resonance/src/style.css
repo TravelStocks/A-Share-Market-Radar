@@ -61,7 +61,8 @@ header{min-height:61px;padding:0 22px;gap:28px;background:#0e1721;border-bottom:
  #historyDays b{font-size:13px}#historyDays small{font-size:10px}
  #historyDays span+span{font-size:12px}.tools #backLive{font-size:12px;padding-inline:6px}
 }
-main{display:grid;grid-template-columns:clamp(224px,17vw,286px) minmax(0,1fr);gap:14px;padding:14px 18px 0;max-width:2090px;margin:auto;align-items:start}
+:root{--rail-width:clamp(224px,17vw,286px)}
+main{display:grid;grid-template-columns:var(--rail-width) minmax(0,1fr);gap:14px;padding:14px 18px 0;max-width:2090px;margin:auto;align-items:start}
 .panel{border:1px solid var(--line);border-radius:10px;background:var(--panel);min-width:0;overflow:hidden}
 #rail{position:sticky;top:14px;display:flex;flex-direction:column;max-height:calc(100dvh - 91px);height:calc(100dvh - 91px);min-height:445px}
 .railhead,.head{justify-content:space-between;padding:0 16px;min-height:52px;gap:8px}
@@ -131,7 +132,7 @@ tbody tr{cursor:pointer}tbody tr.active{background:#28303a;box-shadow:inset 3px 
 footer{justify-content:space-between;flex-wrap:wrap;color:#8093aa;gap:6px;font-size:12px;padding:14px 2px 20px}
 dialog{background:#101820;color:var(--fg);border:1px solid #364859;border-radius:12px;padding:0;width:min(600px,96vw);max-height:86dvh}
 dialog::backdrop,#scrim{background:#030811bb}dialog .head{position:sticky;top:0;background:#121e2b;z-index:2}#notes{font-size:13px;color:var(--sub);line-height:1.75}#notes .note{padding:13px 16px 0}#notes p{margin:0 0 7px}
-#toast{position:fixed;bottom:26px;right:20px;padding:12px 18px;border:1px solid #406577;background:#1c3442;color:#e0fff9;z-index:10;border-radius:9px;max-width:90vw;box-shadow:0 5px 20px #0004}
+#toast{position:fixed;bottom:calc(16px + var(--notice-height,0px));left:12px;padding:10px 12px;border:1px solid #406577;background:#1c3442;color:#e0fff9;z-index:10;border-radius:9px;max-width:min(90vw,var(--rail-width));box-shadow:0 5px 20px #0004;pointer-events:none}
 body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-direction:column;overflow:auto}body.big #graph{flex:1;min-height:245px}body.big{overflow:hidden}
 @media(max-width:1280px){main{gap:10px;padding:10px 12px 0}.lower{gap:10px;margin-top:10px;grid-template-columns:minmax(0,1fr) 300px}.card{padding:10px 12px}.cards{gap:8px}td small{display:block;margin-left:16px;font-size:11px}td,th{padding:0 6px}.tabs{gap:1px;margin-left:0}.tabs button{padding:5px 8px}.lower .head{padding:0 11px}.spark{width:37%}.monitor .segments button{padding:4px 7px}}
 @media(max-width:1160px){.lower{grid-template-columns:minmax(0,1fr)}.monitor{order:-1}#events{display:grid;grid-template-columns:1fr 1fr;max-height:168px}.evt:nth-child(odd){border-right:1px solid var(--line)}.spark{width:31%}td small{display:inline;margin-left:6px}header{gap:18px}.card{padding:9px 11px}.detail{font-size:11px}.metric{font-size:23px}}
@@ -678,148 +679,89 @@ body.big .chartWorkspace{flex:1 0 auto}
  .watching .card .spark{display:block;width:40%}
  #resolution{white-space:normal}
 }
-/* Both types of notice originate and fade at the center of the viewport. */
-#spotlight{--edge:clamp(12px,1.5vw,32px);position:fixed;z-index:12;left:var(--edge);right:var(--edge);top:50%;transform:translateY(-50%);pointer-events:none;isolation:isolate}
-#flashes{display:flex;flex-direction:column;align-items:center;gap:9px}
-#flashes .flash{width:min(560px,100%)}
-#spotlight{--risk-width:min(100%,clamp(1030px,86vw,1440px))}
-#flashes .flash[data-risk]{width:var(--risk-width)}
-#clearFlash{pointer-events:auto;position:absolute;top:7px;right:calc(max(0px,50% - 280px) + 7px);width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#d1dae6}
-#spotlight:has(.flash:first-child[data-risk]) #clearFlash{right:calc((100% - var(--risk-width))/2 + 7px)}
-#clearFlash:hover{background:#fff2}
-#flashCount{display:block;width:fit-content;margin:6px auto 0;background:#0c1725f5;border:1px solid #40536a;color:#d2dfed;padding:4px 12px;border-radius:6px;font-size:12px}
-.flash{position:relative;overflow:hidden;padding:14px 22px 22px;border:1px solid color-mix(in srgb,var(--accent) 56%,#213343);border-radius:14px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 13%,#0a1420),#101a27 74%);box-shadow:0 16px 54px #0009,0 0 0 4px #0a121d77;animation:flash-in .32s cubic-bezier(.2,.83,.24,1) both}
-.flash:not([data-risk]){background:#111d2b;border-color:#44536a;box-shadow:0 8px 25px #0007;padding-block:12px 16px}
-.flash:not([data-risk]):not(.fading){animation-duration:.23s}
-.flash:not([data-risk]) .flashBody{margin-top:9px}
-.flash:not([data-risk]) .flashBody strong{background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);border:0;font-size:21px;letter-spacing:0;padding:7px 11px}
-.flash:not([data-risk]) .flashBody b,.flash:not([data-risk]) .flashValue{font-size:29px;font-weight:600}
-.flash[data-risk]{border:2px solid var(--accent);box-shadow:0 20px 70px #000b,0 0 0 5px color-mix(in srgb,var(--accent) 16%,transparent),0 0 44px color-mix(in srgb,var(--accent) 20%,transparent)}
-.flash[data-risk="limit"]{--accent:#67ffba;background:linear-gradient(110deg,#0a4c39,#092d29 75%)}
-.flash[data-risk="break"]{--accent:#ffc05e;background:linear-gradient(110deg,#533214,#261e1c)}
-.flash[data-risk] .flashTop svg{stroke-width:2.6}
-.flash[data-risk] .flashBody strong{background:var(--accent);color:#0a191c;font-weight:850}
-.flash[data-risk] .flashValue{font-weight:800}
-.flash[data-risk]::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 32%,#ffffff25 50%,transparent 68%) no-repeat;background-size:80% 100%;animation:risk-sweep .75s ease-out both}
-@keyframes risk-sweep{from{background-position:-400% 0}to{background-position:500% 0}}
-.flash::after{content:'';position:absolute;inset:auto 0 0;height:4px;background:var(--accent);transform-origin:left;animation:flash-clock var(--hold) linear both}
-.flashTop,.flashBody{display:flex;align-items:center}
-.flashTop{gap:8px;font-size:14px;line-height:20px;color:var(--accent);padding-right:28px}
-.flashTop b,.flashTop time,.flashBody strong,.flashValue{flex:none}
-.flashTop span{color:#dce4ef;border-left:1px solid #ffffff40;padding-left:10px;margin-left:2px}
-.flashTop time{margin-left:auto;color:#d5deec;font:15px var(--mono)}
-.flashBody{gap:18px;margin-top:15px;line-height:1.15}
-.flashBody strong{padding:10px 13px;border-radius:7px;font-size:24px;border:1px solid var(--accent);color:var(--accent)}
-.flash.major strong{background:var(--accent);color:#081420;font-size:30px;font-weight:900;letter-spacing:.04em}
-.flashBody div{min-width:0}
-.flashTop span,.flashBody b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.flashBody b{font-size:34px;font-weight:750;letter-spacing:.01em;color:#fff;white-space:normal;overflow-wrap:anywhere}
-.flashBody small{display:block;font:16px var(--mono);color:#c3d1e1;letter-spacing:.08em;margin-top:5px}
-.flashValue{margin-left:auto;font:700 30px var(--mono);color:var(--accent)}
-.flash[data-risk="limit"] .flashBody b,.flash[data-risk="limit"] .flashValue{font-size:38px}
-.flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:23px}
-.flash[data-risk="critical"]{--accent:#ff9c58;background:linear-gradient(110deg,#542919,#261b1a 80%);border-color:#ff9c58}
-.flash[data-risk="critical"] .flashTop b{font-size:17px;color:#ffbc7c}
-.flash[data-risk="critical"] .flashBody strong{font-size:24px;padding:9px;color:#2d1205}
-.flashReason{font-size:16px;font-weight:600;line-height:1.5;color:#ffe3c8;margin-top:10px;overflow-wrap:anywhere}
-/* Double the primary risk type at desktop sizes. Other notices keep their
-   original size. Short screens and clusters share the available height. */
-@media(min-width:601px){
- .flash[data-risk]{--size:clamp(60px,6.2vw,96px);padding:clamp(14px,2vh,28px) clamp(18px,2.25vw,38px) clamp(20px,3vh,36px)}
- .flash[data-risk="limit"],.flash[data-risk="critical"]{--size:clamp(60px,6.7vw,104px)}
- .flash[data-risk] .flashTop,.flash[data-risk="critical"] .flashTop b,.flash[data-risk] .flashTop time{font-size:clamp(16px,1.7vw,25px);line-height:1.25}
- .flash[data-risk] .flashTop svg{width:1.2em;height:1.2em}
- .flash[data-risk] .flashBody{gap:clamp(12px,1.8vw,32px);margin-top:clamp(14px,2vh,24px)}
- .flash[data-risk] .flashBody strong{font-size:min(4vw,60px);padding:.24em .34em}
- .flash[data-risk="limit"] .flashBody strong{font-size:min(4.65vw,70px)}
- .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:var(--size)}
- .flash[data-risk] .flashBody b{line-height:1.12}
- .flash[data-risk] .flashBody small{font-size:clamp(16px,2vw,27px)}
- .flash[data-risk] .flashReason{font-size:clamp(18px,2vw,30px);line-height:1.36}
- .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(30px,4vw,64px)}
- .flash[data-risk="slide"] .flashValue{font-size:clamp(19px,2.45vw,40px)}
- .flash[data-risk][data-stock=""] .flashBody{flex-wrap:wrap;gap:12px}
- .flash[data-risk] .flashBody b{white-space:nowrap}
- .flash[data-risk] .flashBody:has(.longName) b{font-size:min(var(--size),5.45vw)}
+/* The notification stack uses the same left-hand space as the theme column.
+   It never intercepts chart clicks and only the dismiss button is interactive. */
+#spotlight{--edge:16px;position:fixed;z-index:12;left:var(--edge);bottom:var(--edge);
+ width:var(--rail-width);pointer-events:none;isolation:isolate;container:alerts / inline-size}
+@media(min-width:2090px){
+ #spotlight{width:min(360px,calc(var(--rail-width) + (100vw - 2090px)/2))}
 }
-@media(min-width:601px) and (max-width:999px){
- .flash[data-risk]{--size:6.7vw}
- .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:4.1vw}
- .flash[data-risk="slide"] .flashValue{font-size:2.7vw}
+@media(max-width:1280px){#spotlight{--edge:12px}}
+@media(min-width:961px){
+ body:has(#spotlight:not([hidden])) #rail{height:calc(100dvh - 77px - var(--notice-height,0px));min-height:275px}
+ body:has(#spotlight:not([hidden])) #archiveBar:not([hidden]) ~ main #rail{height:calc(100dvh - 117px - var(--notice-height,0px))}
 }
-@media(min-width:601px){
- #flashes:has(.flash:nth-child(3)) .flash[data-risk]{--size:min(6.7vw,9vh,104px);padding-block:12px 17px}
- #flashes:has(.flash:nth-child(3)) .flashTop,#flashes:has(.flash:nth-child(3)) .flashTop b{font-size:16px}
- #flashes:has(.flash:nth-child(3)) .flashBody{margin-top:8px}
- #flashes:has(.flash:nth-child(3)) .flashBody strong{font-size:min(4vw,6vh)}
- #flashes:has(.flash:nth-child(3)) .flashBody small{font-size:15px;margin-top:1px}
- #flashes:has(.flash:nth-child(3)) .flashReason{font-size:17px;margin-top:5px}
+body.big #mainchart{bottom:calc(8px + var(--notice-height,0px))}
+body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
+@media(max-width:960px){
+ /* With no left column, the alert occupies its own bottom row. */
+ body{display:flex;flex-direction:column;height:100dvh}
+ #radarPage{min-height:0;flex:1;overflow:auto}
+ body:not(.big) #spotlight{position:relative;flex:none;inset:auto;width:min(340px,calc(100% - 16px));margin:6px 8px max(8px,env(safe-area-inset-bottom))}
+ #spotlight{--edge:8px}
+ #toast{max-width:min(90vw,340px)}
+ body.railopen #spotlight{display:none}
+}
+#flashes{display:flex;flex-direction:column;gap:7px}
+#clearFlash{pointer-events:auto;position:absolute;top:2px;right:3px;width:26px;height:26px;display:grid;place-items:center;border-radius:5px;color:#c7dbdf}
+#clearFlash:hover{background:#ffffff21;color:white}
+#flashCount{display:block;background:#0c1725;border:1px solid #40536a;color:#d2dfed;padding:3px 8px;border-radius:5px;font-size:12px;text-align:center;margin-top:5px}
+.flash{position:relative;overflow:hidden;padding:7px 10px 11px;border:1px solid #435267;border-radius:9px;background:#111d2b;box-shadow:0 4px 12px #0006;transform-origin:bottom left;animation:flash-in .24s ease-out both}
+.flash[data-risk]{border-color:var(--accent);background:linear-gradient(115deg,#103d36,#0a2426);box-shadow:inset 3px 0 var(--accent),0 4px 12px #0008}
+.flash[data-risk="limit"]{--accent:#68ffbd;background:linear-gradient(115deg,#0a523f,#09332c)}
+.flash[data-risk="break"]{--accent:#ffc05e;background:linear-gradient(115deg,#513315,#291f18)}
+.flash[data-risk="critical"]{--accent:#ffab65;background:linear-gradient(115deg,#572d1d,#2e1d18)}
+.flash::after{content:'';position:absolute;inset:auto 0 0;height:3px;background:var(--accent);transform-origin:left;animation:flash-clock var(--hold) linear both}
+.flashTop,.flashMeta,.flashQuote{display:flex;align-items:center;gap:5px}
+.flashTop{min-height:16px;padding-right:19px;font-size:12px;line-height:1.28;color:var(--accent)}
+.flashTop svg{flex:none}
+.flashTop time{margin-left:auto;color:#d4dfeb;font:12px var(--mono)}
+.flashMeta{margin-top:6px;justify-content:space-between;gap:6px;font-size:12px;color:#c6d6e1}
+.flashMeta strong{flex:none;border-radius:4px;background:#ffffff0c;color:var(--accent);font-size:14px;line-height:1.3;font-weight:700;padding:2px 6px}
+.flashMeta span{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.flash[data-risk] .flashMeta strong{background:var(--accent);color:#091a1d;font-size:clamp(15px,6.5cqw,19px);font-weight:850}
+.flashQuote{justify-content:space-between;margin-top:6px;line-height:1.2}
+.flashQuote b{min-width:0;overflow-wrap:anywhere;font-size:clamp(17px,7cqw,20px);font-weight:600;color:#fff}
+.flashValue{flex:none;font:600 clamp(16px,7cqw,20px)/1.2 var(--mono);color:var(--accent)}
+.flash[data-risk] .flashQuote b{font-size:clamp(21px,9.8cqw,30px);font-weight:750}
+.flash[data-risk] .flashQuote .longName{font-size:clamp(17px,7.4cqw,23px)}
+.flash[data-risk] .flashValue{font-size:clamp(20px,9.6cqw,29px);font-weight:800}
+.flash[data-stock=""] .flashQuote b{font-size:clamp(16px,7.7cqw,23px)}
+.flash[data-risk="slide"] .flashValue,.flash[data-kind="同步走强"] .flashValue{font-size:clamp(13px,5.6cqw,17px)}
+.flashBody small{display:block;color:#b3c8d6;font:12px var(--mono);letter-spacing:.06em;margin-top:2px}
+.flashReason{font-size:13px;line-height:1.4;color:#ffe0bf;margin-top:6px;overflow-wrap:anywhere;text-wrap:balance}
+@container alerts (max-width:248px){
+ .flashTop{font-size:11px;gap:4px}
+ .flashTop svg{display:none}
+ .flashMeta{font-size:11px}
+}
+#flashes:has(.flash:nth-child(2)) .flashBody small{display:none}
+#flashes:has(.flash:nth-child(3)) .flash{padding-block:6px 9px}
+#flashes:has(.flash:nth-child(3)) :is(.flashQuote,.flashReason,.flashMeta){margin-top:3px}
+@media(max-width:960px),(max-height:700px){
+ #flashes{gap:4px}
+ .flash{padding:6px 10px 9px}
+ .flashBody small{display:none}
+ .flashMeta,.flashQuote,.flashReason{margin-top:3px}
+ .flashReason{font-size:12px}
+ #flashes:has(.flash:nth-child(2)) .flashTop svg{display:none}
+ #flashes:has(.flash:nth-child(2)) .flashQuote b,#flashes:has(.flash:nth-child(2)) .flashValue{font-size:18px}
+ #flashes:has(.flash:nth-child(2)) .flashMeta strong{font-size:14px}
+}
+@media(max-height:600px),(max-width:960px){
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) :is(.flashTop,.flashReason){display:none}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashBody{display:flex;gap:6px;align-items:center}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashMeta span{display:none}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashQuote{flex:1;min-width:0}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashQuote b{font-size:18px}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashValue{font-size:14px}
 }
 .flash.fading{animation:flash-out .45s ease-in both}
-@keyframes flash-in{from{opacity:0;transform:scale(.68) translateY(12px)}to{opacity:1;transform:scale(1)}}
-@keyframes flash-out{from{opacity:1}to{opacity:0;transform:scale(.97) translateY(-9px)}}
+@keyframes flash-in{from{opacity:0;transform:translateY(6px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes flash-out{from{opacity:1}to{opacity:0;transform:translateY(4px)}}
 @keyframes flash-clock{to{transform:scaleX(0)}}
-@media(max-width:600px),(max-height:520px){
- .flash{padding:11px 13px 16px;border-radius:10px}
- .flashTop{font-size:12px;gap:5px}
- .flashTop time{font-size:13px}
- .flashTop svg{width:15px}
- #clearFlash{top:4px}
- .flashBody{margin-top:10px;gap:10px}
- .flashBody strong{padding:7px;font-size:clamp(15px,4.5vw,21px)}
- .flash.major strong{font-size:clamp(18px,5.7vw,26px)}
- .flash .flashBody b,.flash[data-risk="limit"] .flashBody b{font-size:clamp(20px,6.1vw,31px)}
- .flash:not([data-risk]) .flashBody strong{font-size:clamp(14px,4vw,18px);padding:6px}
- .flashBody small{font-size:13px;margin-top:4px}
- .flash .flashValue,.flash[data-risk="limit"] .flashValue{font-size:clamp(19px,5.7vw,27px)}
- .flash:not([data-risk]) .flashBody b,.flash:not([data-risk]) .flashValue{font-size:clamp(16px,5vw,24px)}
- .flash[data-stock=""] .flashBody{flex-wrap:wrap}
- .flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:16px}
-}
-@media(max-height:420px){
- .flash{padding-block:6px 10px}
- .flashBody{margin-top:5px}
- .flashBody small{display:none}
- #clearFlash{top:0}
-}
-@media(max-width:600px){
- #spotlight{--edge:8px}
- .flash[data-risk] .flashBody{display:grid;grid-template-columns:1fr auto;gap:8px}
- .flash[data-risk] .flashBody strong{grid-column:1/-1;justify-self:start;font-size:clamp(20px,6vw,32px);padding:4px 9px}
- .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:clamp(27px,9vw,50px)}
- .flash[data-risk] .flashBody .longName{font-size:7vw}
- .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(20px,6vw,32px)}
- .flash[data-risk="slide"] .flashBody .flashValue{font-size:4.5vw}
- .flash[data-risk="critical"] .flashTop b{font-size:13px}
- .flash[data-risk="critical"] .flashTop span{display:none}
- .flash[data-risk="critical"] .flashBody{gap:7px}
- .flashReason{font-size:13px;margin-top:5px}
-}
-@media(min-width:601px) and (max-height:730px){
- #flashes:has(.flash:nth-child(2)) .flash[data-risk]{--size:min(6.7vw,10vh);padding-block:9px 14px}
- #flashes:has(.flash:nth-child(2)) .flashBody strong{font-size:min(4vw,6vh)}
- #flashes:has(.flash:nth-child(2)) .flashReason{font-size:16px;margin-top:5px}
- #flashes:has(.flash:nth-child(2)) .flashBody small{display:none}
-}
-@media(max-height:730px){
- #flashes:has(.flash:nth-child(3)) .flash{padding:9px 14px 14px}
- #flashes:has(.flash:nth-child(3)) .flashBody{margin-top:6px;gap:9px}
- #flashes:has(.flash:nth-child(3)) .flashReason{font-size:14px;margin-top:5px}
- #flashes:has(.flash:nth-child(3)) .flashBody small{display:none}
- #flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashBody{display:flex;flex-wrap:wrap}
- #flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashBody b,#flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashValue{font-size:min(6.1vw,8vh)}
- #flashes:has(.flash:nth-child(3)) .flash[data-risk] .flashBody strong{font-size:min(4.3vw,5vh)}
-}
-@media(max-height:480px){
- #flashes{gap:4px}
- #flashes .flash .flashBody small{display:none}
- #flashes .flash .flashBody strong{padding:4px 7px;font-size:18px}
- #flashes .flash .flashBody b,#flashes .flash .flashValue{font-size:21px}
- #flashes .flashReason{line-height:1.25}
-}
 @media(prefers-reduced-motion:reduce){
  .flash,.flash::after,.flash.fading{animation:none}
- .flash[data-risk]::before{display:none}
  .flash{transition:opacity .18s ease!important}
  .flash.fading{opacity:0}
 }
