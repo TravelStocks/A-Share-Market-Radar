@@ -23,8 +23,11 @@
 <main>
  <aside class="panel" id="rail">
    <div class="railhead"><h2><i data-icon="layers"></i>题材监测</h2><button id="primary" title="在多标签匹配和仅第一标签间切换">多标签</button><button id="closeRail" class="mobile tool" aria-label="关闭题材"><i data-icon="close"></i></button></div>
+   <div class="segments" id="universe" aria-label="监测范围"><button id="reviewView">复盘题材</button><button id="marketView">全市场</button></div>
+   <div id="sourceBar"><a id="reviewLink" target="_blank" rel="noopener"></a><button id="syncReview" title="重新同步最新复盘"><i data-icon="refresh"></i><span></span></button></div>
    <div class="search"><i data-icon="search"></i><input id="filter" type="search" autocomplete="off" aria-label="搜索题材、个股或代码" placeholder="题材 / 个股 / 代码"><kbd>/</kbd></div>
-   <div class="cols colhdr"><span>题材</span><button data-order="0">触板</button><button data-order="1">昨封</button><button data-order="2">跌停</button></div>
+   <div class="cols colhdr" id="marketCols"><span>题材</span><button data-order="0">触板</button><button data-order="1">昨封</button><button data-order="2">跌停</button></div>
+   <div id="reviewCols"><span>近 5 分钟同涨 / 同跌</span><span>等权涨幅</span></div>
    <div id="market"></div><div id="themes"></div>
    <div class="railfoot"><span id="numTheme"></span><button id="st" aria-pressed="false"><em></em>包含 ST</button></div>
  </aside>
@@ -33,6 +36,8 @@
    <section id="mainchart" class="panel">
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
+      <a id="mobileReview" target="_blank" rel="noopener"></a>
+      <button id="manage" class="tool"><i data-icon="edit"></i>管理个股</button>
       <select aria-label="昨封与跌停对照范围" id="compare" title="对照范围只影响昨封股和跌停股">
        <option value="0">同题材对照</option><option value="1">全市昨封</option><option value="2">全市跌停</option><option value="3">全市昨封和跌停</option>
       </select></div>
@@ -41,6 +46,7 @@
       <button id="expand" class="tool" title="放大图表" aria-label="放大图表"><i data-icon="expand"></i></button>
      </div>
     </div>
+    <div id="quickThemes" aria-label="切换复盘题材"></div>
     <div class="cards" id="cards"></div>
     <div class="subbar"><div class="subleft"><span id="breadth"></span><span id="strength"></span></div><button id="pin" hidden></button><div class="subright" id="coverage"></div></div>
     <div id="graph" tabindex="0" aria-label="个股与分组均涨幅。左右键按所选粒度查看，回车定位回放"><canvas id="plot"></canvas><canvas id="cross"></canvas><div id="tip" hidden></div><div id="noChart" hidden></div></div>
@@ -74,6 +80,17 @@
    <footer><span>北京时间 · 全部涨跌幅以昨收为基准 · 点击曲线或异动定位回放</span><span>仅供观察 · <a href="https://duanxianxia.com/#/" target="_blank" rel="noopener">短线侠</a> / 盘面雷达 / 东方财富 / 腾讯财经</span></footer>
  </div>
 </main>
+<dialog id="watchEditor" aria-labelledby="watchTitle">
+ <div class="head"><h2 id="watchTitle"></h2><button id="closeWatch" class="tool" aria-label="关闭个股管理"><i data-icon="close"></i></button></div>
+ <div class="watchBody">
+  <div class="search"><i data-icon="search"></i><input id="stockQuery" type="search" placeholder="输入股票名称或 6 位代码" aria-label="搜索要添加的个股" autocomplete="off" autofocus></div>
+  <div id="stockResults"></div>
+  <div id="editInfo"><span id="editCount"></span><button id="resetStocks">恢复复盘名单</button></div>
+  <div id="editStocks"></div>
+  <div id="editRemoved"></div>
+ </div>
+ <div class="watchFoot"><span id="editStatus" role="status"></span><button id="doneWatch">完成</button></div>
+</dialog>
 <dialog id="modal"><div class="head"><h2>数据与计算口径</h2><button id="closeHelp" class="tool" aria-label="关闭"><i data-icon="close"></i></button></div><div id="notes"></div></dialog>
 <dialog id="historyDialog" aria-labelledby="historyTitle">
  <div class="head"><h2 id="historyTitle"><i data-icon="calendar"></i>历史回看</h2><button class="tool" id="closeHistory" aria-label="关闭历史回看"><i data-icon="close"></i></button></div>

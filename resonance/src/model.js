@@ -28,7 +28,7 @@ const mean=a=>a.length?a.reduce((v,x)=>v+x,0)/a.length:null;
 const norm=x=>String(x||'').trim().replace(/概念$/,'').replace(/\s+/g,'')||'未分类';
 const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
-function compile(s,allowST=false,primary=false,archive=null){
+function compile(s,allowST=false,primary=false,archive=null,watch=null){
  const minuteStamp=seconds(s.stamp||'09:30');
  const latest=fine&&s.asof>minuteStamp?s.asof:minuteStamp;
  const cutoff=toSec(latest);
@@ -81,10 +81,13 @@ function compile(s,allowST=false,primary=false,archive=null){
    }
    return {code,name,p,quality,bucket,raw,history:!!history,open:pct(L.open,L.base),v:p.map(x=>pct(x,L.base)),base:L.base}
  }
+ // Review membership is explicit and fixed from the open. It is independent
+ // of concept labels and of the first intraday touch of either price limit.
+ const watched=watch&&new Set(watch.flatMap(g=>g.stocks.map(r=>r.code)));
  const add=(key,j,a)=>{if(!groups.has(key))groups.set(key,[[],[],[]]);groups.get(key)[j].push(a)};
  [s.up,s.yest,s.down].forEach((pool,j)=>{
   for(const row of pool){
-   if(!allowST && /^(?:S?\*?ST|SST)/i.test(row.name))continue;
+   if(watched?!watched.has(row.code):!allowST && /^(?:S?\*?ST|SST)/i.test(row.name))continue;
    const code=row.code,L=s.lines[code]||{};
    if(!byCode.has(code))byCode.set(code,series(code,row.name,L));
    const data=byCode.get(code);
@@ -105,12 +108,35 @@ function compile(s,allowST=false,primary=false,archive=null){
    // A change of theme does not change a stock's history across the three pools.
    if(!memberships.has(code))memberships.set(code,[]);
    memberships.get(code)[j]=r;
-   add('全市场',j,r);for(const tag of tags)if(tag!=='全市场')add(tag,j,r);
+   if(!watched){
+     add('全市场',j,r);for(const tag of tags)if(tag!=='全市场')add(tag,j,r);
+   }
   }
  });
- // Yesterday's closing roster is fixed. A newly known theme adds membership from the
- // open without moving today's first touch, duplicating prices or changing yesterday's tags.
- for(const [up,prev,down] of memberships.values()){
+ if(watch)for(const {title,stocks} of watch){
+   const sets=[[],[],[],[]];
+   groups.set(title,sets);
+   for(const {code,name,role} of stocks){
+     if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
+     if(!memberships.has(code))memberships.set(code,[]);
+     const rows=memberships.get(code);
+     const r={...byCode.get(code),tags:[title],role,j:3,first:0,at:'',how:'复盘题材'};
+     rows[3]=r;sets[3].push(r);
+     // A watched name can reach its limit before the public pools catch up.
+     // Only a dated observation can place a touch on the replay timeline.
+     const line=s.lines[code]||{};
+     for(const j of [0,2]){
+       const limit=j===0?line.up:line.down;
+       if(rows[j]||!limit)continue;
+       const hit=r.raw.reduce((a,x)=>eq(x.price,limit)&&(!a||x.time<a.time)?x:a,null);
+       if(!hit)continue;
+       rows[j]={...r,j,limit,first:hit.i,at:seconds(hit.time),how:hit.source,unknown:!num(r.p[end])}
+     }
+     for(const j of [0,1,2])if(rows[j])sets[j].push({...rows[j],tags:[title],role})
+   }
+ }
+ // Market view only. A newly known theme adds yesterday's winner from the open.
+ if(!watch)for(const [up,prev,down] of memberships.values()){
    if(!prev)continue;
    for(const tag of [...(up?.tags||[]),...(down?.tags||[])]){
      if(tag==='全市场'||tag==='未分类'||prev.tags.includes(tag))continue;
@@ -181,24 +207,27 @@ function compile(s,allowST=false,primary=false,archive=null){
      if(zone)note(entry.j,zone>0?'涨超5%':'跌超5%',delta,'move')
    }
  }
- if(!groups.size)groups.set('全市场',[[],[],[]]);
+ if(!watch&&!groups.size)groups.set('全市场',[[],[],[]]);
  return {groups,events,byCode,memberships,end,latest,hasYesterday:s.yest.length>0};
 }
 function visible(r,i,top){return r.first<=i||(!fine&&i===top&&i<last&&r.first===i+1&&r.at.slice(0,5)===times[i])}
-function stat(rows,end){
- const avg=[],n=[],same=[],moves=[],events=[]; let state='';
- for(let i=0;i<=end;i++){
-  const k=back(i),values=[],changes=[];
-  for(const r of rows){
+function breadth(rows,i,end){
+ const k=back(i),values=[],changes=[];
+ for(const r of rows){
    if(!visible(r,i,end)||!num(r.v[i]))continue;
    values.push(r.v[i]);
    if(k>=r.first&&num(r.v[k]))changes.push(r.v[i]-r.v[k]);
-  }
-  avg.push(mean(values));n.push(values.length);
-  const a=changes.filter(x=>x>.0001).length,b=changes.filter(x=>x<-.0001).length,
+ }
+ const a=changes.filter(x=>x>.0001).length,b=changes.filter(x=>x<-.0001).length,
    c=changes.length,d=mean(changes);
-  same.push({a,b,c,d});
-  const flag=c<3?'':a/c>=2/3&&d>=.5?'同步走强':b/c>=2/3&&d<=-.5?'同步回落':'';
+ const flag=c<3?'':a/c>=2/3&&d>=.5?'同步走强':b/c>=2/3&&d<=-.5?'同步回落':'';
+ return {avg:mean(values),n:values.length,same:{a,b,c,d},flag}
+}
+function stat(rows,end){
+ const avg=[],n=[],same=[],moves=[],events=[]; let state='';
+ for(let i=0;i<=end;i++){
+  const point=breadth(rows,i,end),{flag,same:{a,b,c,d}}=point;
+  avg.push(point.avg);n.push(point.n);same.push(point.same);
   moves.push(flag);
   if(flag&&flag!==state)events.push({i,time:times[i],kind:flag,source:'5 分钟同样本',j:3,name:(flag==='同步走强'?a:b)+' / '+c+' 家',d});
   state=flag;
@@ -206,7 +235,7 @@ function stat(rows,end){
  return {avg,n,same,moves,events}
 }
 function signals(sets,stats,end){
- const out=[...stats[0].events],y=stats[1];
+ const out=[...(stats[3]||stats[0]).events],y=stats[1];
  let burst=false,confirmed=0;
  for(let i=0;i<=end;i++){
    const k=back(i),n=sets[0].filter(r=>r.first>k&&r.first<=i).length;
@@ -252,6 +281,6 @@ function stockInfo(market,code,i,latest){
  const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
  return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
 }
-return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,stat,signals,visible,atLimit,num,norm,stockInfo}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo}
 }
 const Model=createModel(60),Ten=createModel(10);

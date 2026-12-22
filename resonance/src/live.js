@@ -3,7 +3,8 @@ function marketStream(seed,show,info,signal){
  const {clock,idx,index,times,eq}=Model;
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
  const pending=new Set(),lastFetch=new Map(),preferred=new Set(),tradeFetch=new Map();
- let loadingTrades=false,storageFull=false,archiveError=false;
+ let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
+ let watched=new Map();
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -25,7 +26,9 @@ function marketStream(seed,show,info,signal){
    if(archiveError)notes.push('本机历史保存失败，请检查存储权限或可用空间');
    info({network,busy,failures:notes,quoteTime,progress,paused,checked:slow})
  }
- const codes=()=>[...new Set([...s.up,...s.down,...s.yest].map(x=>x.code))];
+ const marketCodes=()=>new Set([...s.up,...s.down,...s.yest].map(x=>x.code));
+ const codes=()=>[...new Set([...marketCodes(),...watched.keys()])];
+ const wanted=c=>watched.has(c)||marketCodes().has(c);
  // Check concepts for the whole closing roster, including names absent from today's
  // event feeds. Do not block the first paint or apply today's concepts to older dates.
  let nextConceptCheck=0;
@@ -88,17 +91,17 @@ function marketStream(seed,show,info,signal){
  async function repairFrames(){
    if(loadingTrades||paused||!Feeds.recent||s.day!==clock().day||!clock().active)return;
    const current=s,now=Date.now(),day=s.day;
-   const queue=[...preferred].filter(c=>s.lines[c]?.base&&now-(tradeFetch.get(day+c)||0)>100000);
+   const queue=[...new Set([...preferred,...watched.keys()])].filter(c=>wanted(c)&&s.lines[c]?.base&&now-(tradeFetch.get(day+c)||0)>100000);
    if(!queue.length)return;
    loadingTrades=true;
    async function worker(){
      while(!paused&&s===current&&queue.length){
        const c=queue.shift(),l=current.lines[c];
-       if(!preferred.has(c))continue;
+       if(!wanted(c)||!preferred.has(c)&&!watched.has(c))continue;
        tradeFetch.set(day+c,Date.now());
        try{
          const trades=await Feeds.recent(c,day);
-         if(s!==current||trades.code!==c||trades.day!==day)continue;
+         if(!wanted(c)||s!==current||trades.code!==c||trades.day!==day)continue;
          const edgeMap=new Map(l.recentEdges||[]);
          let previous;
          for(const [t,price] of trades.points){
@@ -118,8 +121,9 @@ function marketStream(seed,show,info,signal){
  }
  function putQuotes(map,prior){
    let maxTime='';
-   const ups=new Map(s.up.map(r=>[r.code,r])),downs=new Map(s.down.map(r=>[r.code,r]));
+   const ups=new Map(s.up.map(r=>[r.code,r])),downs=new Map(s.down.map(r=>[r.code,r])),market=marketCodes();
    for(const [c,q] of Object.entries(map)){
+     if(!market.has(c)&&!watched.has(c))continue;
      if(!q.time||!q.price||!q.prev||q.time<'09:25:00'||q.time>(s.day===clock().day?clock().time:'23:59:59'))continue;
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
      if(l.time&&l.time>q.time||!eq(l.base,q.prev))continue;
@@ -135,7 +139,7 @@ function marketStream(seed,show,info,signal){
      const tm=times[i];if(tm>maxTime)maxTime=tm;
      if(q.time>quoteTime)quoteTime=q.time;
      const isRecent=clock().active&&s.day===clock().day&&Date.parse(s.day+'T'+clock().time+'+08:00')-Date.parse(s.day+'T'+q.time+'+08:00')<90000;
-     const row=ups.get(c)||downs.get(c)||s.yest.find(t=>t.code===c);
+     const row=ups.get(c)||downs.get(c)||s.yest.find(t=>t.code===c)||watched.get(c);
      if(isRecent&&row&&q.time<='15:00:00'){
        // Keep intraminute entries AND exits so two actual crossings survive a reload.
        const change=Model.pct(q.price,l.base),zone=Model.band(change);
@@ -149,6 +153,16 @@ function marketStream(seed,show,info,signal){
      for(const [j,pool,limit,extreme] of [[0,ups,q.up,q.high],[2,downs,q.down,q.low]]){
        if(!limit||!row)continue;
        const hit=eq(q.price,limit);
+       if(!market.has(c)){
+         // Observations for watch-only names stay out of the public market pools.
+         const field=j===0?'watchUp':'watchDown';
+         if(isRecent&&prior&&l[field]!==hit&&(hit||l[field])){
+           const kind=j===0?(hit?'涨停':'炸板'):(hit?'跌停':'撬板');
+           signal({kind,name:row.name,c,time:q.time,j})
+         }
+         l[field]=hit;
+         continue
+       }
        if(!pool.has(c)&&(hit||eq(extreme,limit))){
          const added={code:c,name:row.name,tags:row.tags,observed:q.time>'15:00:00'?'15:00:00':q.time,limit,price:q.price,sealed:hit,opened:!hit,firstOpen:!hit&&isRecent?q.time:null};
          (j===0?s.up:s.down).push(added);pool.set(c,added);
@@ -178,13 +192,13 @@ function marketStream(seed,show,info,signal){
    });
    if(!todo.length)return;
    async function load(){
-    while(day===s.day&&todo.length){
+    while(!paused&&day===s.day&&todo.length){
       const k=todo.findIndex(c=>preferred.has(c)),c=todo.splice(k<0?0:k,1)[0];
-      if(pending.has(day+c)||Date.now()-(lastFetch.get(day+c)||0)<65000)continue;
+      if(!wanted(c)||pending.has(day+c)||Date.now()-(lastFetch.get(day+c)||0)<65000)continue;
       pending.add(day+c);lastFetch.set(day+c,Date.now());
       try{
        const m=await Feeds.minute(c,day);
-       if(s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
+       if(paused||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
        const l=s.lines[c]??={base:m.prev,p:Array(242).fill(null)};
        if(!eq(l.base,m.prev))continue;
        l.up=m.limitUp||l.up;l.down=m.limitDown||l.down;
@@ -251,6 +265,8 @@ function marketStream(seed,show,info,signal){
          const q=await Feeds.quotes(list,s.day);
          putQuotes(q,prior);
          if(Object.keys(q).length<list.length)errors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
+         const missing=[...watched.keys()].filter(c=>!q[c]&&list.includes(c)).length;
+         if(missing)errors.push('复盘名单中 '+missing+' 只暂缺同日报价');
        }catch{errors.push('同日报价暂缺')}
      }
      if(p){
@@ -273,7 +289,7 @@ function marketStream(seed,show,info,signal){
      }
      if(s.day<n.day&&n.active)errors.push('尚未收到今日行情');
      if(fresh&&(!quoteTime||index(n.hm)-index(quoteTime)>2))errors.push('报价时间待核验');
-     if(s.day!==seed.day||list.some(c=>!s.lines[c]?.p?.[0]))queueMinutes();
+     if(watched.size||s.day!==seed.day||list.some(c=>!s.lines[c]?.p?.[0]))queueMinutes();
      if(fresh){
        const now=clock().time;
        if(now>='09:30:00'&&now<='11:30:00'||now>='13:00:00'&&now<='15:00:00')s.asof=now;
@@ -283,10 +299,16 @@ function marketStream(seed,show,info,signal){
    }catch(e){errors.push('部分数据异常，稍后重试');console.warn(e)}
    finally{
      busy=false;failures=[...new Set(errors.filter(f=>f!=='昨封池待核验'||!s.yest.length))];tickStatus();
-     if(!paused)timer=setTimeout(()=>refresh(),clock().active?Math.max(3000,10000-(Date.now()-begin)):90000)
+     if(!paused){const immediate=watchDirty;watchDirty=false;timer=setTimeout(()=>refresh(),immediate?0:clock().active?Math.max(3000,10000-(Date.now()-begin)):90000)}
    }
  }
- return {get session(){return s},refresh,prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
-   start(){paused=false;if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;show(s);tickStatus();refresh()},
+ return {get session(){return s},refresh,watch(rows){
+     const next=new Map((rows||[]).filter(r=>r&&/^\d{6}$/.test(r.code)).map(r=>[r.code,{code:r.code,name:r.name||r.code}]));
+     const added=[...next.keys()].filter(c=>!watched.has(c));
+     watched=next;
+     for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
+     if(started&&!paused){queueMinutes();if(busy)watchDirty=true;else refresh(true)}
+   },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
+   start(){started=true;paused=false;if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;show(s);tickStatus();refresh()},
    stop(){paused=true;clearTimeout(timer);clearTimeout(paintJob);paintJob=0}}
 }

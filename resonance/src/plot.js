@@ -45,7 +45,7 @@ function graphView(goto){
    const x=X(i);line(x,base,x,zero+17,i===split?'#3b4e61':'#20303e',1,i===split?[5,5]:[]);
    label(i===split?(small?'午休':'11:30 / 13:00'):zoom?times[i]:times[i].slice(0,5),x,h-13,'#90a4ba','center',small?10:12);
   }
-  const bars=S.stats[0].same;
+  const bars=(S.stats[3]||S.stats[0]).same;
   line(left,zero,right,zero,'#364753');
   label('同涨',left-8,zero-10,'#ed8889','right',11,'Microsoft YaHei');
   label('同跌',left-8,zero+10,'#53cba3','right',11,'Microsoft YaHei');
@@ -76,7 +76,7 @@ function graphView(goto){
     if(S.lines.length<20&&r.j!==1&&num(r.v[r.first])&&r.first>=start&&r.first<=n&&!S.pin)dot(X(r.first),Y(r.v[r.first]),r.color,2.8)
   }
   const tags=[];
-  for(const j of [2,0,1]){
+  for(const j of [2,0,1,3]){
     if(!S.on[j])continue;
     const a=S.stats[j].avg,col=tones[j];
     curve(a,'#0d1722',4.6,.77);curve(a,col,2.5,S.pin ? .66:1);
@@ -84,7 +84,7 @@ function graphView(goto){
   }
   for(const e of S.signals){
     if(e.i>n||e.i<start)continue;
-    const j=e.kind.startsWith('溢价')?1:0,a=S.stats[j].avg[e.i];
+    const j=signalLayer(e),a=S.stats[j].avg[e.i];
     if(!S.on[j]||!num(a))continue;
     const x=X(e.i),y=Y(a),up=!['同步回落','溢价转负'].includes(e.kind),dy=up?1:-1;
     g.beginPath();g.moveTo(x,y+dy*4);g.lineTo(x+4.6,y+dy*12);g.lineTo(x-4.6,y+dy*12);g.closePath();
@@ -134,7 +134,7 @@ function graphView(goto){
     const asof=timeline===Ten&&r.quality[i]===3?' · 沿用 '+Ten.hms(r.bucket[i]):'';
     html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
   });
-  const {a,b,c}=S.stats[0].same[i];
+  const {a,b,c}=(S.stats[3]||S.stats[0]).same[i];
   if(c)html+='<div class="sep">5 分钟 <span>'+a+' 涨 · '+b+' 跌 / '+c+'</span></div>';
   tip.innerHTML=html;tip.hidden=false;
   tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x+tip.offsetWidth+18<w?x+12:x-tip.offsetWidth-12))+'px';tip.style.top='4px'

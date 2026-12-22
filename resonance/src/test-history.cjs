@@ -51,7 +51,7 @@ const server=createServer((req,res)=>{
       await historical(day);
     }
 
-    await page.goto(origin+'/?date='+next);
+    await page.goto(origin+'/?view=market&date='+next);
     await historical(next);
     await $('[data-theme="机器人"]').click();
     await $('[data-step="10"]').click();
@@ -87,7 +87,7 @@ const server=createServer((req,res)=>{
     assert(expected.length>0);
     assert.deepEqual(await $('#tb tr[data-code]').evaluateAll(rows=>rows.map(r=>r.dataset.code).sort()),expected);
     await switchDay(next);
-    await page.goto(origin+'/?date='+first);
+    await page.goto(origin+'/?view=market&date='+first);
     await historical(first);
     await page.clock.fastForward(120000);
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));

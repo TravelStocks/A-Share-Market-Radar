@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),path=require('node:path'),{pathToFileURL}=require('node:url');
 const {chromium}=require("playwright");
-const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href;
+const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=market';
 (async()=>{
  const b=await chromium.launch({channel:"chrome",headless:true});
  try{

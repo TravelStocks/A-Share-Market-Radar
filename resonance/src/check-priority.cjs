@@ -4,7 +4,7 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright');
 const source = require('./session.json');
-const url = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
+const url = pathToFileURL(path.resolve(__dirname, '../index.html')).href+'?view=market';
 const yesterday = new Set(source.yest.map(r => r.code));
 const previousBoards = new Map(source.yest.map(r=>[r.code,r.boards]));
 // Compare the display with the recorded minute prices, independently of app.js and model.js.

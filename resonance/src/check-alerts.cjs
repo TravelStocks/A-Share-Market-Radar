@@ -4,7 +4,7 @@ const {chromium} = require('playwright');
 const {pathToFileURL} = require('node:url');
 const path = require('node:path');
 const data = require('./session.json');
-const url = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
+const url = pathToFileURL(path.resolve(__dirname, '../index.html')).href+'?view=market';
 const pools = [...data.yest, ...data.up, ...data.down];
 const names = new Map(pools.map(x => [x.code, x.name]));
 const robot = new Set(pools.filter(x => x.tags.some(t => t.replace(/概念$/, '') === '机器人')).map(x => x.code));
