@@ -68,7 +68,7 @@
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>
     <section class="panel monitor">
-     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
+     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="居中大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
       <button data-scope="3">全部</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>
@@ -99,6 +99,11 @@
  <div id="historyDays"></div>
  <div class="archiveIntro">收盘档案由 GitHub 每日归档。分笔不足时保留分钟数据。本机采样仅保存在当前浏览器，清除网站数据会删除本机记录。</div>
 </dialog>
+<div id="spotlight" hidden>
+ <div id="flashes" role="status" aria-live="polite" aria-relevant="additions"></div>
+ <button id="clearFlash" title="关闭本次提醒 (Esc)" aria-label="关闭本次提醒"><i data-icon="close"></i></button>
+ <span id="flashCount" hidden></span>
+</div>
 <div id="toast" hidden role="status"></div>
 <script>const BUNDLED=/*DATA*/;</script>
 <script>/*JS*/</script>

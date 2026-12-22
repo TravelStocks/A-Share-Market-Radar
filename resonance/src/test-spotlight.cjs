@@ -1,0 +1,93 @@
+// Exercise the built page using deterministic exchange times. Never contact a quote service.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright');
+const pageHTML=fs.readFileSync(path.join(__dirname,'../index.html'));
+const base='https://radar.test/resonance/';
+(async()=>{
+ const b=await chromium.launch({channel:'chrome',headless:true});
+ try{
+   const p=await b.newPage({viewport:{width:1420,height:940}}),errors=[];
+   p.on('pageerror',e=>errors.push(String(e)));
+   p.setDefaultTimeout(4500);
+   await p.clock.install({time:new Date('2026-12-22T02:00:00Z')});
+   await p.clock.pauseAt(new Date('2026-12-22T02:00:01Z'));
+   await p.route('**/*',r=>r.request().url()===base?
+     r.fulfill({body:pageHTML,contentType:'text/html; charset=utf-8'}):r.abort());
+   await p.addInitScript(()=>{
+     const day='2026-12-22';
+     const time=()=>new Date(Date.now()+8*3600000).toISOString().slice(11,19);
+     window.prices={};
+     const feeds={
+       pools:async()=>({day,stamp:time().slice(0,5),up:window.pool||[],down:[]}),
+       yesterday:async()=>({day:'2026-12-21',rows:[{code:'002583',name:'海能达',boards:3,tags:['量子科技']}]}),
+       quotes:async codes=>Object.fromEntries(codes.map(c=>[c,{price:prices[c]??10,prev:10,open:10,up:11,down:9,time:time(),high:prices[c]||10,low:prices[c]||10}])),
+       minute:async code=>({code,day,prev:10,points:[['09:30',10],['09:55',10],['09:56',10],['10:00',10]]})
+     };
+     Object.defineProperty(window,'Feeds',{get:()=>feeds,set:()=>{}});
+   });
+   const $=q=>p.locator(q),click=q=>$(q).click(),tick=n=>p.clock.runFor(n);
+   const shots=process.env.RADAR_SHOTS;
+   const frame=async name=>{if(shots){await p.waitForTimeout(450);await p.screenshot({path:path.join(shots,name+'.png')})}};
+   const fresh=async prices=>{
+     await p.evaluate(x=>window.prices=x,prices);
+     await click('#refresh');await tick(850)
+   };
+   const flash=$('#spotlight'),kinds=()=>$('#flashes article').evaluateAll(nodes=>nodes.map(n=>n.dataset.kind));
+   await p.goto(base);await tick(1600);
+   assert.equal(await flash.isVisible(),false,'opening must not rebroadcast the day');
+   await fresh({'002268':10.56,'002368':9}); // second stock belongs to another theme
+   assert.deepEqual(errors,[]);
+   assert.deepEqual(await kinds(),['涨超5%']);
+   assert.match(await flash.innerText(),/电科网安/);
+   await tick(3100);assert.equal(await flash.isVisible(),false);
+   await fresh({'002268':10.56,'002467':9});
+   assert.deepEqual(await kinds(),['跌停'],'limit takes priority over a simultaneous -5% crossing');
+   assert.match(await flash.innerText(),/二六三/);assert.match(await flash.innerText(),/-10\.00%/);
+   await frame('live-down');
+   const center=async()=>{
+     const r=await flash.boundingBox(),v=p.viewportSize();
+     assert(Math.abs(r.x+r.width/2-v.width/2)<2&&Math.abs(r.y+r.height/2-v.height/2)<2);
+     assert(await flash.evaluate(el=>[el,...el.querySelectorAll('.flash,.flashBody')].every(x=>x.scrollWidth<=x.clientWidth+1)))
+   };
+   await center();
+   await fresh({'002268':10.56,'002467':9,'002017':9.45});
+   assert.deepEqual(await kinds(),['跌停','跌超5%']);
+   await tick(3500);assert.deepEqual(await kinds(),['跌停']);
+   await tick(3450);assert.equal(await flash.isVisible(),false,'auto dismiss after 8s');
+   await fresh({'002583':11});
+   assert((await kinds()).includes('涨停'));
+   await frame('live-up');
+   await fresh({'002583':10.7});
+   assert((await kinds()).includes('炸板'));assert(!(await kinds()).includes('涨停'));
+   await fresh({'002583':11});
+   assert((await kinds()).includes('回封'));
+   await p.keyboard.press('Escape');assert(!await flash.isVisible());
+   await fresh({'002583':11});assert(!await flash.isVisible(),'no repeated crossing');
+   await p.evaluate(()=>window.pool=[{code:'003029',name:'吉大正元',tags:['量子科技'],first:'09:30:01',limit:11,sealed:true}]);
+   await fresh({'002583':11,'003029':11});
+   assert(!(await kinds()).includes('涨停'),'stale first touch is not a new seal');
+   await click('#largeAlerts');assert.equal(await $('#largeAlerts').getAttribute('aria-pressed'),'false');
+   await fresh({'002583':11,'003029':11,'603232':9});
+   assert(!await flash.isVisible());
+   assert.equal(await $('#events [data-kind="跌停"][data-stock="603232"]').count(),1);
+   await p.reload();await tick(1250);assert.equal(await $('#largeAlerts').getAttribute('aria-pressed'),'false');
+   await click('#largeAlerts');
+   const row='#events .major[data-kind="跌停"][data-stock="002467"]';
+   await $(row).first().click();assert.match(await flash.innerText(),/异动回放/);
+   for(const width of [960,390,320]){
+     await p.setViewportSize({width,height:850});await center();
+     if(width===390)await frame('mobile-down')
+   }
+   await click('#clearFlash');assert(!await flash.isVisible());
+   await click('#latest');await p.setViewportSize({width:1350,height:910});
+   await fresh({'002268':10.6,'002017':10.7,'003029':10.6,'603232':10.7,'000555':11});
+   assert.equal((await kinds()).length,3);
+   assert.equal((await kinds())[0],'涨停','the limit must outrank simultaneous threshold alerts');
+   assert(await $('#flashCount').isVisible());await center();
+   await tick(3350);assert((await kinds()).includes('涨停'));
+   assert((await kinds()).length>1,'queued alerts fill free slots');
+   await click('[data-theme="网络安全"]');assert(!await flash.isVisible());
+   assert.deepEqual(errors,[]);
+   console.log('Spotlight: live priority, independent timers, same-stock reversals, theme isolation, stale data, settings, mobile and replay passed.');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

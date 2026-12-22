@@ -1,0 +1,94 @@
+// The monitor keeps the full history. Spotlight only handles transient notices.
+function signalStyle(kind){
+ switch(kind){
+   case '涨停':case '回封':return {tone:'up',rank:3,ms:8000};
+   case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000};
+   case '涨超5%':return {tone:'up',rank:1,ms:3200};
+   case '跌超5%':return {tone:'down',rank:1,ms:3200};
+   case '炸板':return {tone:'amber',rank:2,ms:5000};
+   case '撬板':return {tone:'blue',rank:2,ms:5000};
+   case '同步走强':case '溢价回正':return {tone:'up',rank:2,ms:5000};
+   case '同步回落':case '溢价转负':return {tone:'down',rank:2,ms:5000};
+   default:return {tone:'amber',rank:2,ms:5000}
+ }
+}
+function signalValue(e){
+ if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
+ return num(e.d)?fmt(e.d)+' 个百分点':''
+}
+function createSpotlight(){
+ const box=$('spotlight'),list=$('flashes'),toggle=$('largeAlerts'),storage='theme-radar.large-alerts';
+ let enabled=true,waiting=[],active=[],skipped=0;
+ try{enabled=localStorage.getItem(storage)!=='off'}catch{}
+ function setting(){
+   toggle.setAttribute('aria-pressed',enabled);
+   toggle.title=enabled?'关闭居中大字提醒，保留列表和声音':'开启居中大字提醒';
+ }
+ setting();
+ toggle.onclick=()=>{
+   enabled=!enabled;clear();setting();
+   try{localStorage.setItem(storage,enabled?'on':'off')}catch{}
+   toast(enabled?'已开启居中大字提醒':'已关闭大字提醒，异动列表继续记录')
+ };
+ const remove=x=>{
+   clearTimeout(x.fade);clearTimeout(x.expire);x.node.remove();
+   active=active.filter(a=>a!==x)
+ };
+ function clear(){
+   active.forEach(remove);waiting=[];skipped=0;box.hidden=true
+ }
+ $('clearFlash').onclick=clear;
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
+ const order=(a,b)=>b.rank-a.rank||b.at-a.at;
+ function mount(x){
+   const {e,tone,rank,ms}=x,el=document.createElement('article');
+   x.node=el;el.className='flash tone-'+tone+(rank===3?' major':'');
+   el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
+   const value=signalValue(e);
+   el.innerHTML='<div class="flashTop">'+icon('pulse',18)+'<b>'+x.label+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
+     '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
+     (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>';
+   active.push(x);active.sort(order);
+   list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
+   x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);
+   x.expire=setTimeout(()=>{remove(x);fill()},ms)
+ }
+ function fill(){
+   // Never let a burst at the open turn into a backlog of stale popups.
+   waiting=waiting.filter(x=>Date.now()-x.at<15000);
+   while(waiting.length&&active.length<3)mount(waiting.shift());
+   box.hidden=!active.length;
+   if(box.hidden)skipped=0;
+   const n=waiting.length+skipped;
+   $('flashCount').hidden=!n;
+   $('flashCount').textContent=n?'另有 '+n+' 条 · 查看盘中异动':''
+ }
+ function show(events,replay=false){
+   if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
+   const batch=new Map();
+   for(const e of events){
+     const id=e.c||e.kind,style=signalStyle(e.kind);
+     const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
+     // One stock gets one card. A simultaneous threshold crossing never
+     // obscures its limit, but a subsequent break must replace a seal.
+     if(previous&&((style.rank===1&&previous.rank>1)||
+        Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
+        previous.e.kind===e.kind&&previous.e.time===e.time))continue;
+     const area=e.market?'全市场':theme;
+     batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
+   }
+   if(!batch.size)return;
+   for(const a of active)if(batch.has(a.id))remove(a);
+   waiting=waiting.filter(x=>!batch.has(x.id)).concat([...batch.values()]).sort(order);
+   if(waiting.length>12){skipped+=waiting.length-12;waiting.length=12}
+   // Compare the highest priority item not already covered by a free slot
+   // with the least important on screen. Equal priority waits its turn.
+   while(active.length&&waiting.length){
+     const i=3-active.length;
+     if(!waiting[i]||waiting[i].rank<=active[active.length-1].rank)break;
+     remove(active[active.length-1])
+   }
+   fill()
+ }
+ return {show,clear,get visible(){return !box.hidden}}
+}

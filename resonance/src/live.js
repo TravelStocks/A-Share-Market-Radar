@@ -69,8 +69,10 @@ function marketStream(seed,show,info,signal){
      if(!old&&j===0&&r.sealed===false&&clock().active&&s.day===clock().day)obj.firstOpen=now;
      if(!old&&alert){
        const at=(j===0?r.first:r.last)||now;
-       signal({kind:j===0?'涨停':'跌停',name:r.name,c:r.code,time:at,j});
-       if(j===0&&r.sealed===false)signal({kind:'炸板',name:r.name,c:r.code,time:now,j})
+       // A late first sighting of a broken board does not date the break.
+       if(j!==0||r.sealed!==false)signal({kind:j===0?'涨停':'跌停',name:r.name,c:r.code,time:at,j,price:r.limit});
+       else if(Model.toSec(now)-Model.toSec(at)<=60)
+         signal({kind:'炸板',name:r.name,c:r.code,time:now,j,price:r.price})
      }
      by.set(r.code,obj)
    }
@@ -146,7 +148,7 @@ function marketStream(seed,show,info,signal){
        const atBoard=eq(q.price,q.up)?1:eq(q.price,q.down)?-1:0;
        if(zone!==l.zone||atBoard!==l.atBoard){
          (l.alertSamples??=[]).push([q.time,q.price]);
-         if(prior&&zone&&zone!==l.zone)signal({c,name:row.name,time:q.time,kind:zone>0?'涨超5%':'跌超5%',change,type:'move'});
+         if(prior&&zone&&l.zone!=null&&zone!==l.zone)signal({c,name:row.name,time:q.time,kind:zone>0?'涨超5%':'跌超5%',change,type:'move'});
          l.zone=zone;l.atBoard=atBoard
        }
      }
@@ -156,19 +158,21 @@ function marketStream(seed,show,info,signal){
        if(!market.has(c)){
          // Observations for watch-only names stay out of the public market pools.
          const field=j===0?'watchUp':'watchDown';
-         if(isRecent&&prior&&l[field]!==hit&&(hit||l[field])){
-           const kind=j===0?(hit?'涨停':'炸板'):(hit?'跌停':'撬板');
-           signal({kind,name:row.name,c,time:q.time,j})
+         if(isRecent&&prior&&l[field]!=null&&l[field]!==hit){
+           const again=l[field+'Seen'];
+           const kind=j===0?(hit?(again?'回封':'涨停'):'炸板'):(hit?(again?'再跌停':'跌停'):'撬板');
+           signal({kind,name:row.name,c,time:q.time,j,price:q.price})
          }
+         if(hit)l[field+'Seen']=true;
          l[field]=hit;
          continue
        }
        if(!pool.has(c)&&(hit||eq(extreme,limit))){
          const added={code:c,name:row.name,tags:row.tags,observed:q.time>'15:00:00'?'15:00:00':q.time,limit,price:q.price,sealed:hit,opened:!hit,firstOpen:!hit&&isRecent?q.time:null};
          (j===0?s.up:s.down).push(added);pool.set(c,added);
-         if(isRecent&&prior){
-           signal({kind:j===0?'涨停':'跌停',name:row.name,c,time:q.time,j});
-           if(!hit)signal({kind:j===0?'炸板':'撬板',name:row.name,c,time:q.time,j})
+         // A session high/low alone is not a fresh limit event.
+         if(isRecent&&prior&&hit){
+           signal({kind:j===0?'涨停':'跌停',name:row.name,c,time:q.time,j,price:q.price})
          }
        }
        if(!pool.has(c))continue;
