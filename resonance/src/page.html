@@ -14,7 +14,10 @@
  </div>
  <div class="tools"><a href="https://travelstocks.github.io/A-Share-Market-Radar/" target="_blank" rel="noopener" class="tool home">原看板 <i data-icon="link"></i></a>
  <button class="tool" id="backLive" hidden>回到实时</button>
- <button id="sound" aria-label="切换盘中异动声音提醒" aria-pressed="false" title="当前题材的涨跌停、炸板、超 5% 及全市跌停声音提醒" class="tool"></button>
+ <div class="soundTools" role="group" aria-label="异动声音">
+  <button id="sound" aria-pressed="false" class="tool">声音关</button>
+  <button id="testSound" class="tool" title="试听退潮预警的三声提示，不改变声音开关">试听</button>
+ </div>
  <button class="tool" aria-label="刷新行情" id="refresh" title="刷新行情"><i data-icon="refresh"></i></button>
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
 </header>
@@ -69,7 +72,7 @@
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>
     <section class="panel monitor">
-     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="居中大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
+     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
       <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、跌停、再跌停、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>

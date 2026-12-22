@@ -494,9 +494,35 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  .planMeta button{font-size:11px;gap:2px}
  .planStock.alarm .planMeta button{padding-inline:4px}
 }
-#spotlight{position:fixed;z-index:12;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 28px));pointer-events:none;isolation:isolate}
-#flashes{display:flex;flex-direction:column;gap:9px}
-#clearFlash{pointer-events:auto;position:absolute;top:7px;right:7px;width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#d1dae6}
+.soundTools{display:flex;flex:none;align-items:center}
+.tools #sound{font-weight:650;border-radius:6px 0 0 6px;color:#e2eaf5;gap:6px;padding-inline:10px}
+.tools #testSound{border-radius:0 6px 6px 0;border-left:0;padding-inline:10px;color:#bee1f8}
+.tools #sound.on{background:#10423b;border-color:#318577;color:#71ffdc}
+.tools #sound.blocked{background:#493119;border-color:#94612d;color:#ffca7d}
+.tools #testSound:hover{color:white;background:#233d55}
+@media(max-width:900px){
+ header{flex-wrap:wrap;row-gap:6px!important;padding-block:8px}
+ .tools #sound,.tools #testSound{padding-inline:7px;font-size:12px}
+}
+@media(max-width:540px){
+ header{display:grid;grid-template-columns:auto 1fr;column-gap:4px}
+ .status{grid-column:1/-1}
+ .tools{flex-wrap:wrap;justify-content:flex-end}
+ .identity b,.identity i{display:none}
+}
+@media(max-width:380px){
+ .identity svg{display:none}
+ .tools #sound,.tools #testSound{padding-inline:5px}
+}
+/* Keep separate horizontal anchors in a single stack so simultaneous cards
+   cannot cover each other. Only the dismiss control catches pointer events. */
+#spotlight{--edge:clamp(12px,1.5vw,32px);position:fixed;z-index:12;left:var(--edge);right:var(--edge);top:50%;transform:translateY(-50%);pointer-events:none;isolation:isolate}
+#flashes{display:flex;flex-direction:column;align-items:center;gap:9px}
+#flashes .flash{width:min(560px,100%)}
+#flashes .flash[data-risk]{width:min(100%,clamp(600px,46vw,740px));align-self:flex-end;transform-origin:right center}
+#clearFlash{pointer-events:auto;position:absolute;top:7px;right:calc(max(0px,50% - 280px) + 7px);width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#d1dae6}
+#spotlight:has(.flash:first-child[data-risk]) #clearFlash{right:7px}
+#spotlight:has(.flash[data-risk]) #flashCount{margin-right:0}
 #clearFlash:hover{background:#fff2}
 #flashCount{display:block;width:fit-content;margin:6px auto 0;background:#0c1725f5;border:1px solid #40536a;color:#d2dfed;padding:4px 12px;border-radius:6px;font-size:12px}
 .flash{position:relative;overflow:hidden;padding:14px 22px 22px;border:1px solid color-mix(in srgb,var(--accent) 56%,#213343);border-radius:14px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 13%,#0a1420),#101a27 74%);box-shadow:0 16px 54px #0009,0 0 0 4px #0a121d77;animation:flash-in .32s cubic-bezier(.2,.83,.24,1.16) both}
@@ -511,8 +537,8 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .flash[data-risk] .flashTop svg{stroke-width:2.6}
 .flash[data-risk] .flashBody strong{background:var(--accent);color:#0a191c;font-weight:850}
 .flash[data-risk] .flashValue{font-weight:800}
-.flash[data-risk]::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 32%,#ffffff25 50%,transparent 68%);animation:risk-sweep .75s ease-out both}
-@keyframes risk-sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.flash[data-risk]::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 32%,#ffffff25 50%,transparent 68%) no-repeat;background-size:80% 100%;animation:risk-sweep .75s ease-out both}
+@keyframes risk-sweep{from{background-position:-400% 0}to{background-position:500% 0}}
 .flash::after{content:'';position:absolute;inset:auto 0 0;height:4px;background:var(--accent);transform-origin:left;animation:flash-clock var(--hold) linear both}
 .flashTop,.flashBody{display:flex;align-items:center}
 .flashTop{gap:8px;font-size:14px;line-height:20px;color:var(--accent);padding-right:28px}
@@ -533,6 +559,21 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .flash[data-risk="critical"] .flashTop b{font-size:17px;color:#ffbc7c}
 .flash[data-risk="critical"] .flashBody strong{font-size:24px;padding:9px;color:#2d1205}
 .flashReason{font-size:16px;font-weight:600;line-height:1.5;color:#ffe3c8;margin-top:10px;overflow-wrap:anywhere}
+@media(min-width:601px) and (min-height:521px){
+ .flash[data-risk]{padding:18px 24px 25px}
+ .flash[data-risk] .flashTop,.flash[data-risk="critical"] .flashTop b{font-size:17px}
+ .flash[data-risk] .flashTop time{font-size:17px}
+ .flash[data-risk] .flashBody{gap:18px;margin-top:16px}
+ .flash[data-risk] .flashBody strong{font-size:30px;padding:11px 15px}
+ .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:clamp(38px,3.1vw,48px)}
+ .flash[data-risk="limit"] .flashBody b,.flash[data-risk="limit"] .flashValue,
+ .flash[data-risk="critical"] .flashBody b,.flash[data-risk="critical"] .flashValue{font-size:clamp(40px,3.35vw,52px)}
+ .flash[data-risk="limit"] .flashBody strong{font-size:35px}
+ .flash[data-risk] .flashBody small{font-size:18px}
+ .flash[data-risk] .flashReason{font-size:19px}
+ .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(26px,2vw,32px)}
+ .flash[data-risk][data-stock=""] .flashBody{flex-wrap:wrap;gap:12px}
+}
 .flash.fading{animation:flash-out .45s ease-in both}
 @keyframes flash-in{from{opacity:0;transform:scale(.68) translateY(12px)}to{opacity:1;transform:scale(1)}}
 @keyframes flash-out{from{opacity:1}to{opacity:0;transform:scale(.97) translateY(-9px)}}
@@ -542,7 +583,7 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  .flashTop{font-size:12px;gap:5px}
  .flashTop time{font-size:13px}
  .flashTop svg{width:15px}
- #clearFlash{top:4px;right:3px}
+ #clearFlash{top:4px}
  .flashBody{margin-top:10px;gap:10px}
  .flashBody strong{padding:7px;font-size:clamp(15px,4.5vw,21px)}
  .flash.major strong{font-size:clamp(18px,5.7vw,26px)}
@@ -561,12 +602,28 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  #clearFlash{top:0}
 }
 @media(max-width:600px){
+ #spotlight{--edge:8px;left:14px}
+ .flash[data-risk] .flashBody strong{font-size:clamp(16px,4.8vw,24px)}
+ .flash[data-risk] .flashBody b,.flash[data-risk] .flashValue{font-size:clamp(20px,6.3vw,32px)}
+ .flash[data-risk][data-stock=""] .flashBody b,.flash[data-risk][data-stock=""] .flashValue{font-size:clamp(16px,4.7vw,21px)}
  .flash[data-risk="critical"] .flashTop b{font-size:13px}
  .flash[data-risk="critical"] .flashTop span{display:none}
  .flash[data-risk="critical"] .flashBody strong{font-size:15px;padding:6px}
  .flash[data-risk="critical"] .flashBody{gap:7px}
- .flash[data-risk="critical"] .flashBody b,.flash[data-risk="critical"] .flashValue{font-size:clamp(16px,5vw,24px)}
+ .flash[data-risk="critical"] .flashBody b,.flash[data-risk="critical"] .flashValue{font-size:clamp(17px,5.6vw,30px)}
  .flashReason{font-size:13px;margin-top:5px}
+}
+@media(max-height:730px){
+ #flashes:has(.flash:nth-child(3)) .flash{padding:9px 14px 14px}
+ #flashes:has(.flash:nth-child(3)) .flashBody{margin-top:6px;gap:9px}
+ #flashes:has(.flash:nth-child(3)) .flashReason{font-size:14px;margin-top:5px}
+}
+@media(max-height:480px){
+ #flashes{gap:4px}
+ #flashes .flash .flashBody small{display:none}
+ #flashes .flash .flashBody strong{padding:4px 7px;font-size:18px}
+ #flashes .flash .flashBody b,#flashes .flash .flashValue{font-size:21px}
+ #flashes .flashReason{line-height:1.25}
 }
 @media(prefers-reduced-motion:reduce){
  .flash,.flash::after,.flash.fading{animation:none}
@@ -584,7 +641,10 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  </div>
  <div class="tools"><a href="https://travelstocks.github.io/A-Share-Market-Radar/" target="_blank" rel="noopener" class="tool home">原看板 <i data-icon="link"></i></a>
  <button class="tool" id="backLive" hidden>回到实时</button>
- <button id="sound" aria-label="切换盘中异动声音提醒" aria-pressed="false" title="当前题材的涨跌停、炸板、超 5% 及全市跌停声音提醒" class="tool"></button>
+ <div class="soundTools" role="group" aria-label="异动声音">
+  <button id="sound" aria-pressed="false" class="tool">声音关</button>
+  <button id="testSound" class="tool" title="试听退潮预警的三声提示，不改变声音开关">试听</button>
+ </div>
  <button class="tool" aria-label="刷新行情" id="refresh" title="刷新行情"><i data-icon="refresh"></i></button>
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
 </header>
@@ -639,7 +699,7 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>
     <section class="panel monitor">
-     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="居中大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
+     <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
       <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、跌停、再跌停、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>
@@ -8036,7 +8096,7 @@ const PlanMonitor=(()=>{
    if(!risk)return toast('计划尚未到执行日');
    pin=pin===code&&!replay?'':code;tab=ALL;on[3]=true;
    if(replay&&e)jump(e.i);else render();
-   if(e&&pin)spotlight.show([e],replay||!!historical||seek!=null||!Model.clock().active);
+   if(e&&pin)presentAlerts([e],replay||!!historical||seek!=null||!Model.clock().active,true);
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
  return {roster,compile,live,render:draw,select,has:code=>risks.has(code),
@@ -8068,13 +8128,13 @@ function createSpotlight(){
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
  function setting(){
    toggle.setAttribute('aria-pressed',enabled);
-   toggle.title=enabled?'关闭居中大字提醒，保留列表和声音':'开启居中大字提醒';
+   toggle.title=enabled?'关闭大字提醒，保留列表和声音':'开启大字提醒，风险放大显示在右侧';
  }
  setting();
  toggle.onclick=()=>{
    enabled=!enabled;clear();setting();
    try{localStorage.setItem(storage,enabled?'on':'off')}catch{}
-   toast(enabled?'已开启居中大字提醒':'已关闭大字提醒，异动列表继续记录')
+   toast(enabled?'已开启大字提醒，风险显示在右侧':'已关闭大字提醒，异动列表继续记录')
  };
  const remove=x=>{
    clearTimeout(x.fade);clearTimeout(x.expire);x.node.remove();
@@ -8143,6 +8203,108 @@ function createSpotlight(){
  return {show,clear,get visible(){return !box.hidden}}
 }
 
+// The saved choice and the browser's playback permission are independent.
+function createAlertSound(){
+ const key='theme-radar.sound.v1',button=$('sound');
+ let enabled=false,context,unlocking,lastLevel=0,busyUntil=0,request=0;
+ const playing=new Set();
+ try{enabled=localStorage.getItem(key)==='on'}catch{}
+ const running=()=>context?.state==='running';
+ function draw(){
+   const on=enabled&&running(),blocked=enabled&&!on;
+   button.classList.toggle('on',on);
+   button.classList.toggle('blocked',blocked);
+   button.setAttribute('aria-pressed',String(on));
+   button.title=on?'关闭实时和回放提示音':blocked?'浏览器暂停了音频，点击恢复':'开启实时和回放提示音';
+   set('sound',icon(on?'sound':'mute')+(on?'声音开':blocked?'恢复声音':'声音关'))
+ }
+ function stop(){
+   for(const o of playing){o.stop();o.disconnect()}
+   playing.clear();busyUntil=0;lastLevel=0
+ }
+ function prepare(){
+   if(context&&context.state!=='closed')return;
+   context=new AudioContext();
+   context.onstatechange=()=>{if(!running())stop();draw()}
+ }
+ // Call resume synchronously within the user gesture, then verify that the
+ // context actually started. A blocked resume can remain pending forever.
+ async function unlock(){
+   let timer;
+   try{
+     prepare();
+     if(!running()){
+       await Promise.race([context.resume(),new Promise(resolve=>{timer=setTimeout(resolve,1800)})])
+     }
+     return running()
+   }catch{return false}
+   finally{clearTimeout(timer);draw()}
+ }
+ function ready(){
+   if(!unlocking)unlocking=unlock().finally(()=>{unlocking=null});
+   return unlocking
+ }
+ function play(level,manual=false){
+   if(!running())return;
+   const now=context.currentTime;
+   if(!manual&&now<busyUntil&&level<=lastLevel)return;
+   stop();
+   // One gentle note, a descending double note, or three clear alarm notes.
+   const notes=level===3?[880,590,880]:level===2?[740,494]:[660];
+   const length=level===3 ? .30 : level===2 ? .23 : .18;
+   notes.forEach((hz,i)=>{
+     const at=now+.012+i*(length+.08),o=context.createOscillator(),g=context.createGain();
+     o.type=level===1?'sine':'triangle';o.frequency.value=hz;
+     g.gain.setValueAtTime(0,at);
+     g.gain.linearRampToValueAtTime([0,.10,.20,.26][level],at+.012);
+     g.gain.exponentialRampToValueAtTime(.065,at+length*.70);
+     g.gain.linearRampToValueAtTime(0,at+length);
+     o.connect(g);g.connect(context.destination);playing.add(o);
+     o.onended=()=>{playing.delete(o);o.disconnect();g.disconnect()};
+     o.start(at);o.stop(at+length+.01)
+   });
+   lastLevel=level;busyUntil=now+notes.length*(length+.08)
+ }
+ function save(value){
+   enabled=value;draw();
+   try{localStorage.setItem(key,value?'on':'off')}catch{}
+ }
+ async function control(test){
+   const id=++request;
+   if(!test&&enabled&&running()){
+     stop();save(false);toast('声音已关闭');return
+   }
+   const ok=await ready();
+   if(id!==request)return;
+   if(!ok){toast('声音未启动，请允许此网站播放声音后重试');return}
+   if(!test)save(true);
+   play(test?3:2,true);
+   toast(test?'试听退潮预警 · 三声'+(enabled?'':'，日常提醒仍关闭'):'声音已开启 · 实时和回放均有提示音')
+ }
+ button.onclick=()=>control(false);
+ $('testSound').onclick=()=>control(true);
+ // Reuse a prior opt-in where allowed. Otherwise unlock on the first gesture.
+ if(enabled)try{prepare()}catch{}
+ draw();
+ for(const type of ['click','keydown'])document.addEventListener(type,e=>{
+   if(enabled&&!running()&&e.isTrusted&&!e.target.closest?.('.soundTools'))ready()
+ },true);
+ async function notify(events,manual=false){
+   if(!enabled||!events.length)return;
+   const id=request;
+   if(!running()&&(!unlocking||!await unlocking))return;
+   if(id!==request||!enabled)return;
+   let level=1;
+   for(const e of events){
+     const risk=signalStyle(e.kind).risk;
+     if(risk==='critical'){level=3;break}
+     if(risk)level=2
+   }
+   play(level,manual)
+ }
+ return {notify}
+}
+
 'use strict';
 const $=id=>document.getElementById(id),{num,eq,mean}=Model;
 let timeline=Ten,{times,back,index,atLimit}=timeline,zoomTime=false;
@@ -8190,13 +8352,18 @@ function spark(v,c,fill,key){
   (fill&&a.length===v.length&&a.length>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
   '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(fill?1.5:1.15)+'"/></svg>'
 }
-let s,compiled,lastDay='',info={},max=Ten.last,seek=null,top=Ten.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],sound=false,audio=null,noticeId;
+let s,compiled,lastDay='',info={},max=Ten.last,seek=null,top=Ten.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
 function highFirst(){
  sort='height';desc=true;
  document.querySelector('.tablewrap').scrollTop=0
 }
 const plot=graphView(i=>jump(i));
 const spotlight=createSpotlight();
+const alertSound=createAlertSound();
+function presentAlerts(events,replay=false,manual=false){
+ spotlight.show(events,replay);
+ alertSound.notify(events,manual)
+}
 const globalPool=j=>!reviewMode&&theme!=='全市场'&&(j===1||j===2)&&!!(+$('compare').value & (1<<(j-1)));
 function updateWatch(){
  resetAlerts();
@@ -8215,7 +8382,6 @@ function switchView(review,init=false){
    const active=(id==='reviewView')===review;
    $(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',active)
  }
- $('sound').title=review?'当前题材异动和全部计划股退潮预警':'当前题材异动及全市跌停提醒';
  displayOrder=review?[3,1,0,2]:[1,0,2];
  on=review?[true,true,true,true]:[true,true,true];
  $('compare').value='0';pin='';scope=3;mode=1;tab=ALL;query='';$('filter').value='';
@@ -8272,16 +8438,7 @@ function announce(){
    alerts.push({...e,market,change})
  }
  if(!alerts.length)return;
- spotlight.show(alerts);
- const e=alerts.reduce((a,b)=>signalStyle(a.kind).rank>=signalStyle(b.kind).rank?a:b);
- if(sound&&audio){
-   const tones=e.kind==='退潮预警'?[880,660,880]:[e.kind==='撬板'?680:410];
-   tones.forEach((hz,i)=>{
-     const g=audio.createGain(),o=audio.createOscillator(),t=audio.currentTime+i*.24;
-     o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.0005,t+.42);
-     o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.43)
-   })
- }
+ presentAlerts(alerts)
 }
 function report(p){
  info=p;if(!s)return;
@@ -8551,7 +8708,7 @@ function jump(i){resetAlerts();stop();seek=Math.min(max,Math.max(0,i));render()}
 function replayAlerts(){
  const batch=allEvents.filter(e=>e.i===top).reverse();
  for(const e of PlanMonitor.events)if(e.i===top&&!batch.includes(e))batch.push(e);
- if(batch.length)spotlight.show(batch.map(e=>({...e,market:scope===1})),true)
+ if(batch.length)presentAlerts(batch.map(e=>({...e,market:scope===1})),true)
 }
 function run(){
  if(auto){stop();return}
@@ -8571,7 +8728,7 @@ function help(){
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
- $('notes').insertAdjacentHTML('afterbegin','<div class="note"><p><b>居中大字提醒</b>　涨停、跌停、回封和再跌停显示 8 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。点击异动可定位并查看大字回放。按 Esc 或 × 立即收起。异动区的「大字」开关与声音独立，关闭后列表继续记录。</p></div>');
+ $('notes').insertAdjacentHTML('afterbegin','<div class="note"><p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p><p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
  $('modal').showModal();$('modal').scrollTop=0
 }
 function download(){
@@ -8606,7 +8763,7 @@ document.addEventListener('click',e=>{
  if(d.event!=null){
    const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
    scope=oldScope;pin=r.c||'';tab=ALL;on[r.c?r.j:signalLayer(r)]=true;highFirst();
-   jump(r.i);spotlight.show([{...r,market:scope===1}],true);
+   jump(r.i);presentAlerts([{...r,market:scope===1}],true,true);
    $('events').scrollTop=0;$('mainchart').scrollIntoView({block:'nearest'});return
  }
  switch(el.id){
@@ -8625,9 +8782,6 @@ document.addEventListener('click',e=>{
    case 'pin':pin='';render();break;
    case 'help':case 'state':help();break;
    case 'closeHelp':$('modal').close();break;
-   case 'sound':
-    if(!sound){try{audio??=new AudioContext();audio.resume()}catch{return toast('浏览器未启用音频')}}
-    sound=!sound;el.classList.toggle('on',sound);el.setAttribute('aria-pressed',sound);set('sound',icon(sound?'sound':'mute'));toast(sound?(reviewMode?'已开启当前题材异动和计划股退潮提醒':'已开启题材异动和全市跌停声音提醒'):'声音提醒已关闭');break;
    case 'download':download();break;
  }
 });
@@ -8645,14 +8799,13 @@ document.addEventListener('keydown',e=>{
    else{stop();seek=null;pin='';render()}
  }
 });
-set('sound',icon('mute'));
 const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)});
 function viewArchive(record){
  stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;highFirst();
  $('events').scrollTop=0;$('toast').hidden=true;
  historical=record;
  $('backLive').hidden=$('archiveBar').hidden=!record;
- $('sound').hidden=$('refresh').hidden=!!record;
+ $('refresh').hidden=!!record;
  const fineButton=document.querySelector('[data-step="10"]');
  fineButton.disabled=!!record&&!record.fine;
  fineButton.title=fineButton.disabled?'当日仅有分钟分时':'按 10 秒回放';

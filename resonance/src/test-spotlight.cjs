@@ -50,12 +50,23 @@ const base='https://radar.test/resonance/';
    assert.deepEqual(await kinds(),['跌停'],'limit takes priority over a simultaneous -5% crossing');
    assert.match(await flash.innerText(),/二六三/);assert.match(await flash.innerText(),/-10\.00%/);
    await frame('live-down');
-   const center=async()=>{
+   const layout=async()=>{
      const r=await flash.boundingBox(),v=p.viewportSize();
-     assert(Math.abs(r.x+r.width/2-v.width/2)<2&&Math.abs(r.y+r.height/2-v.height/2)<2);
-     assert(await flash.evaluate(el=>[el,...el.querySelectorAll('.flash,.flashBody')].every(x=>x.scrollWidth<=x.clientWidth+1)))
+     assert(Math.abs(r.y+r.height/2-v.height/2)<2&&r.y>=0);
+     const cards=await $('#flashes article').evaluateAll(nodes=>nodes.map(el=>({
+       x:el.offsetLeft+el.offsetParent.getBoundingClientRect().left,width:el.offsetWidth,
+       risk:!!el.dataset.risk,size:parseFloat(getComputedStyle(el.querySelector('.flashBody b')).fontSize)
+     })));
+     for(const card of cards){
+       if(card.risk){
+         assert(v.width-card.x-card.width<=34,'risk must stay right-aligned');
+         if(v.width>=960)assert(card.width>=600&&card.size>=38,'large risk typography');
+       }else assert(Math.abs(card.x+card.width/2-v.width/2)<4,'positive alerts remain centered')
+     }
+     const overflow=await flash.evaluate(el=>[el,...el.querySelectorAll('.flash,.flashBody')].filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>[x.className,x.scrollWidth,x.clientWidth]));
+     assert.deepEqual(overflow,[],'alert overflow at '+v.width+'px '+JSON.stringify(overflow))
    };
-   await center();
+   await layout();
    await fresh({'002268':10.56,'002467':9,'002017':9.45});
    assert.deepEqual(await kinds(),['跌停','跌超5%']);
    await verifyStyle('跌停','limit',8000);await verifyStyle('跌超5%','drop',3200);
@@ -64,7 +75,7 @@ const base='https://radar.test/resonance/';
    await fresh({'002583':11});
    assert((await kinds()).includes('涨停'));
    await verifyStyle('涨停',null,8000);
-   await frame('live-up');
+   await layout();await frame('live-up');
    await fresh({'002583':10.7});
    assert((await kinds()).includes('炸板'));assert(!(await kinds()).includes('涨停'));
    await verifyStyle('炸板','break',5000);
@@ -88,8 +99,8 @@ const base='https://radar.test/resonance/';
    await $(row).first().click();assert.match(await flash.innerText(),/异动回放/);
    await verifyStyle('跌停','limit',8000);
    assert.match(await $('#pin').innerText(),/二六三/);
-   for(const width of [960,390,320]){
-     await p.setViewportSize({width,height:850});await center();
+   for(const width of [1440,960,768,390,320]){
+     await p.setViewportSize({width,height:850});await layout();
      if(width===390)await frame('mobile-down')
    }
    await click('#clearFlash');assert(!await flash.isVisible());
@@ -98,7 +109,7 @@ const base='https://radar.test/resonance/';
    await fresh({'002268':10.6,'002017':10.7,'003029':10.6,'603232':10.7,'000555':11});
    assert.equal((await kinds()).length,3);
    assert.equal((await kinds())[0],'涨停','the limit must outrank simultaneous threshold alerts');
-   assert(await $('#flashCount').isVisible());await center();
+   assert(await $('#flashCount').isVisible());await layout();
    await tick(3350);assert((await kinds()).includes('涨停'));
    assert((await kinds()).length>1,'queued alerts fill free slots');
    await click('[data-theme="网络安全"]');assert(!await flash.isVisible());
@@ -118,7 +129,11 @@ const base='https://radar.test/resonance/';
    assert.match(await flash.innerText(),/严重警告/);assert.match(await flash.innerText(),/计划股自身跌停/);
    assert.equal(await $('.planStock.alarm').count(),3);
    assert.equal(await $('#events [data-risk="critical"]').count(),0,'separate plan alerts from the selected theme');
-   await center();
+   await layout();
+   for(const [width,height] of [[1280,720],[390,844],[320,568],[844,390]]){
+     await p.setViewportSize({width,height});await layout()
+   }
+   await p.setViewportSize({width:1350,height:910});
    await fresh({'002583':9,'000573':9,'002268':9});
    await tick(11400);
    assert(!await flash.isVisible(),'a sustained warning does not restart the dismissal timer');

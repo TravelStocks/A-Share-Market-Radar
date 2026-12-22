@@ -23,13 +23,13 @@ function createSpotlight(){
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
  function setting(){
    toggle.setAttribute('aria-pressed',enabled);
-   toggle.title=enabled?'关闭居中大字提醒，保留列表和声音':'开启居中大字提醒';
+   toggle.title=enabled?'关闭大字提醒，保留列表和声音':'开启大字提醒，风险放大显示在右侧';
  }
  setting();
  toggle.onclick=()=>{
    enabled=!enabled;clear();setting();
    try{localStorage.setItem(storage,enabled?'on':'off')}catch{}
-   toast(enabled?'已开启居中大字提醒':'已关闭大字提醒，异动列表继续记录')
+   toast(enabled?'已开启大字提醒，风险显示在右侧':'已关闭大字提醒，异动列表继续记录')
  };
  const remove=x=>{
    clearTimeout(x.fade);clearTimeout(x.expire);x.node.remove();

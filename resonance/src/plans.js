@@ -66,7 +66,7 @@ const PlanMonitor=(()=>{
    if(!risk)return toast('计划尚未到执行日');
    pin=pin===code&&!replay?'':code;tab=ALL;on[3]=true;
    if(replay&&e)jump(e.i);else render();
-   if(e&&pin)spotlight.show([e],replay||!!historical||seek!=null||!Model.clock().active);
+   if(e&&pin)presentAlerts([e],replay||!!historical||seek!=null||!Model.clock().active,true);
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
  return {roster,compile,live,render:draw,select,has:code=>risks.has(code),
