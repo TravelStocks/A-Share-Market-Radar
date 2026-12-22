@@ -22,6 +22,11 @@ function graphView(goto){
   let step=[.2,.5,1,2,2.5,5,10,20].find(v=>(max-min)/v<=6.5)||20;
   if(max===min){step=2;max=4;min=-4}
   high=Math.max(step,Math.ceil(max/step)*step);low=Math.min(-step,Math.floor(min/step)*step);
+  // Rounded limit prices often read ±10.02%. Leave headroom without adding
+  // another five-point grid interval. Larger moves still expand the scale.
+  if(reviewMode&&step>=2&&max<=10.5&&min>=-10.5){
+    high=Math.min(high,10.65);low=Math.max(low,-10.65)
+  }
   Y=v=>base+(high-v)/(high-low)*(bottom-base);
   const line=(x1,y1,x2,y2,color,width=1,dash=[])=>{
     g.beginPath();g.lineWidth=width;g.strokeStyle=color;g.setLineDash(dash);g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();g.setLineDash([])
@@ -32,7 +37,7 @@ function graphView(goto){
   const bg=g.createLinearGradient(0,base,0,bottom);
   bg.addColorStop(0,'#fa836507');bg.addColorStop(.5,'#10192400');bg.addColorStop(1,'#2edb9908');
   g.fillStyle=bg;g.fillRect(left,base,wide,bottom-base);
-  for(let k=Math.round(low/step);k<=Math.round(high/step);k++){
+  for(let k=Math.ceil(low/step);k<=Math.floor(high/step);k++){
     const v=Math.round(k*step*100)/100,y=Y(v);
     line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#526276':'#263341',1,v===0?[5,4]:[2,4]);
     label((v>0?'+':'')+v+'%',left-7,y,v===0?'#d5dfec':'#92a4ba','right',small?10:12);

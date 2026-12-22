@@ -28,7 +28,7 @@ const mean=a=>a.length?a.reduce((v,x)=>v+x,0)/a.length:null;
 const norm=x=>String(x||'').trim().replace(/概念$/,'').replace(/\s+/g,'')||'未分类';
 const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
-function compile(s,allowST=false,primary=false,archive=null,watch=null){
+function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
  const minuteStamp=seconds(s.stamp||'09:30');
  const latest=fine&&s.asof>minuteStamp?s.asof:minuteStamp;
  const cutoff=toSec(latest);
@@ -84,6 +84,10 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null){
  // Review membership is explicit and fixed from the open. It is independent
  // of concept labels and of the first intraday touch of either price limit.
  const watched=watch&&new Set(watch.flatMap(g=>g.stocks.map(r=>r.code)));
+ // A locally edited plan may be absent from every ladder. Track its individual
+ // prices and limit events without silently adding it to the theme averages.
+ const extra=watched?plans.filter(r=>!watched.has(r.code)):[];
+ for(const r of extra)watched.add(r.code);
  const add=(key,j,a)=>{if(!groups.has(key))groups.set(key,[[],[],[]]);groups.get(key)[j].push(a)};
  [s.up,s.yest,s.down].forEach((pool,j)=>{
   for(const row of pool){
@@ -113,9 +117,9 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null){
    }
   }
  });
- if(watch)for(const {title,stocks} of watch){
+ if(watch)for(const {title,stocks} of (extra.length?[...watch,{title:null,stocks:extra}]:watch)){
    const sets=[[],[],[],[]];
-   groups.set(title,sets);
+   if(title!==null)groups.set(title,sets);
    for(const {code,name,role} of stocks){
      if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
      if(!memberships.has(code))memberships.set(code,[]);

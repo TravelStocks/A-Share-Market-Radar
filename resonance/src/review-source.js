@@ -10,6 +10,52 @@ const ReviewSource = (() => {
   const validGroup = g => clean(g.title) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
     g.stocks.length <= 500 && new Set(g.stocks.map(s=>s.code)).size === g.stocks.length &&
     g.stocks.every(validStock);
+  function normalizePlans(rows, day, names = {}) {
+    if (!Array.isArray(rows) || rows.length > 500) return [];
+    const seen = new Set();
+    return rows.flatMap(row => {
+      if (!row || typeof row !== 'object') return [];
+      let name = String(row.stock || row.name || '').trim();
+      let code = String(row.stockCode || row.code || '').trim();
+      const typed = name.match(/^(.*?)\s*[（(]?\s*(\d{6})\s*[）)]?$/);
+      if (typed) {
+        code = typed[2];
+        name = typed[1].trim() || names[code] || '';
+      }
+      const resolved = names[code] === name ? code : Object.keys(names).find(c=>names[c] === name);
+      if (resolved) code = resolved;
+      else if (names[code] && names[code] !== name) return [];
+      if (!/^(?:[03468]\d|92)\d{4}$/.test(code) || !clean(name) || seen.has(code)) return [];
+      seen.add(code);
+      const safe = key => clean(row[key]) ? row[key].trim() : '';
+      const entryDay = safe('entryDay');
+      const date = entryDay.match(/(?:(\d{4})\s*[年./-]\s*)?(\d{1,2})\s*[月./-]\s*(\d{1,2})/);
+      let executionDay = '';
+      if (date) {
+        let year = Number(date[1] || day.slice(0,4));
+        if (!date[1] && day.slice(5,7) === '12' && +date[2] === 1) year++;
+        const candidate = `${year}-${date[2].padStart(2,'0')}-${date[3].padStart(2,'0')}`;
+        if (dayOK(candidate)) executionDay = candidate;
+      } else if (dayOK(row.executionDay)) executionDay = row.executionDay;
+      return [{code,name,type:safe('type'),theme:safe('theme'),entryDay,executionDay,
+        failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy')}];
+    });
+  }
+  function plans(source, names = {}) {
+    if (!source || !dayOK(source.day)) return [];
+    try {
+      const raw = localStorage.getItem('a-share-operation-plan-' + source.day + '-v2');
+      if (raw !== null) {
+        const rows = JSON.parse(raw);
+        if (Array.isArray(rows)) {
+          const defaults = normalizePlans(source.plans,source.day,names);
+          const dates = [...new Set(defaults.map(p=>p.executionDay).filter(Boolean))];
+          return normalizePlans(rows,source.day,names).map(p=>({...p,executionDay:p.executionDay || defaults.find(d=>d.code===p.code)?.executionDay || (dates.length===1?dates[0]:'')}));
+        }
+      }
+    } catch {}
+    return normalizePlans(source.plans,source.day,names);
+  }
   function valid(d) {
     try {
       const u = new URL(d.url);
@@ -17,7 +63,12 @@ const ReviewSource = (() => {
         u.pathname.startsWith('/daily-trading-review/pages/') && u.pathname.endsWith('.html') &&
         u.hash === '#review-ladders' && !u.search && !u.username && !u.password &&
         Array.isArray(d.groups) && d.groups.length > 0 && d.groups.length <= 100 &&
-        new Set(d.groups.map(g=>g.title)).size === d.groups.length && d.groups.every(validGroup);
+        new Set(d.groups.map(g=>g.title)).size === d.groups.length && d.groups.every(validGroup) &&
+        (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
+          new Set(d.plans.map(p=>p.code)).size === d.plans.length && d.plans.every(p=>
+            typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
+            ['type','theme','entryDay','failureAction','nextStrategy'].every(k=>p[k] === undefined || p[k] === '' || clean(p[k])) &&
+            (p.executionDay === '' || dayOK(p.executionDay))));
     } catch { return false; }
   }
   async function read(url) {
@@ -70,7 +121,19 @@ const ReviewSource = (() => {
     if (total && +total[1] !== groups.length ||
         unique && +unique[1] !== new Set(groups.flatMap(g=>g.stocks.map(s=>s.code))).size)
       fail('题材或个股数量与复盘汇总不符');
-    const data = {day,url,groups};
+    let planRows = [];
+    const planNodes = doc.querySelectorAll('[data-plan-defaults]');
+    if (planNodes.length === 1) {
+      const raw = planNodes[0].textContent || '';
+      try { planRows = JSON.parse(raw); } catch {
+        // Published JSON may have HTML entities. Decode inert text only.
+        const decoder = document.createElement('textarea');
+        decoder.innerHTML = raw;
+        try { planRows = JSON.parse(decoder.value); } catch {}
+      }
+    }
+    const names = Object.fromEntries(groups.flatMap(g=>g.stocks.map(r=>[r.code,r.name])));
+    const data = {day,url,groups,plans:normalizePlans(planRows,day,names)};
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
@@ -87,5 +150,5 @@ const ReviewSource = (() => {
     const url = BASE + path.split('/').map(encodeURIComponent).join('/') + '#review-ladders';
     return parse(await read(url.split('#')[0]),row.date_iso,url);
   }
-  return Object.freeze({latest,valid});
+  return Object.freeze({latest,valid,plans});
 })();

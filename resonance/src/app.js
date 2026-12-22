@@ -8,7 +8,7 @@ const fmtPrice=v=>num(v)?v.toFixed(2):'—';
 const pct=(v,d=2)=>num(v)?fmt(v,d)+'%':'—',sign=v=>v>.0001?'pos':v<-.0001?'neg':'';
 const tones=['#ff956e','#87afff','#43d5ac','#f3ce73'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
 const ALL=3,initialParams=new URLSearchParams(location.search);
-let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups;
+let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,planStocks=[];
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&e.kind.startsWith('同步')?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
@@ -56,7 +56,8 @@ const globalPool=j=>!reviewMode&&theme!=='全市场'&&(j===1||j===2)&&!!(+$('com
 function updateWatch(){
  resetAlerts();
  watchGroups=reviewMode?Watch.groups():null;
- stream.watch(watchGroups?.flatMap(g=>g.stocks)||[])
+ planStocks=PlanMonitor.roster();
+ stream.watch([...(watchGroups?.flatMap(g=>g.stocks)||[]),...planStocks])
 }
 function switchView(review,init=false){
  if(!init&&reviewMode===review)return;
@@ -69,7 +70,7 @@ function switchView(review,init=false){
    const active=(id==='reviewView')===review;
    $(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',active)
  }
- $('sound').title=review?'当前复盘题材的涨跌停、炸板和超 5% 提醒':'当前题材异动及全市跌停提醒';
+ $('sound').title=review?'当前题材异动和全部计划股退潮预警':'当前题材异动及全市跌停提醒';
  displayOrder=review?[3,1,0,2]:[1,0,2];
  on=review?[true,true,true,true]:[true,true,true];
  $('compare').value='0';pin='';scope=3;mode=1;tab=ALL;query='';$('filter').value='';
@@ -96,7 +97,7 @@ function resetAlerts(){
 function notify(e){if(seek==null&&!historical)pendingNotices.push(e)}
 function announce(){
  const batch=pendingNotices.splice(0),now=Model.clock();
- if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=null;return}
+ if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=null;PlanMonitor.reset();return}
  // Only a new live sample can produce a fresh resonance alert. Rebuilding
  // the chart, hydrating an archive or changing themes must not replay the day.
  if(signalStart!=null&&info.network){
@@ -104,13 +105,16 @@ function announce(){
      batch.push({...e,time:timeLabel(e.i)})
    }
  }
- if(info.network)signalStart=max;
+ if(info.network){
+   signalStart=max;
+   if(reviewMode)batch.push(...PlanMonitor.live())
+ }
  if(!batch.length)return;
  const active=new Set(cache.sets.flat().filter(visible).map(r=>r.code));
  const alerts=[];
  for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
  for(const e of batch){
-   const market=e.c&&!active.has(e.c);
+   const market=e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
    if(e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
    const age=Model.toSec(now.time)-Model.toSec(e.time);
    if(age<0||age>60)continue;
@@ -125,7 +129,14 @@ function announce(){
  if(!alerts.length)return;
  spotlight.show(alerts);
  const e=alerts.reduce((a,b)=>signalStyle(a.kind).rank>=signalStyle(b.kind).rank?a:b);
- if(sound&&audio){let g=audio.createGain(),o=audio.createOscillator(),t=audio.currentTime;o.type='sine';o.frequency.value=e.kind==='撬板'?680:410;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.0005,t+.42);o.connect(g);g.connect(audio.destination);o.start();o.stop(t+.43)}
+ if(sound&&audio){
+   const tones=e.kind==='退潮预警'?[880,660,880]:[e.kind==='撬板'?680:410];
+   tones.forEach((hz,i)=>{
+     const g=audio.createGain(),o=audio.createOscillator(),t=audio.currentTime+i*.24;
+     o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.0005,t+.42);
+     o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.43)
+   })
+ }
 }
 function report(p){
  info=p;if(!s)return;
@@ -148,7 +159,8 @@ function report(p){
 }
 function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
- s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups);max=compiled.end;
+ s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
+ PlanMonitor.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();announce()
 }
@@ -203,7 +215,7 @@ function render(){
  }
  if(downs[2])details[2]=downs[0]+' 在板 · '+downs[2]+' 待核';
  $('subject').textContent=theme;$('subject').title=theme;
- themes();report(info);
+ themes();report(info);PlanMonitor.render();
  set('cards',displayOrder.map(j=>{
    const rows=groups[j];
    const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
@@ -223,7 +235,7 @@ function render(){
  }else{
    groups.forEach((rs,j)=>rs.forEach(r=>{if(on[j]&&(mode===1||mode===0&&j===0||mode===3&&j===1)&&!unique.has(r.code))unique.set(r.code,r)}))
  }
- const focus=groups.flat().find(r=>r.code===pin);
+ const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'});
  if(focus)unique.set(pin,focus);else pin='';
  const wasSealed=r=>!!compiled.memberships.get(r.code)?.[1];
  const lines=[...unique.values()].sort((a,b)=>Number(wasSealed(a))-Number(wasSealed(b)));
@@ -328,6 +340,9 @@ function renderEvents(groups){
  set('moveCounts','<span class="pos">涨超5% <b>'+zones[2]+'</b></span><span class="neg '+(zones[0]?'hasDrops':'')+'">跌超5% <b>'+zones[0]+'</b></span>');
  const riskOnly=scope===5;
  const events=scope===2||scope===3||riskOnly?cache.signals.filter(e=>e.i<=top&&(!riskOnly||signalStyle(e.kind).risk)):[];
+ if(reviewMode&&(scope===2||scope===3||riskOnly)){
+   events.push(...PlanMonitor.events.filter(e=>e.i<=top&&e.theme===theme))
+ }
  const breaks=new Map();
  if(scope!==2)for(const e of compiled.events){
    if(e.i>top)continue;
@@ -341,7 +356,7 @@ function renderEvents(groups){
    if(e.kind==='炸板')breaks.set(e.c,(breaks.get(e.c)||0)+1);
    events.push(e)
  }
- const priority=e=>e.type==='board'?2:e.type==='move'?0:1;
+ const priority=e=>e.kind==='退潮预警'?3:e.type==='board'?2:e.type==='move'?0:1;
  allEvents=events.sort((a,b)=>Model.seconds(b.time).localeCompare(Model.seconds(a.time))||priority(b)-priority(a));
  // Aggregate counts may exceed what minute prices and live samples can timestamp.
  const gaps=[];
@@ -359,7 +374,7 @@ function renderEvents(groups){
  set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span class="'+(n?'atFloor':'')+'">仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
  set('events',allEvents.map((e,i)=>{
    const {tone:cls,rank,risk}=signalStyle(e.kind);
-   const marker=risk?icon(risk==='break'?'warning':risk,15):'';
+   const marker=risk?icon(risk==='break'||risk==='critical'?'warning':risk,15):'';
    const change=num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
    const title=(e.c?e.name+' '+e.c+' · ':'')+e.source+' · 点击定位到 '+times[e.i];
    return '<button data-event="'+i+'" data-stock="'+(e.c||'')+'" data-kind="'+esc(e.kind)+'" '+(risk?'data-risk="'+risk+'" ':'')+
@@ -390,6 +405,7 @@ function stop(){clearInterval(auto);auto=0;set('play',icon('play'))}
 function jump(i){resetAlerts();stop();seek=Math.min(max,Math.max(0,i));render()}
 function replayAlerts(){
  const batch=allEvents.filter(e=>e.i===top).reverse();
+ for(const e of PlanMonitor.events)if(e.i===top&&!batch.includes(e))batch.push(e);
  if(batch.length)spotlight.show(batch.map(e=>({...e,market:scope===1})),true)
 }
 function run(){
@@ -404,7 +420,9 @@ function help(){
  $('notes').innerHTML='<div class="note"><p><b>'+s.day+'　'+fresh+'</b>　分时至 '+timeLabel(max)+'，该时刻有报价 '+n+' / '+lines.length+' 家。短线侠板块时标 '+esc(s.poolStamp||'—')+'，腾讯报价最新时标 '+esc(info.quoteTime||'—')+'。</p><p>昨日封板取 '+esc(s.prevDay||'待确认')+'。'+esc(s.prevSource||'盘面雷达收盘存档 · 短线侠题材')+'。今日触板以短线侠为主，东方财富补充涨停、炸板和跌停池。第一个标签可能是行业或按强度排在首位的概念。标签不能说明涨跌原因。</p><p>默认每 10 秒一格，可切回 1 分钟。近 15 分放大当前时点之前的分时，左右按钮逐格查看。分笔来自当日成交明细，每格显示截至该时刻的最近成交价，开盘和收盘以行情快照为准。采样为实际报价，分钟为历史分钟价，沿用表示该格缺少新报价，最多保留前价 50 秒。没有报价时留空。点击三张指标卡切换均线，点击成分股高亮全天轨迹。默认合并显示三组个股，按股票代码去重。点「昨日涨停股」可单看昨封股的分时。用题材名旁的对照菜单，单独把昨封、跌停或两者切至全市场。按「/」查找，按 Esc 退出回放。</p><p>按股票代码合并昨、今已知题材。昨封股从开盘起保留，即使今天没有触板或暂无报价。实盘在题材信息到达后补入，回放可能包含后来才确认的归属。「今触板」与「触跌停」从首次可见时刻起标记，炸板或撬开后仍保留。</p><p>「状态」显示所看时刻的状态。当前跌停股优先排在最上方。撬开后保留「触跌停」属性，回到原组。其余昨封股按昨日收盘连板数降序，同板数时优先显示今天仍封板的股票。点击表头仅调整组内顺序。「昨」显示昨天的连板数。今天封板时另列「今」的高度，炸板后仅保留昨日高度。</p><p>三条粗线均按各时刻已入组且有报价的样本等权计算。细线展示已入组个股从开盘起的走势，圆点标记首次可见的价格。入组会改变均值。图下红绿柱表示今触板组近 5 个交易分钟的同涨、同跌占比。两端均有数据且起点已入组才纳入。</p><p>可比样本至少 3 家，至少三分之二同向且平均涨跌幅变化达到 ±0.50 个百分点，才记录同步走强或回落。表中「10 秒变动」或「5 分变动」单位为百分点，图下共振统计仍使用 5 个交易分钟。5 分钟内至少 3 家首次触板时标为「集中触板」。昨封样本不少于 3 家且报价完整，平均溢价转到零轴另一侧并持续至少 1 分钟时标记回正或转负。图上三角形标记这些信号，点击「共振」列表查看对应时点。</p><p>「盘中异动」默认同时显示题材共振和成分股播报。相对昨收严格超过 +5% 或低于 −5% 时记录一次，持续超线不刷屏，回到区间内再突破会再次记录。顶部数字是此刻超线的股票数。开盘或入组时已经超线也会记录。点击异动可定位该分钟并高亮股票。</p><p>涨停、炸板、回封、跌停、撬板和再跌停按可核验时刻逐次记录。秒级异动按所选粒度定位到包含该事件的格末。名单按代码合并，同一股票跨题材也能触发。股池仅有次数的炸板单列，轮询与分钟价可能遗漏瞬间变化。阈值用于观察，未做收益验证。</p><p>股池给出首封或末封的秒级时刻，分笔或分钟价可能更早记录触板，撬板指价格离开跌停价。全市统计受 ST 开关影响，仅覆盖股池与已跟踪个股。行情中断或网页关闭期间可能遗漏已撬板个股。</p></div>'+window.radarHelp();
  if(reviewMode){
    $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
-     '<p>金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
+     '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
+     '<p><b>交易计划</b>　优先读取同一浏览器、同一站点的可编辑交易计划。点股名定位分时，点警告回看触发时刻。计划股单独跟踪，不会自动加入题材均值。</p>'+
+     '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
@@ -426,6 +444,7 @@ document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
+ if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);
  if(d.theme)return choose(d.theme);
  if(d.quick)return choose(d.quick);
@@ -463,7 +482,7 @@ document.addEventListener('click',e=>{
    case 'closeHelp':$('modal').close();break;
    case 'sound':
     if(!sound){try{audio??=new AudioContext();audio.resume()}catch{return toast('浏览器未启用音频')}}
-    sound=!sound;el.classList.toggle('on',sound);el.setAttribute('aria-pressed',sound);set('sound',icon(sound?'sound':'mute'));toast(sound?(reviewMode?'仅提醒当前复盘题材异动':'已开启题材异动和全市跌停声音提醒'):'声音提醒已关闭');break;
+    sound=!sound;el.classList.toggle('on',sound);el.setAttribute('aria-pressed',sound);set('sound',icon(sound?'sound':'mute'));toast(sound?(reviewMode?'已开启当前题材异动和计划股退潮提醒':'已开启题材异动和全市跌停声音提醒'):'声音提醒已关闭');break;
    case 'download':download();break;
  }
 });

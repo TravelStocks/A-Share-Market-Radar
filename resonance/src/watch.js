@@ -6,20 +6,24 @@ const Watch = (()=>{
  function read(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}}
  function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}
  const cached=read(cacheKey);
- let source=ReviewSource.valid(cached)&&cached.day>=REVIEW_SEED.day?cached:REVIEW_SEED;
+ let source=ReviewSource.valid(cached)&&(cached.day>REVIEW_SEED.day||cached.day===REVIEW_SEED.day&&cached.plans)?cached:REVIEW_SEED;
+ // Keep the full publication and personal edits intact. Filter before compiling
+ // the review universe so hidden stocks cannot affect breadth, events or exports.
+ const eligible=r=>!/^(30|68)/.test(r.code);
+ const plans=()=>ReviewSource.plans(source,STOCK_NAMES).filter(eligible);
  const edits=new Map();
  for(const e of [].concat(read(editKey)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
    edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c))})
  }
- const original=title=>source.groups.find(g=>g.title===title).stocks;
+ const original=title=>source.groups.find(g=>g.title===title).stocks.filter(eligible);
  const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[]};
  function members(title){
    const {add,hide}=changes(title);
    const rows=new Map(original(title).map(r=>[r.code,r]));
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
-   return [...rows.values()].filter(r=>!hide.includes(r.code))
+   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code))
  }
  const groups=()=>source.groups.map(({title})=>({title,stocks:members(title)}));
  function edit(title,action,stock){
@@ -97,7 +101,7 @@ const Watch = (()=>{
    function draw(){
      const stocks=members(theme),removed=original(theme).filter(r=>!stocks.some(x=>x.code===r.code));
      $('watchTitle').textContent=theme+' · 管理个股';
-     $('editCount').textContent='当前 '+stocks.length+' 只 · 复盘 '+source.day.slice(5);
+     $('editCount').textContent='当前 '+stocks.length+' 只 · 已排除 20cm';
      $('resetStocks').disabled=!edits.has(key(theme));
      set('editStocks',stocks.map(r=>row(r,'remove','移除',r.role)).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
      set('editRemoved',removed.length?'<h3>已从本题材移除</h3>'+removed.map(r=>row(r,'add','加回',r.role)).join(''):'')
@@ -114,6 +118,10 @@ const Watch = (()=>{
        if(id!==ticket)return;
        if(quote?.[q]?.name)results=[{code:q,name:quote[q].name}]
      }
+     if(results.length&&!results.some(eligible)||/^(30|68)\d{4}$/.test(q)){
+       results=[];set('stockResults','<p>复盘题材已排除创业板、科创板个股。</p>');return
+     }
+     results=results.filter(eligible);
      const have=new Set(members(theme).map(r=>r.code));
      set('stockResults',results.map(r=>have.has(r.code)?row(r,'','已在组内',''):row(r,'add','添加','')).join('')||'<p>未找到匹配股票，请核对名称或输入完整代码。</p>')
    }
@@ -147,11 +155,16 @@ const Watch = (()=>{
    $('closeWatch').onclick=$('doneWatch').onclick=()=>dialog.close();
    dialog.onclose=()=>{ticket++;sync()};
    $('syncReview').onclick=()=>sync(true);
+   window.addEventListener('storage',event=>{
+     if(reviewMode&&(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2')){
+       updateWatch();if(s)rebuild(s)
+     }
+   });
    $('reviewView').onclick=()=>switchView(true);
    $('marketView').onclick=()=>switchView(false);
    status('待同步');
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,railRows,sync,get day(){return source.day}}
+ return {init,groups,plans,railRows,sync,get day(){return source.day}}
 })();

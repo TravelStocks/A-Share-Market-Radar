@@ -440,6 +440,54 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
  #largeAlerts i{display:none}
  #moveCounts{gap:5px;font-size:11px}
 }
+/* Keep the plan at the top of the chart even in expanded view. */
+body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
+#plans{display:flex;align-items:center;justify-content:center;gap:20px;padding:10px 16px;background:#101d2b;border-bottom:1px solid #273a50}
+.planHeading{display:grid;grid-template-columns:auto auto;gap:2px 7px;align-items:center;color:#ffcf7e;flex:none}
+.planHeading h2{color:inherit;font-size:15px}
+.planHeading small{grid-column:2;font-size:12px;color:#aebed2}
+.planList{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;width:min(84%,920px)}
+.planStock{flex:1 1 185px;max-width:310px;min-width:0;background:#152637;border-radius:6px;border:1px solid #2d4258;padding:6px 12px}
+.planStock:hover,.planStock.pinned{border-color:#73b8d0;background:#1a3045}
+.planStock>button,.planMeta{display:flex;align-items:center;gap:8px;width:100%}
+.planKey{font:700 13px var(--mono);border:1px solid #79623d;background:#3c3325;color:#ffda94;border-radius:4px;line-height:19px;width:21px;flex:none}
+.planStock strong{font-size:17px;font-weight:700;color:#fff}
+.planStock strong,.planMeta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.planStock .num{margin-left:auto;font-size:17px}
+.planMeta{margin-top:2px;justify-content:space-between;font-size:12px;color:#abbed4;min-height:19px}
+.planMeta small{font:12px var(--mono)}
+.planMeta button{display:flex;gap:4px;align-items:center;font-size:12px;font-weight:600;color:#f3bb6c}
+.planMeta button:hover{text-decoration:underline}
+.planStock.alarm{border-color:#ff8e55;background:#422520;box-shadow:inset 4px 0 #ff8547}
+.planStock.alarm .planMeta{color:#ffdec6}
+.planStock.alarm .planMeta button{padding:1px 7px;color:#301507;background:#ffab67;border-radius:3px;font-weight:800}
+.planStock.alarm .planKey{background:#713321;border-color:#ff9966;color:#fff}
+.monitor .evt[data-risk="critical"]{--flag:#ffa465;background:#472820;border-bottom-color:#a75d37;box-shadow:inset 5px 0 var(--flag)}
+.monitor .evt[data-risk="critical"] .badge{padding-inline:2px;background:var(--flag);color:#2c140c}
+.monitor .evt[data-risk="critical"] .num.neg{color:#62e7b8!important}
+@media(max-width:1130px){
+ #plans{gap:12px;padding:8px}
+ .planList{gap:6px}
+ .planStock{padding:5px 9px;flex-basis:165px}
+ .planStock>button{gap:5px}
+ .planStock strong,.planStock .num{font-size:15px}
+}
+@media(max-width:720px){
+ #plans{display:block}
+ .planHeading{display:flex;justify-content:center;margin:0 0 6px}
+ .planHeading h2{font-size:13px}
+ .planHeading svg{height:16px}
+ .planList{width:100%;gap:4px}
+ .planStock{padding:6px 4px;flex-basis:30%;max-width:46%}
+ .planStock>button{justify-content:center;flex-wrap:wrap;gap:1px 4px}
+ .planStock .num{width:100%;font-size:15px}
+ .planStock strong{font-size:14px}
+ .planKey{font-size:11px;line-height:16px;width:16px}
+ .planMeta{justify-content:center}
+ .planMeta small,.planMeta:has(button) span{display:none}
+ .planMeta button{font-size:11px;gap:2px}
+ .planStock.alarm .planMeta button{padding-inline:4px}
+}
 #spotlight{position:fixed;z-index:12;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 28px));pointer-events:none;isolation:isolate}
 #flashes{display:flex;flex-direction:column;gap:9px}
 #clearFlash{pointer-events:auto;position:absolute;top:7px;right:7px;width:34px;height:34px;display:grid;place-items:center;border-radius:6px;color:#d1dae6}
@@ -475,6 +523,10 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 .flashValue{margin-left:auto;font:700 30px var(--mono);color:var(--accent)}
 .flash[data-risk="limit"] .flashBody b,.flash[data-risk="limit"] .flashValue{font-size:38px}
 .flash[data-stock=""] .flashBody b,.flash[data-stock=""] .flashValue{font-size:23px}
+.flash[data-risk="critical"]{--accent:#ff9c58;background:linear-gradient(110deg,#542919,#261b1a 80%);border-color:#ff9c58}
+.flash[data-risk="critical"] .flashTop b{font-size:17px;color:#ffbc7c}
+.flash[data-risk="critical"] .flashBody strong{font-size:24px;padding:9px;color:#2d1205}
+.flashReason{font-size:16px;font-weight:600;line-height:1.5;color:#ffe3c8;margin-top:10px;overflow-wrap:anywhere}
 .flash.fading{animation:flash-out .45s ease-in both}
 @keyframes flash-in{from{opacity:0;transform:scale(.68) translateY(12px)}to{opacity:1;transform:scale(1)}}
 @keyframes flash-out{from{opacity:1}to{opacity:0;transform:scale(.97) translateY(-9px)}}
@@ -501,6 +553,14 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
  .flashBody{margin-top:5px}
  .flashBody small{display:none}
  #clearFlash{top:0}
+}
+@media(max-width:600px){
+ .flash[data-risk="critical"] .flashTop b{font-size:13px}
+ .flash[data-risk="critical"] .flashTop span{display:none}
+ .flash[data-risk="critical"] .flashBody strong{font-size:15px;padding:6px}
+ .flash[data-risk="critical"] .flashBody{gap:7px}
+ .flash[data-risk="critical"] .flashBody b,.flash[data-risk="critical"] .flashValue{font-size:clamp(16px,5vw,24px)}
+ .flashReason{font-size:13px;margin-top:5px}
 }
 @media(prefers-reduced-motion:reduce){
  .flash,.flash::after,.flash.fading{animation:none}

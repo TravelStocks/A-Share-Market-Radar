@@ -1,6 +1,7 @@
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
    case '涨停':case '回封':return {tone:'up',rank:3,ms:8000};
    case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '涨超5%':return {tone:'up',rank:1,ms:3200};
@@ -46,9 +47,11 @@ function createSpotlight(){
    if(risk)el.dataset.risk=risk;
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
-   el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+x.label+(risk?' · 风险':'')+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
+   const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
+   el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+heading+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
      '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
-     (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>';
+     (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>'+
+     (rank===4?'<div class="flashReason">'+esc(e.theme)+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
    x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);
@@ -72,10 +75,11 @@ function createSpotlight(){
      const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
-     if(previous&&((style.rank===1&&previous.rank>1)||
+     if(previous&&((previous.rank===4&&style.rank<4)||
+        (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.market?'全市场':theme;
+     const area=style.rank===4?'交易计划':e.market?'全市场':theme;
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;
