@@ -446,6 +446,80 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
  #largeAlerts i{display:none}
  #moveCounts{gap:5px;font-size:11px}
 }
+/* The popularity roster has its own breadth, risk history and drill-down. */
+#hotCore{background:#0e1c29;border-bottom:1px solid #2b3d50;container-type:inline-size;flex:none}
+#hotToggle,.hotHeading,#hotSummary,.hotEnd,#hotSummary strong,.hotGuide,#hotLog{display:flex;align-items:center}
+#hotToggle{width:100%;padding:10px 17px;gap:16px;justify-content:space-between;color:#e2edff}
+#hotToggle:hover{background:#16283a}
+.hotHeading,.hotEnd{gap:8px}
+.hotHeading i,.hotEnd i,.hotEnd b{color:var(--teal)}
+.hotHeading strong{font-size:15px;font-weight:700}
+#hotCore small{font-size:12px;color:#97aec6}
+#hotSummary{gap:clamp(10px,1.6cqw,24px);color:#acc0d4;font-size:13px}
+#hotSummary .num{font-size:18px}
+#hotSummary span b{font-size:15px;font-family:var(--mono)}
+#hotSummary strong{gap:5px;color:#ffb677}
+#hotSummary .deepCount{color:#66e7bd}
+#hotSummary .floorCount{color:#82ffd2;border-radius:4px;background:#074b3a;box-shadow:0 0 0 4px #074b3a}
+#hotCore.hotAlarm{background:#37231f;box-shadow:inset 4px 0 #ff9e58}
+#hotCore.hotAlarm .hotHeading i{color:#ffaf66}
+.hotEnd{font-size:12px}
+#hotToggle[aria-expanded=true] .hotEnd i{transform:rotate(180deg)}
+#hotDetails{padding:0 16px 10px;max-height:min(62vh,600px);overflow-y:auto}
+body.big #hotDetails{max-height:28vh}
+.hotGuide{justify-content:space-between;gap:5px;flex-wrap:wrap;padding:4px 0 9px;color:var(--sub);font-size:12px}
+#hotStocks{display:grid;grid-auto-flow:column;grid-template-rows:repeat(10,auto);grid-template-columns:repeat(3,minmax(0,1fr));column-gap:14px}
+#hotStocks button{display:grid;grid-template-columns:22px minmax(58px,1fr) 47px 37px 68px;gap:4px;text-align:left;align-items:center;min-width:0;padding:7px 9px;border-top:1px solid #26384a;background:#101e2c}
+#hotStocks button:nth-child(even){background:#132232}
+#hotStocks button.floor{background:#0b4938;box-shadow:inset 4px 0 #63ffb7}
+#hotStocks button.deep{background:#103630;box-shadow:inset 3px 0 #35a67e}
+#hotStocks button:hover,#hotStocks button[aria-pressed=true]{background:#23425a}
+#hotStocks strong{color:#eef7ff;overflow:hidden;text-overflow:ellipsis}
+#hotStocks small{font:12px var(--mono)}
+#hotStocks button:nth-child(-n+3) small:first-child{font-weight:800;color:#ffcb74}
+#hotStocks span{text-align:right;color:#6af9be;font-size:12px;font-weight:650}
+#hotStocks .num{text-align:right}
+#hotLog{gap:6px;margin-top:9px;max-height:110px;overflow-y:auto;flex-wrap:wrap;font-size:12px;color:#ffa96b}
+#hotLog button{padding:5px 8px;background:#342820;border-radius:4px;border:1px solid #60412b;color:#ffd4a9}
+#hotLog button:hover{border-color:#ffbb78}
+@container (max-width:975px){
+ #hotToggle{gap:8px;padding-inline:12px}
+ .hotHeading{display:grid;grid-template-columns:17px auto;gap:0 6px;text-align:left}
+ .hotHeading small{grid-column:2}
+ #hotSummary{gap:12px}
+ .hotEnd{display:grid;grid-template-columns:auto auto;gap:2px;text-align:right}
+ .hotEnd small{grid-column:1/-1}
+ .hotEnd i{justify-self:end}
+ #hotStocks{column-gap:6px}
+ #hotStocks button{padding-inline:6px;grid-template-columns:20px minmax(0,1fr) 33px 62px}
+ #hotStocks button small:nth-child(3){display:none}
+}
+@container (max-width:885px){
+ #hotSummary small{display:none}
+ #hotSummary{font-size:12px;gap:10px}
+ #hotSummary .num{font-size:16px}
+ #hotStocks{grid-template-rows:repeat(15,auto);grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:785px){
+ #hotToggle{display:grid;grid-template-columns:1fr auto;padding:8px 10px;gap:6px}
+ .hotHeading strong{font-size:14px}
+ #hotSummary{grid-column:1/-1;grid-row:2;justify-content:space-between;flex-wrap:wrap;gap:6px}
+ #hotSummary:empty{display:none}
+ #hotSummary small{display:inline}
+ #hotSummary span b{font-size:13px}
+ #hotDetails{padding-inline:10px}
+}
+@container (max-width:470px){
+ #hotStocks{grid-template-rows:none;grid-auto-flow:row;grid-template-columns:1fr}
+ #hotStocks button{grid-template-columns:21px minmax(0,1fr) 47px 34px 64px}
+ #hotStocks button small:nth-child(3){display:block}
+ #hotSummary strong{width:100%}
+ #hotSummary small{font-size:11px}
+}
+@container (max-width:355px){
+ #hotSummary small{display:none}
+ #hotStamp{font-size:11px}
+}
 /* Keep the plan at the top of the chart even in expanded view. */
 body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #plans{display:flex;align-items:center;justify-content:center;gap:20px;padding:10px 16px;background:#101d2b;border-bottom:1px solid #273a50}
@@ -665,6 +739,18 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
  <div class="desk">
    <section id="mainchart" class="panel">
     <section id="plans" aria-label="交易计划" hidden></section>
+    <section id="hotCore" aria-label="市场情绪核心标的">
+     <button id="hotToggle" aria-expanded="false" aria-controls="hotDetails">
+      <span class="hotHeading"><i data-icon="pulse"></i><strong>市场情绪核心标的</strong><small>同花顺人气榜 · 前 30</small></span>
+      <span id="hotSummary"></span>
+      <span class="hotEnd"><small id="hotStamp">读取榜单…</small><b id="hotAction">展开</b><i data-icon="chev"></i></span>
+     </button>
+     <div id="hotDetails" hidden>
+      <div class="hotGuide"><span id="hotInfo"></span><span>点击个股叠加分时 · 点击预警回放</span></div>
+      <div id="hotStocks"></div>
+      <div id="hotLog" aria-label="情绪核心预警记录"></div>
+     </div>
+    </section>
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
       <a id="mobileReview" target="_blank" rel="noopener"></a>
@@ -7164,7 +7250,7 @@ function marketStream(seed,show,info,signal){
          putQuotes(q,prior);
          if(Object.keys(q).length<list.length)errors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
          const missing=[...watched.keys()].filter(c=>!q[c]&&list.includes(c)).length;
-         if(missing)errors.push('复盘名单中 '+missing+' 只暂缺同日报价');
+         if(missing)errors.push('监测名单中 '+missing+' 只暂缺同日报价');
        }catch{errors.push('同日报价暂缺')}
      }
      if(p){
@@ -7518,6 +7604,7 @@ function startHistory(){
       (!local&&(data.version!==1||x.stamp!=='15:00'||tape?.day!==day||!tape.stocks)))
       throw Error('档案交易日或内容校验失败');
    const codes=new Set([...x.up,...x.down,...x.yest].map(r=>r.code));
+   if(HotSource.valid(x.hot,day))for(const r of x.hot.stocks)codes.add(r.code);
    if(!local){
      for(const [c,l] of Object.entries(x.lines)){
        if(!codes.has(c)||!(l.base>0)||l.p?.length!==242||!(l.p[241]>0))throw Error('收盘分时不完整')
@@ -8103,10 +8190,252 @@ const PlanMonitor=(()=>{
    get events(){return events},reset(){lastLive=null}}
 })();
 
+// The API has no creation timestamp. All times below are capture times in Beijing.
+const HotSource=(()=>{
+ const base=location.protocol==='file:'?'https://travelstocks.github.io/A-Share-Market-Radar/resonance/hot/':'./hot/';
+ const url='https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock?stock_type=a&type=day&list_type=normal';
+ const key='theme-radar.hot.v1';
+ function valid(x,day){
+   return x?.day===day&&x.provider==='同花顺'&&x.rankingType==='day'&&
+     /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(x.asof)&&x.asof>='09:15:00'&&
+     Array.isArray(x.stocks)&&x.stocks.length===30&&x.stocks.every((r,i)=>
+       r?.rank===i+1&&typeof r.code==='string'&&/^(?:[03468]\d|92)\d{4}$/.test(r.code)&&
+       typeof r.name==='string'&&r.name.trim()&&r.name.length<=40&&!/[<>\u0000-\u001f\ufffd]/.test(r.name))&&
+     new Set(x.stocks.map(r=>r.code)).size===30
+ }
+ function cached(day){
+   try{const r=JSON.parse(localStorage.getItem(key));if(valid(r,day))return r}catch{}
+ }
+ async function read(path){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
+   try{
+     const res=await fetch(path,{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+     if(!res.ok)throw Error('榜单暂缺');
+     return await res.json()
+   }finally{clearTimeout(timer)}
+ }
+ async function capture(day){
+   const raw=await read(url),now=Model.clock();
+   if(raw.status_code!==0||now.day!==day||now.hm<'09:15')throw Error('同花顺时间或内容异常');
+   const stocks=raw.data.stock_list.slice().sort((a,b)=>a.order-b.order).slice(0,30)
+     .map(r=>({code:String(r.code),name:r.name.trim(),rank:Number(r.order)}));
+   return {day,asof:now.time,provider:'同花顺',rankingType:'day',captureMode:'browser',stocks}
+ }
+ async function load(day,archive){
+   const clock=Model.clock(),current=!archive&&clock.day===day&&clock.hm>='09:15';
+   const saved=cached(day);
+   if(saved&&current)return saved;
+   // At 09:15 an open tab can capture before the scheduled Pages job deploys.
+   // Later visits prefer the saved morning file instead of a changing rank.
+   const published=()=>read(base+(current?'latest':day)+'.json');
+   const direct=()=>capture(day);
+   const sources=!current?[published]:clock.hm==='09:15'?[direct,published]:[published,direct];
+   for(const request of sources){
+     try{
+       const data=await request();
+       if(!valid(data,day))continue;
+       if(current)try{localStorage.setItem(key,JSON.stringify(data))}catch{}
+       return data
+     }catch{}
+   }
+   return saved||null
+ }
+ return {valid,load}
+})();
+
+// Evaluate the fixed morning roster using only the current and prior samples.
+const HotRisk=(()=>{
+ const num=Number.isFinite,epsilon=1e-9;
+ function compile(market,clock,stocks){
+  const roster=[...new Map(stocks.map(s=>[s.code,s])).values()];
+  const events=[],states=[],memory=new Map(roster.map(s=>[s.code,{deep:false,floor:false,seen:false}]));
+  const bySlot=new Map();
+  for(const e of market.events||[]){
+   if(!memory.has(e.c)||!['跌停','再跌停','撬板'].includes(e.kind)||e.i>market.end)continue;
+   if(!bySlot.has(e.i))bySlot.set(e.i,[]);
+   bySlot.get(e.i).push(e)
+  }
+  let collectiveOn=false,collectiveRolling=false;
+  const note=(s,i,kind,change,reason,time)=>({hot:true,c:s?.code||'',name:s?.name||'',rank:s?.rank??null,i,
+   time:time||clock.times[i],kind,change,reason,source:'同花顺人气前30 · '+reason});
+  for(let i=0;i<=market.end;i++){
+   const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],collective:null};
+   const at=bySlot.get(i)||[],board=new Map();
+   // Preserve verified seal/open/reseal changes even within one chart bucket.
+   for(const e of at.slice().sort((a,b)=>clock.seconds(a.time).localeCompare(clock.seconds(b.time)))){
+    const m=memory.get(e.c),s=roster.find(r=>r.code===e.c);
+    if(e.kind==='撬板'){m.floor=false;board.set(e.c,e);continue}
+    if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',e.change,'已核实触及跌停价',e.time));m.seen=true}
+    m.floor=true;m.deep=true;board.set(e.c,e)
+   }
+   const values=[],changes=[];let falling=0;
+   for(const s of roster){
+    const r=market.byCode.get(s.code),m=memory.get(s.code),v=r?.v[i];
+    const down=market.memberships.get(s.code)?.[2];
+    let floor=null;
+    if(down&&down.first<=i){
+     if(i===market.end&&down.unknown)floor=null;
+     else if(i===market.end&&typeof down.liveState==='boolean')floor=down.liveState;
+     else if(num(down.p[i])&&down.limit>0)floor=clock.eq(down.p[i],down.limit);
+     else if(board.has(s.code))floor=board.get(s.code).kind!=='撬板';
+    }else if(num(v))floor=false;
+    if(floor===true){
+     snapshot.floors.push(s.code);
+     if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',num(v)?v:null,'报价仍在跌停价'));m.seen=true}
+     m.floor=true;m.deep=true
+    }else if(floor===false)m.floor=false;
+    if(floor===true||num(v)&&v<=-5+epsilon)snapshot.deep.push(s.code);
+    if(num(v)){
+     values.push(v);snapshot.up+=v>epsilon?1:0;snapshot.down+=v<-epsilon?1:0;
+     if(v>-4.5+epsilon)m.deep=false;
+     if(v<=-5+epsilon&&!m.deep&&!board.has(s.code)){
+      events.push(note(s,i,'深水',v,'跌幅达到5%'));m.deep=true
+     }
+     const k=clock.back(i),prior=k>=0?r.v[k]:null;
+     if(num(prior)){const d=v-prior;changes.push(d);if(d<-epsilon)falling++}
+    }
+   }
+   snapshot.n=values.length;snapshot.avg=clock.mean(values);
+   const delta=clock.mean(changes);
+   const broad=snapshot.down>=20&&snapshot.avg<=-2+epsilon;
+   const rolling=falling>=20&&delta<=-1+epsilon;
+   const cluster=snapshot.deep.length>=6||snapshot.floors.length>=3;
+   if(broad||rolling||cluster){
+    const reason=cluster?snapshot.deep.length+' 家深水，其中 '+snapshot.floors.length+' 家跌停':
+     broad?snapshot.down+'/'+snapshot.n+'家下跌，均跌'+Math.abs(snapshot.avg).toFixed(2)+'%':
+     '近5分'+falling+'/'+changes.length+'家回落，均降'+Math.abs(delta).toFixed(2)+'个百分点';
+    const e=note(null,i,'集体负反馈',snapshot.avg,reason);
+    e.name=(cluster?snapshot.deep.length:broad?snapshot.down:falling)+'/30 家';snapshot.collective=e;
+    if(!collectiveOn)events.push(e)
+   }
+   // Missing coverage cannot reset an active signal and trigger it again.
+   if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
+   else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20))collectiveOn=false;
+   states.push(snapshot)
+  }
+  events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||
+   Number(b.kind==='集体负反馈')-Number(a.kind==='集体负反馈')||(a.rank??0)-(b.rank??0));
+  return {events,states}
+ }
+ return Object.freeze({compile})
+})();
+
+// A separate model keeps the literal top 30, including 20cm stocks, out of
+// review group membership, plan signals, market pools and CSV exports.
+const HotCore=(()=>{
+ let snapshot,market,records,previous,target='',timer,serial=0,loading=false,preopen='';
+ const title='市场情绪核心标的';
+ const watch=()=>!historical&&snapshot?snapshot.stocks:[];
+ function requestedDay(){
+   const now=Model.clock();
+   return historical||now.hm<'09:15'?s.day:now.day
+ }
+ function schedule(){
+   clearTimeout(timer);
+   if(historical)return;
+   const now=new Date(Date.now()+28800000);
+   let next=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),9,15)-now.getTime();
+   if(next<=0)next+=86400000;
+   if(!snapshot)next=Math.min(next,60000);
+   timer=setTimeout(()=>sync(true),next+50)
+ }
+ function sync(force=false){
+   if(!s)return;
+   const day=requestedDay(),id=(historical?'archive/':'live/')+day;
+   if(!historical&&Model.clock().hm<'09:25')preopen=Model.clock().day;
+   if(target===id&&(loading||snapshot||!force))return;
+   const ticket=++serial,hadRoster=!!snapshot;
+   target=id;previous=null;market=records=snapshot=null;loading=true;
+   const stored=HotSource.valid(s.hot,day)?s.hot:null;
+   if(!historical&&hadRoster)refreshWatched();
+   draw();
+   Promise.resolve(stored||HotSource.load(day,!!historical)).then(data=>{
+     if(ticket!==serial)return;
+     snapshot=data;loading=false;schedule();
+     if(!data){draw();return}
+     if(!historical)refreshWatched();
+     rebuild(s)
+   })
+ }
+ function init(){
+   $('hotToggle').onclick=()=>{
+     const expand=$('hotDetails').hidden;
+     $('hotDetails').hidden=!expand;$('hotToggle').setAttribute('aria-expanded',expand);
+     $('hotAction').textContent=expand?'收起':'展开';
+     if(expand){sync(true);draw()}
+   };
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true)})
+ }
+ function compile(){
+   sync();
+   market=records=null;
+   if(!snapshot||snapshot.day!==s.day)return;
+   if(!historical)s.hot=snapshot;
+   market=timeline.compile(s,false,false,historical?historical.tape:TRADE_TAPE,[{title,stocks:snapshot.stocks}]);
+   records=HotRisk.compile(market,timeline,snapshot.stocks)
+ }
+ function live(){
+   if(!records)return [];
+   const now=Model.clock(),opening=preopen===s.day&&max===0&&now.hm<='09:30';
+   const last=previous||(opening?{day:s.day,step:timeline.step,i:-1}:null),current=records.states[max];
+   preopen='';
+   previous={day:s.day,step:timeline.step,i:max,state:current};
+   if(!last||last.day!==s.day||last.step!==timeline.step||last.i>max)return [];
+   return records.events.filter(e=>{
+     if(e.i<last.i||e.i<max-1)return false;
+     if(e.i>last.i)return true;
+     if(!e.c)return !last.state.collective;
+     return !(e.kind==='深水'?last.state.deep:last.state.floors).includes(e.c)
+   }).map(e=>({...e,time:e.time===times[max]?(max===0&&now.time<'09:30:00'?now.time:timeLabel(max)):e.time}))
+ }
+ function draw(){
+   const state=records?.states[top],stocks=snapshot?.stocks||[];
+   const stamp=snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+' 采集':
+     loading?'读取榜单…':historical?'当日无榜单':'暂未取到榜单';
+   $('hotStamp').textContent=stamp;
+   $('hotToggle').title=snapshot?snapshot.day+' '+snapshot.asof+' 北京时间采集，每天 09:15 更新':'每天北京时间 09:15 更新';
+   $('hotCore').classList.toggle('hotAlarm',!!state?.collective);
+   const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
+   const empty=snapshot?'等待同日行情':loading?'':'点击重试';
+   set('hotSummary',state?
+     (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':'')+
+     '<b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b>'+
+     chip('涨',state.up,'pos')+chip('跌',state.down,'neg')+
+     chip('深水',state.deep.length,'deepCount')+chip('跌停',state.floors.length,'floorCount')+
+     '<small>'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
+   if($('hotDetails').hidden)return;
+   $('hotInfo').textContent=!snapshot?'仅使用对应日期的榜单':[
+     state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，回放可能含事后信息':'按采集名次排列，深水含跌停'
+   ].filter(Boolean).join(' · ');
+   set('hotStocks',stocks.map(r=>{
+     const series=market?.byCode.get(r.code),value=series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
+     return '<button data-hot-stock="'+r.code+'" aria-pressed="'+(pin===r.code)+'" class="'+(floor?'floor':deep?'deep':'')+'" title="'+esc(r.name)+' '+r.code+' · 点击叠加分时">'+
+       '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong><small>'+r.code+'</small>'+
+       '<span>'+(floor?'跌停':deep?'深水':'')+'</span><b class="num '+sign(value)+'">'+(num(value)?pct(value):'—')+'</b></button>'
+   }).join(''));
+   const log=(records?.events||[]).map((e,i)=>({...e,id:i})).filter(e=>e.i<=top).reverse();
+   set('hotLog',log.length?'<b>预警回放</b>'+log.map(e=>'<button data-hot-event="'+e.id+'" title="'+esc(e.reason)+'">'+esc(e.time)+'　'+esc(e.name)+' · '+e.kind+'</button>').join(''):'')
+ }
+ function select(d){
+   const e=d.hotEvent!=null?records?.events[+d.hotEvent]:null;
+   if(!records)return toast('暂无同日行情');
+   if(e){
+     pin=e.c;jump(e.i);presentAlerts([e],true,true)
+   }else{
+     pin=pin===d.hotStock?'':d.hotStock;render()
+   }
+   if(!$('hotDetails').hidden)$('hotToggle').click();
+   $('mainchart').scrollIntoView({block:'nearest'})
+ }
+ return {init,sync,watch,compile,draw,live,select,reset(){previous=null},
+   focus:code=>market?.memberships.get(code)?.[3],at:i=>records?.events.filter(e=>e.i===i)||[]}
+})();
+
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
-   case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
+   case '集体负反馈':case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
+   case '深水':return {tone:'down',rank:2,ms:7000,risk:'drop'};
    case '涨停':case '回封':return {tone:'up',rank:3,ms:8000};
    case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '涨超5%':return {tone:'up',rank:1,ms:3200};
@@ -8156,7 +8485,7 @@ function createSpotlight(){
    el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',18)+'<b>'+heading+'</b><span>'+esc(x.area)+'</span><time>'+esc(e.time)+'</time></div>'+
      '<div class="flashBody"><strong>'+esc(e.kind)+'</strong><div><b>'+esc(e.name)+'</b>'+
      (e.c?'<small>'+esc(e.c)+'</small>':'')+'</div><span class="flashValue">'+esc(value)+'</span></div>'+
-     (rank===4?'<div class="flashReason">'+esc(e.theme)+' · '+esc(e.reason)+'</div>':'');
+     (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
    x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);
@@ -8184,7 +8513,7 @@ function createSpotlight(){
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=style.rank===4?'交易计划':e.market?'全市场':theme;
+     const area=e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme;
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;
@@ -8361,6 +8690,10 @@ const plot=graphView(i=>jump(i));
 const spotlight=createSpotlight();
 const alertSound=createAlertSound();
 function presentAlerts(events,replay=false,manual=false){
+ // Overlapping membership should produce one notice, with plan warnings first.
+ const hot=new Set(events.filter(e=>e.hot&&e.c).map(e=>e.c));
+ const critical=new Set(events.filter(e=>e.kind==='退潮预警').map(e=>e.c));
+ events=events.filter(e=>!hot.has(e.c)||e.kind==='退潮预警'||e.hot&&!critical.has(e.c));
  spotlight.show(events,replay);
  alertSound.notify(events,manual)
 }
@@ -8369,7 +8702,10 @@ function updateWatch(){
  resetAlerts();
  watchGroups=reviewMode?Watch.groups():null;
  planStocks=PlanMonitor.roster();
- stream.watch([...(watchGroups?.flatMap(g=>g.stocks)||[]),...planStocks])
+ refreshWatched()
+}
+function refreshWatched(){
+ stream.watch([...HotCore.watch(),...(watchGroups?.flatMap(g=>g.stocks)||[]),...planStocks])
 }
 function switchView(review,init=false){
  if(!init&&reviewMode===review)return;
@@ -8408,7 +8744,7 @@ function resetAlerts(){
 function notify(e){if(seek==null&&!historical)pendingNotices.push(e)}
 function announce(){
  const batch=pendingNotices.splice(0),now=Model.clock();
- if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=null;PlanMonitor.reset();return}
+ if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=null;PlanMonitor.reset();HotCore.reset();return}
  // Only a new live sample can produce a fresh resonance alert. Rebuilding
  // the chart, hydrating an archive or changing themes must not replay the day.
  if(signalStart!=null&&info.network){
@@ -8419,21 +8755,22 @@ function announce(){
  if(info.network){
    signalStart=max;
    if(reviewMode)batch.push(...PlanMonitor.live())
+   batch.unshift(...HotCore.live())
  }
  if(!batch.length)return;
  const active=new Set(cache.sets.flat().filter(visible).map(r=>r.code));
  const alerts=[];
  for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
  for(const e of batch){
-   const market=e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
-   if(e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
+   const market=!e.hot&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
+   if(!e.hot&&e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
    const age=Model.toSec(now.time)-Model.toSec(e.time);
    if(age<0||age>60)continue;
-   const id=[s.day,e.c||theme,e.kind,Model.seconds(e.time)].join('/');
+   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time)].join('/');
    if(sent.has(id))continue;
    sent.set(id,Date.now());
    const line=s.lines[e.c];
-   const limit=signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
+   const limit=e.hot?line?.down:signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
    const change=e.change??Model.pct(e.price||limit,line?.base);
    alerts.push({...e,market,change})
  }
@@ -8449,7 +8786,7 @@ function report(p){
  }
  const n=Model.clock(),day=s.day===n.day,current=day&&n.active;
  // Market label enrichment and unrelated missing quotes don't affect a fixed roster.
- const err=(p.failures||[]).filter(msg=>reviewMode?!/^东财补充 |^短线侠同日板块时标暂缺|^同日报价 \d+\//.test(msg):!msg.startsWith('复盘名单中'));
+ const err=(p.failures||[]).filter(msg=>reviewMode?!/^东财补充 |^短线侠同日板块时标暂缺|^同日报价 \d+\//.test(msg):!msg.startsWith('监测名单中'));
  $('date').textContent=s.day;
  const session=current?(n.hm<'09:30'?'集合竞价':n.hm<'15:00'?'交易时段':'收盘核对'):day&&n.hm>'11:30'&&n.hm<'13:00'?'午间休市':s.stamp==='15:00'?'已收盘':'最近快照';
  $('state').textContent=seek!=null?'历史回放':err.length?'行情待核':!p.network?(p.busy?'正在同步':'本地快照'):session;
@@ -8462,7 +8799,7 @@ function report(p){
 function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
  s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
- PlanMonitor.compile();
+ PlanMonitor.compile();HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();announce()
 }
@@ -8517,7 +8854,7 @@ function render(){
  }
  if(downs[2])details[2]=downs[0]+' 在板 · '+downs[2]+' 待核';
  $('subject').textContent=theme;$('subject').title=theme;
- themes();report(info);PlanMonitor.render();
+ themes();report(info);PlanMonitor.render();HotCore.draw();
  set('cards',displayOrder.map(j=>{
    const rows=groups[j];
    const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
@@ -8537,7 +8874,7 @@ function render(){
  }else{
    groups.forEach((rs,j)=>rs.forEach(r=>{if(on[j]&&(mode===1||mode===0&&j===0||mode===3&&j===1)&&!unique.has(r.code))unique.set(r.code,r)}))
  }
- const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'});
+ const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'})||HotCore.focus(pin);
  if(focus)unique.set(pin,focus);else pin='';
  const wasSealed=r=>!!compiled.memberships.get(r.code)?.[1];
  const lines=[...unique.values()].sort((a,b)=>Number(wasSealed(a))-Number(wasSealed(b)));
@@ -8708,6 +9045,7 @@ function jump(i){resetAlerts();stop();seek=Math.min(max,Math.max(0,i));render()}
 function replayAlerts(){
  const batch=allEvents.filter(e=>e.i===top).reverse();
  for(const e of PlanMonitor.events)if(e.i===top&&!batch.includes(e))batch.push(e);
+ batch.push(...HotCore.at(top));
  if(batch.length)presentAlerts(batch.map(e=>({...e,market:scope===1})),true)
 }
 function run(){
@@ -8728,7 +9066,12 @@ function help(){
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
- $('notes').insertAdjacentHTML('afterbegin','<div class="note"><p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p><p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
+ $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
+   '<p><b>个股预警</b>　相对昨收跌幅达到 5% 进入深水，回升至跌幅小于 4.5% 后允许再次提醒。跌停按实际跌停价和行情记录单独判断。</p>'+
+   '<p><b>集体负反馈</b>　任一条件满足即预警。① 至少 20 只下跌且有价股平均跌幅达到 2%。② 近 5 个交易分钟至少 20 只回落且可比股平均回落至少 1 个百分点。③ 至少 6 只深水或 3 只仍跌停。</p>'+
+   '<p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮和集体负反馈响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p>'+
+   '<p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮和集体负反馈显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，深水显示 7 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
  $('modal').showModal();$('modal').scrollTop=0
 }
 function download(){
@@ -8746,6 +9089,7 @@ document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
+ if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);
  if(d.theme)return choose(d.theme);
@@ -8770,7 +9114,7 @@ document.addEventListener('click',e=>{
    case 'choose':if(document.body.classList.contains('big'))expand();rail(true);break;
    case 'st':resetAlerts();st=!st;rebuild(s);break;
    case 'primary':resetAlerts();primary=!primary;rebuild(s);break;
-   case 'refresh':if(!historical){stream.refresh(true);Watch.sync(true)}break;
+   case 'refresh':if(!historical){stream.refresh(true);Watch.sync(true);HotCore.sync(true)}break;
    case 'play':run();break;
    case 'prevSlot':jump(top-1);break;
    case 'nextSlot':jump(top+1);break;
@@ -8818,7 +9162,7 @@ function viewArchive(record){
    stream.start()
  }
 }
-Watch.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>9000)stream.refresh()});
 
 })();</script>

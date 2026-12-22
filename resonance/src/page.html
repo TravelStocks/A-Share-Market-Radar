@@ -38,6 +38,18 @@
  <div class="desk">
    <section id="mainchart" class="panel">
     <section id="plans" aria-label="交易计划" hidden></section>
+    <section id="hotCore" aria-label="市场情绪核心标的">
+     <button id="hotToggle" aria-expanded="false" aria-controls="hotDetails">
+      <span class="hotHeading"><i data-icon="pulse"></i><strong>市场情绪核心标的</strong><small>同花顺人气榜 · 前 30</small></span>
+      <span id="hotSummary"></span>
+      <span class="hotEnd"><small id="hotStamp">读取榜单…</small><b id="hotAction">展开</b><i data-icon="chev"></i></span>
+     </button>
+     <div id="hotDetails" hidden>
+      <div class="hotGuide"><span id="hotInfo"></span><span>点击个股叠加分时 · 点击预警回放</span></div>
+      <div id="hotStocks"></div>
+      <div id="hotLog" aria-label="情绪核心预警记录"></div>
+     </div>
+    </section>
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
       <a id="mobileReview" target="_blank" rel="noopener"></a>

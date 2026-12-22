@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
+    # Daily popularity snapshot at Beijing 09:15. Scheduler delays are recorded.
+    - cron: '15 1 * * *'
     # UTC. Beijing 15:17, 16:43, 20:27 and the next morning at 07:16.
     - cron: '17 7 * * 1-5'
     - cron: '43 8 * * 1-5'
@@ -22,8 +24,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  popularity:
+    if: github.ref == 'refs/heads/main' && github.event.schedule == '15 1 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+      - name: Capture official popularity top 30
+        run: python3 -Bu resonance/src/hot_rank.py
+      - name: Check snapshot safeguards
+        run: python3 -B -m unittest discover -s resonance/src -p 'test_hot_rank.py'
+      - name: Commit morning ranking
+        id: save
+        run: |
+          git add -- resonance/hot/
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Capture daily THS popularity top 30"
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
   archive:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && github.event.schedule != '15 1 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -63,11 +92,11 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
   site:
-    needs: archive
+    needs: [archive, popularity]
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' && !inputs.trial &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
-       needs.archive.outputs.changed == 'true' || github.event.schedule == '16 23 * * 1-5')
+       needs.archive.outputs.changed == 'true' || needs.popularity.outputs.changed == 'true' || github.event.schedule == '16 23 * * 1-5')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -83,6 +112,7 @@ jobs:
           mkdir -p _site/online _site/盘面雷达 _site/resonance
           cp resonance/index.html _site/resonance/
           cp -r resonance/history _site/resonance/
+          cp -r resonance/hot _site/resonance/
           cp index.html *收盘快照.html _site/
           cp online/*.js online/*.css _site/online/
           cp 盘面雷达/{app.js,insights.js,style.css,concepts_seed.json} _site/盘面雷达/

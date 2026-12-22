@@ -270,7 +270,7 @@ function marketStream(seed,show,info,signal){
          putQuotes(q,prior);
          if(Object.keys(q).length<list.length)errors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
          const missing=[...watched.keys()].filter(c=>!q[c]&&list.includes(c)).length;
-         if(missing)errors.push('复盘名单中 '+missing+' 只暂缺同日报价');
+         if(missing)errors.push('监测名单中 '+missing+' 只暂缺同日报价');
        }catch{errors.push('同日报价暂缺')}
      }
      if(p){

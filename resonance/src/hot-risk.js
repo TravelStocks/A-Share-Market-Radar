@@ -1,0 +1,76 @@
+// Evaluate the fixed morning roster using only the current and prior samples.
+const HotRisk=(()=>{
+ const num=Number.isFinite,epsilon=1e-9;
+ function compile(market,clock,stocks){
+  const roster=[...new Map(stocks.map(s=>[s.code,s])).values()];
+  const events=[],states=[],memory=new Map(roster.map(s=>[s.code,{deep:false,floor:false,seen:false}]));
+  const bySlot=new Map();
+  for(const e of market.events||[]){
+   if(!memory.has(e.c)||!['跌停','再跌停','撬板'].includes(e.kind)||e.i>market.end)continue;
+   if(!bySlot.has(e.i))bySlot.set(e.i,[]);
+   bySlot.get(e.i).push(e)
+  }
+  let collectiveOn=false,collectiveRolling=false;
+  const note=(s,i,kind,change,reason,time)=>({hot:true,c:s?.code||'',name:s?.name||'',rank:s?.rank??null,i,
+   time:time||clock.times[i],kind,change,reason,source:'同花顺人气前30 · '+reason});
+  for(let i=0;i<=market.end;i++){
+   const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],collective:null};
+   const at=bySlot.get(i)||[],board=new Map();
+   // Preserve verified seal/open/reseal changes even within one chart bucket.
+   for(const e of at.slice().sort((a,b)=>clock.seconds(a.time).localeCompare(clock.seconds(b.time)))){
+    const m=memory.get(e.c),s=roster.find(r=>r.code===e.c);
+    if(e.kind==='撬板'){m.floor=false;board.set(e.c,e);continue}
+    if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',e.change,'已核实触及跌停价',e.time));m.seen=true}
+    m.floor=true;m.deep=true;board.set(e.c,e)
+   }
+   const values=[],changes=[];let falling=0;
+   for(const s of roster){
+    const r=market.byCode.get(s.code),m=memory.get(s.code),v=r?.v[i];
+    const down=market.memberships.get(s.code)?.[2];
+    let floor=null;
+    if(down&&down.first<=i){
+     if(i===market.end&&down.unknown)floor=null;
+     else if(i===market.end&&typeof down.liveState==='boolean')floor=down.liveState;
+     else if(num(down.p[i])&&down.limit>0)floor=clock.eq(down.p[i],down.limit);
+     else if(board.has(s.code))floor=board.get(s.code).kind!=='撬板';
+    }else if(num(v))floor=false;
+    if(floor===true){
+     snapshot.floors.push(s.code);
+     if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',num(v)?v:null,'报价仍在跌停价'));m.seen=true}
+     m.floor=true;m.deep=true
+    }else if(floor===false)m.floor=false;
+    if(floor===true||num(v)&&v<=-5+epsilon)snapshot.deep.push(s.code);
+    if(num(v)){
+     values.push(v);snapshot.up+=v>epsilon?1:0;snapshot.down+=v<-epsilon?1:0;
+     if(v>-4.5+epsilon)m.deep=false;
+     if(v<=-5+epsilon&&!m.deep&&!board.has(s.code)){
+      events.push(note(s,i,'深水',v,'跌幅达到5%'));m.deep=true
+     }
+     const k=clock.back(i),prior=k>=0?r.v[k]:null;
+     if(num(prior)){const d=v-prior;changes.push(d);if(d<-epsilon)falling++}
+    }
+   }
+   snapshot.n=values.length;snapshot.avg=clock.mean(values);
+   const delta=clock.mean(changes);
+   const broad=snapshot.down>=20&&snapshot.avg<=-2+epsilon;
+   const rolling=falling>=20&&delta<=-1+epsilon;
+   const cluster=snapshot.deep.length>=6||snapshot.floors.length>=3;
+   if(broad||rolling||cluster){
+    const reason=cluster?snapshot.deep.length+' 家深水，其中 '+snapshot.floors.length+' 家跌停':
+     broad?snapshot.down+'/'+snapshot.n+'家下跌，均跌'+Math.abs(snapshot.avg).toFixed(2)+'%':
+     '近5分'+falling+'/'+changes.length+'家回落，均降'+Math.abs(delta).toFixed(2)+'个百分点';
+    const e=note(null,i,'集体负反馈',snapshot.avg,reason);
+    e.name=(cluster?snapshot.deep.length:broad?snapshot.down:falling)+'/30 家';snapshot.collective=e;
+    if(!collectiveOn)events.push(e)
+   }
+   // Missing coverage cannot reset an active signal and trigger it again.
+   if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
+   else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20))collectiveOn=false;
+   states.push(snapshot)
+  }
+  events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||
+   Number(b.kind==='集体负反馈')-Number(a.kind==='集体负反馈')||(a.rank??0)-(b.rank??0));
+  return {events,states}
+ }
+ return Object.freeze({compile})
+})();

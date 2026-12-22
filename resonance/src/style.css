@@ -440,6 +440,80 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
  #largeAlerts i{display:none}
  #moveCounts{gap:5px;font-size:11px}
 }
+/* The popularity roster has its own breadth, risk history and drill-down. */
+#hotCore{background:#0e1c29;border-bottom:1px solid #2b3d50;container-type:inline-size;flex:none}
+#hotToggle,.hotHeading,#hotSummary,.hotEnd,#hotSummary strong,.hotGuide,#hotLog{display:flex;align-items:center}
+#hotToggle{width:100%;padding:10px 17px;gap:16px;justify-content:space-between;color:#e2edff}
+#hotToggle:hover{background:#16283a}
+.hotHeading,.hotEnd{gap:8px}
+.hotHeading i,.hotEnd i,.hotEnd b{color:var(--teal)}
+.hotHeading strong{font-size:15px;font-weight:700}
+#hotCore small{font-size:12px;color:#97aec6}
+#hotSummary{gap:clamp(10px,1.6cqw,24px);color:#acc0d4;font-size:13px}
+#hotSummary .num{font-size:18px}
+#hotSummary span b{font-size:15px;font-family:var(--mono)}
+#hotSummary strong{gap:5px;color:#ffb677}
+#hotSummary .deepCount{color:#66e7bd}
+#hotSummary .floorCount{color:#82ffd2;border-radius:4px;background:#074b3a;box-shadow:0 0 0 4px #074b3a}
+#hotCore.hotAlarm{background:#37231f;box-shadow:inset 4px 0 #ff9e58}
+#hotCore.hotAlarm .hotHeading i{color:#ffaf66}
+.hotEnd{font-size:12px}
+#hotToggle[aria-expanded=true] .hotEnd i{transform:rotate(180deg)}
+#hotDetails{padding:0 16px 10px;max-height:min(62vh,600px);overflow-y:auto}
+body.big #hotDetails{max-height:28vh}
+.hotGuide{justify-content:space-between;gap:5px;flex-wrap:wrap;padding:4px 0 9px;color:var(--sub);font-size:12px}
+#hotStocks{display:grid;grid-auto-flow:column;grid-template-rows:repeat(10,auto);grid-template-columns:repeat(3,minmax(0,1fr));column-gap:14px}
+#hotStocks button{display:grid;grid-template-columns:22px minmax(58px,1fr) 47px 37px 68px;gap:4px;text-align:left;align-items:center;min-width:0;padding:7px 9px;border-top:1px solid #26384a;background:#101e2c}
+#hotStocks button:nth-child(even){background:#132232}
+#hotStocks button.floor{background:#0b4938;box-shadow:inset 4px 0 #63ffb7}
+#hotStocks button.deep{background:#103630;box-shadow:inset 3px 0 #35a67e}
+#hotStocks button:hover,#hotStocks button[aria-pressed=true]{background:#23425a}
+#hotStocks strong{color:#eef7ff;overflow:hidden;text-overflow:ellipsis}
+#hotStocks small{font:12px var(--mono)}
+#hotStocks button:nth-child(-n+3) small:first-child{font-weight:800;color:#ffcb74}
+#hotStocks span{text-align:right;color:#6af9be;font-size:12px;font-weight:650}
+#hotStocks .num{text-align:right}
+#hotLog{gap:6px;margin-top:9px;max-height:110px;overflow-y:auto;flex-wrap:wrap;font-size:12px;color:#ffa96b}
+#hotLog button{padding:5px 8px;background:#342820;border-radius:4px;border:1px solid #60412b;color:#ffd4a9}
+#hotLog button:hover{border-color:#ffbb78}
+@container (max-width:975px){
+ #hotToggle{gap:8px;padding-inline:12px}
+ .hotHeading{display:grid;grid-template-columns:17px auto;gap:0 6px;text-align:left}
+ .hotHeading small{grid-column:2}
+ #hotSummary{gap:12px}
+ .hotEnd{display:grid;grid-template-columns:auto auto;gap:2px;text-align:right}
+ .hotEnd small{grid-column:1/-1}
+ .hotEnd i{justify-self:end}
+ #hotStocks{column-gap:6px}
+ #hotStocks button{padding-inline:6px;grid-template-columns:20px minmax(0,1fr) 33px 62px}
+ #hotStocks button small:nth-child(3){display:none}
+}
+@container (max-width:885px){
+ #hotSummary small{display:none}
+ #hotSummary{font-size:12px;gap:10px}
+ #hotSummary .num{font-size:16px}
+ #hotStocks{grid-template-rows:repeat(15,auto);grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:785px){
+ #hotToggle{display:grid;grid-template-columns:1fr auto;padding:8px 10px;gap:6px}
+ .hotHeading strong{font-size:14px}
+ #hotSummary{grid-column:1/-1;grid-row:2;justify-content:space-between;flex-wrap:wrap;gap:6px}
+ #hotSummary:empty{display:none}
+ #hotSummary small{display:inline}
+ #hotSummary span b{font-size:13px}
+ #hotDetails{padding-inline:10px}
+}
+@container (max-width:470px){
+ #hotStocks{grid-template-rows:none;grid-auto-flow:row;grid-template-columns:1fr}
+ #hotStocks button{grid-template-columns:21px minmax(0,1fr) 47px 34px 64px}
+ #hotStocks button small:nth-child(3){display:block}
+ #hotSummary strong{width:100%}
+ #hotSummary small{font-size:11px}
+}
+@container (max-width:355px){
+ #hotSummary small{display:none}
+ #hotStamp{font-size:11px}
+}
 /* Keep the plan at the top of the chart even in expanded view. */
 body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #plans{display:flex;align-items:center;justify-content:center;gap:20px;padding:10px 16px;background:#101d2b;border-bottom:1px solid #273a50}

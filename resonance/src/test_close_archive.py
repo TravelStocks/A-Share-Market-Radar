@@ -57,6 +57,14 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual([(r['day'],r['ten']) for r in index], [(FRIDAY,1),(THURSDAY,0)])
             self.assertEqual(archive.read(dest/(FRIDAY+'.json.gz')), after)
 
+    def test_popularity_quotes_do_not_change_market_pools(self):
+        s = session()
+        s['hot'] = dict(day=FRIDAY, stocks=[dict(code='600001'), dict(code=CODE)])
+        s['lines']['600001'] = dict(base=10, down=9, p=[9]*242)
+        archive.include_touches(s, {})
+        self.assertEqual(s['down'], [])
+        self.assertEqual(archive.describe(s, {})['total'], 2)
+
     @patch('close_archive.request')
     def test_crosscheck_fallback(self, request):
         zt = dict(c=CODE, n='首开股份', p=3200, lbc=3, hybk='房地产')

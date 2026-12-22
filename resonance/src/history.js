@@ -32,6 +32,7 @@ function startHistory(){
       (!local&&(data.version!==1||x.stamp!=='15:00'||tape?.day!==day||!tape.stocks)))
       throw Error('档案交易日或内容校验失败');
    const codes=new Set([...x.up,...x.down,...x.yest].map(r=>r.code));
+   if(HotSource.valid(x.hot,day))for(const r of x.hot.stocks)codes.add(r.code);
    if(!local){
      for(const [c,l] of Object.entries(x.lines)){
        if(!codes.has(c)||!(l.base>0)||l.p?.length!==242||!(l.p[241]>0))throw Error('收盘分时不完整')

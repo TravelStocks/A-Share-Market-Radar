@@ -122,7 +122,17 @@ def prepare(day, raw, prev, known, calendar, old, network):
         except Exception as exc:
             print(day, '缺昨封归档', str(exc)[:100])
     prices = radar.closing_prices(current)
-    codes = set(prices) | {r['code'] for r in s['yest']}
+    # Store prices for the dated popularity list even if a name never
+    # appears in an exchange limit pool. Do not label it as a market touch.
+    rank_file = SRC.parent/'hot'/(day+'.json')
+    hot = (old or {}).get('hot')
+    if not hot and rank_file.is_file():
+        hot = json.loads(rank_file.read_bytes())
+    if hot and hot.get('day') == day and len(hot.get('stocks', [])) == 30 and all(
+            re.fullmatch('[0-9]{6}', r.get('code', '')) for r in hot['stocks']):
+        s['hot'] = hot
+    yesterday = {r['code']: r for r in s['yest']}
+    codes = set(prices) | set(yesterday) | {r['code'] for r in s.get('hot', {}).get('stocks', [])}
     for c in sorted(codes):
         prior = old and old['lines'].get(c)
         if prior and c in prices and abs(prior['p'][-1]-prices[c]) >= .005:
@@ -140,8 +150,8 @@ def prepare(day, raw, prev, known, calendar, old, network):
             if time.monotonic() < deadline:
                 try:
                     m = fetch_minutes(c, day)
-                    if c not in prices and '东财收盘' in s['prevSource']:
-                        y = next(r for r in s['yest'] if r['code'] == c)
+                    if c in yesterday and c not in prices and '东财收盘' in s.get('prevSource', ''):
+                        y = yesterday[c]
                         if abs(y['price']-m['prev']) >= .005:
                             return None
                     return line(m, day, c, prices.get(c))
@@ -164,7 +174,7 @@ def include_touches(s, stocks):
         found = {r['code'] for r in s[group]}
         for c, l in s['lines'].items():
             limit = l.get(side)
-            if c in found or not limit:
+            if c not in names or c in found or not limit:
                 continue
             if limit in l['p'] or any(p == limit for _, p in stocks.get(c, ())):
                 r = names[c]
@@ -175,6 +185,7 @@ def include_touches(s, stocks):
 
 def describe(s, stocks):
     codes = {r['code'] for k in ('up','down','yest') for r in s[k]}
+    codes.update(r['code'] for r in s.get('hot', {}).get('stocks', []))
     return dict(day=s['day'], prevDay=s['prevDay'], total=len(codes), minutes=len(s['lines']),
                 ten=len(stocks), yest=len(s['yest']), up=len(s['up']), down=len(s['down']),
                 warnings=len(s.get('warnings', [])))

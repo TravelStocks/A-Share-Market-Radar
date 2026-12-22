@@ -54,6 +54,10 @@ const plot=graphView(i=>jump(i));
 const spotlight=createSpotlight();
 const alertSound=createAlertSound();
 function presentAlerts(events,replay=false,manual=false){
+ // Overlapping membership should produce one notice, with plan warnings first.
+ const hot=new Set(events.filter(e=>e.hot&&e.c).map(e=>e.c));
+ const critical=new Set(events.filter(e=>e.kind==='退潮预警').map(e=>e.c));
+ events=events.filter(e=>!hot.has(e.c)||e.kind==='退潮预警'||e.hot&&!critical.has(e.c));
  spotlight.show(events,replay);
  alertSound.notify(events,manual)
 }
@@ -62,7 +66,10 @@ function updateWatch(){
  resetAlerts();
  watchGroups=reviewMode?Watch.groups():null;
  planStocks=PlanMonitor.roster();
- stream.watch([...(watchGroups?.flatMap(g=>g.stocks)||[]),...planStocks])
+ refreshWatched()
+}
+function refreshWatched(){
+ stream.watch([...HotCore.watch(),...(watchGroups?.flatMap(g=>g.stocks)||[]),...planStocks])
 }
 function switchView(review,init=false){
  if(!init&&reviewMode===review)return;
@@ -101,7 +108,7 @@ function resetAlerts(){
 function notify(e){if(seek==null&&!historical)pendingNotices.push(e)}
 function announce(){
  const batch=pendingNotices.splice(0),now=Model.clock();
- if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=null;PlanMonitor.reset();return}
+ if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=null;PlanMonitor.reset();HotCore.reset();return}
  // Only a new live sample can produce a fresh resonance alert. Rebuilding
  // the chart, hydrating an archive or changing themes must not replay the day.
  if(signalStart!=null&&info.network){
@@ -112,21 +119,22 @@ function announce(){
  if(info.network){
    signalStart=max;
    if(reviewMode)batch.push(...PlanMonitor.live())
+   batch.unshift(...HotCore.live())
  }
  if(!batch.length)return;
  const active=new Set(cache.sets.flat().filter(visible).map(r=>r.code));
  const alerts=[];
  for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
  for(const e of batch){
-   const market=e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
-   if(e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
+   const market=!e.hot&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
+   if(!e.hot&&e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
    const age=Model.toSec(now.time)-Model.toSec(e.time);
    if(age<0||age>60)continue;
-   const id=[s.day,e.c||theme,e.kind,Model.seconds(e.time)].join('/');
+   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time)].join('/');
    if(sent.has(id))continue;
    sent.set(id,Date.now());
    const line=s.lines[e.c];
-   const limit=signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
+   const limit=e.hot?line?.down:signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
    const change=e.change??Model.pct(e.price||limit,line?.base);
    alerts.push({...e,market,change})
  }
@@ -142,7 +150,7 @@ function report(p){
  }
  const n=Model.clock(),day=s.day===n.day,current=day&&n.active;
  // Market label enrichment and unrelated missing quotes don't affect a fixed roster.
- const err=(p.failures||[]).filter(msg=>reviewMode?!/^东财补充 |^短线侠同日板块时标暂缺|^同日报价 \d+\//.test(msg):!msg.startsWith('复盘名单中'));
+ const err=(p.failures||[]).filter(msg=>reviewMode?!/^东财补充 |^短线侠同日板块时标暂缺|^同日报价 \d+\//.test(msg):!msg.startsWith('监测名单中'));
  $('date').textContent=s.day;
  const session=current?(n.hm<'09:30'?'集合竞价':n.hm<'15:00'?'交易时段':'收盘核对'):day&&n.hm>'11:30'&&n.hm<'13:00'?'午间休市':s.stamp==='15:00'?'已收盘':'最近快照';
  $('state').textContent=seek!=null?'历史回放':err.length?'行情待核':!p.network?(p.busy?'正在同步':'本地快照'):session;
@@ -155,7 +163,7 @@ function report(p){
 function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
  s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
- PlanMonitor.compile();
+ PlanMonitor.compile();HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();announce()
 }
@@ -210,7 +218,7 @@ function render(){
  }
  if(downs[2])details[2]=downs[0]+' 在板 · '+downs[2]+' 待核';
  $('subject').textContent=theme;$('subject').title=theme;
- themes();report(info);PlanMonitor.render();
+ themes();report(info);PlanMonitor.render();HotCore.draw();
  set('cards',displayOrder.map(j=>{
    const rows=groups[j];
    const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
@@ -230,7 +238,7 @@ function render(){
  }else{
    groups.forEach((rs,j)=>rs.forEach(r=>{if(on[j]&&(mode===1||mode===0&&j===0||mode===3&&j===1)&&!unique.has(r.code))unique.set(r.code,r)}))
  }
- const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'});
+ const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'})||HotCore.focus(pin);
  if(focus)unique.set(pin,focus);else pin='';
  const wasSealed=r=>!!compiled.memberships.get(r.code)?.[1];
  const lines=[...unique.values()].sort((a,b)=>Number(wasSealed(a))-Number(wasSealed(b)));
@@ -401,6 +409,7 @@ function jump(i){resetAlerts();stop();seek=Math.min(max,Math.max(0,i));render()}
 function replayAlerts(){
  const batch=allEvents.filter(e=>e.i===top).reverse();
  for(const e of PlanMonitor.events)if(e.i===top&&!batch.includes(e))batch.push(e);
+ batch.push(...HotCore.at(top));
  if(batch.length)presentAlerts(batch.map(e=>({...e,market:scope===1})),true)
 }
 function run(){
@@ -421,7 +430,12 @@ function help(){
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
- $('notes').insertAdjacentHTML('afterbegin','<div class="note"><p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p><p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
+ $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
+   '<p><b>个股预警</b>　相对昨收跌幅达到 5% 进入深水，回升至跌幅小于 4.5% 后允许再次提醒。跌停按实际跌停价和行情记录单独判断。</p>'+
+   '<p><b>集体负反馈</b>　任一条件满足即预警。① 至少 20 只下跌且有价股平均跌幅达到 2%。② 近 5 个交易分钟至少 20 只回落且可比股平均回落至少 1 个百分点。③ 至少 6 只深水或 3 只仍跌停。</p>'+
+   '<p><b>声音提醒</b>　点页头「声音关」开启并试听，开关在本浏览器保存。实时和回放均生效。普通信号响一声，风险响两声，计划退潮和集体负反馈响三声。点「试听」可随时检查三声警告。若听不到，请检查标签页和设备是否静音。</p>'+
+   '<p><b>大字提醒</b>　风险在右侧放大，其他信号居中。计划退潮和集体负反馈显示 12 秒，涨停、跌停、回封和再跌停显示 8 秒，深水显示 7 秒，炸板、撬板和题材共振显示 5 秒，涨跌超 5% 显示约 3 秒。按 Esc 或 × 立即收起。大字和声音独立控制。</p></div>');
  $('modal').showModal();$('modal').scrollTop=0
 }
 function download(){
@@ -439,6 +453,7 @@ document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
+ if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);
  if(d.theme)return choose(d.theme);
@@ -463,7 +478,7 @@ document.addEventListener('click',e=>{
    case 'choose':if(document.body.classList.contains('big'))expand();rail(true);break;
    case 'st':resetAlerts();st=!st;rebuild(s);break;
    case 'primary':resetAlerts();primary=!primary;rebuild(s);break;
-   case 'refresh':if(!historical){stream.refresh(true);Watch.sync(true)}break;
+   case 'refresh':if(!historical){stream.refresh(true);Watch.sync(true);HotCore.sync(true)}break;
    case 'play':run();break;
    case 'prevSlot':jump(top-1);break;
    case 'nextSlot':jump(top+1);break;
@@ -511,5 +526,5 @@ function viewArchive(record){
    stream.start()
  }
 }
-Watch.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>9000)stream.refresh()});
