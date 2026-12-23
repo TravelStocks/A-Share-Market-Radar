@@ -86,7 +86,7 @@ function createSpotlight(){
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme;
+     const area=e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?(e.planLabel||'交易计划'):e.market?'全市场':theme;
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;

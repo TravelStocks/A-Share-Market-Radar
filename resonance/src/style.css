@@ -515,6 +515,65 @@ body.big #hotDetails{max-height:28vh}
  #hotSummary small{display:none}
  #hotStamp{font-size:11px}
 }
+/* Position management and new trades have separate rows and a shared clock. */
+#holdings{flex:none;background:#101f2c;border-bottom:1px solid #2b4052;container:held / inline-size}
+.heldRow{display:flex;align-items:center;justify-content:center;gap:18px;padding:8px 16px;min-height:44px}
+.heldRow .planHeading{color:#91ccff}
+.heldRow a{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:12px;color:#93cfff;white-space:nowrap}
+.heldRow a:hover{color:#fff}
+.heldEmpty{font-size:13px;color:#a0b3c7}
+.heldRow:has(.heldEmpty){gap:12px}
+.heldRow:has(.heldEmpty) .planHeading{display:flex}
+.heldRow:has(.heldEmpty) .planHeading small{margin-left:2px}
+.heldRow:has(.heldEmpty) .heldEmpty{border-left:1px solid #384a5c;padding-left:12px}
+#heldList{display:flex;align-items:stretch;gap:8px;justify-content:safe center;overflow-x:auto;min-width:0;max-width:920px;scrollbar-width:thin}
+.heldStock{flex:1 0 245px;min-width:208px;max-width:312px;border:1px solid #355470;border-radius:6px;background:#152b40;padding:6px 11px}
+.heldStock:is(:hover,.pinned){border-color:#88c5f7}
+.heldStock>button,.heldMeta,.heldMeta button{display:flex;align-items:center;gap:7px}
+.heldStock>button{width:100%}
+.heldStock strong,.heldStock .num{font-size:17px;font-weight:700}
+.heldStock .num{margin-left:auto}
+.heldStock small{font-size:12px;color:#aad5ff}
+.heldStock strong,.heldStock small,.heldMeta span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.heldMeta{margin-top:2px;min-height:19px}
+.heldMeta button{font-size:12px;color:#bcd0e2;min-width:0;gap:4px}
+.heldMeta button:hover{color:#fff}
+.heldMeta [data-holding-info]{flex:1;justify-content:space-between}
+.heldMeta svg{flex:none}
+.heldMeta [aria-expanded="true"] svg{transform:rotate(180deg)}
+.heldMeta [data-holding-alert]{color:#ffce82;flex:none}
+.heldStock.alarm{border-color:#ff8e55;background:#422520;box-shadow:inset 4px 0 #ff8547}
+.heldStock.alarm small,.heldStock.alarm [data-holding-info]{color:#ffdcc7}
+.heldStock.alarm [data-holding-alert]{background:#ffab67;color:#301507;padding:1px 6px;border-radius:3px;font-weight:700}
+.heldNotes{padding:10px 16px 14px;border-top:1px solid #2b4052;max-height:28vh;overflow:auto;color:#dbe7f4;font-size:13px;overflow-wrap:anywhere}
+.heldNotes>b{color:#92cdff;margin-right:10px}
+.heldNotes dl{margin:6px 0 0;display:grid;gap:5px}
+.heldNotes dl>div{display:grid;grid-template-columns:70px 1fr}
+.heldNotes dt{color:#a3b9ce}
+.heldNotes dd{margin:0;white-space:pre-wrap}
+@container held (max-width:800px){
+ .heldRow{padding:7px 10px;gap:9px}
+ .heldStock{flex-basis:214px;padding:5px 8px}
+ .heldStock strong,.heldStock .num{font-size:15px}
+}
+@container held (max-width:560px){
+ .heldRow,.heldRow:has(.heldEmpty){display:grid;grid-template-columns:1fr auto;gap:6px}
+ .heldRow .planHeading{display:flex;justify-content:flex-start;margin:0}
+ .heldRow a{grid-area:1/2}
+ #heldList,.heldRow .heldEmpty{grid-column:1/-1}
+ .heldRow:has(.heldEmpty) .heldEmpty{padding-left:0;border:0;font-size:12px}
+ .heldStock:only-child{max-width:none}
+ .heldRow .planHeading h2{font-size:14px}
+}
+@container held (min-width:350px) and (max-width:500px){
+ .heldStock{min-width:0;flex:1 0 calc(50% - 4px);padding-inline:6px}
+ .heldStock>button,.heldMeta{gap:4px}
+ .heldStock small{font-size:11px}
+ .heldStock small span{display:none}
+ .heldStock strong,.heldStock .num{font-size:14px;flex-shrink:0}
+ .heldStock strong{max-width:53%}
+ .heldMeta button{font-size:11px}
+}
 /* Keep the plan at the top of the chart even in expanded view. */
 body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #plans{display:flex;align-items:center;justify-content:center;gap:20px;padding:10px 16px;background:#101d2b;border-bottom:1px solid #273a50}

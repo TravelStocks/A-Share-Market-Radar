@@ -12,6 +12,7 @@ let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,pla
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&e.kind.startsWith('同步')?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
+ briefcase:'M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M2 12q10 4 20 0M12 13v3',
  warning:'M10.3 4a2 2 0 0 1 3.4 0l8.4 14.3a1.9 1.9 0 0 1-1.7 2.8H3.6a1.9 1.9 0 0 1-1.7-2.8L10.3 4ZM12 9v5m0 3.1v.1',
  limit:'m5 5 7 6 7-6M5 13l7 6 7-6',
  slide:'m2 5 7 7 5-5 8 11m-8 0h8v-8',
@@ -426,7 +427,7 @@ function help(){
  if(reviewMode){
    $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
-     '<p><b>交易计划</b>　优先读取同一浏览器、同一站点的可编辑交易计划。点股名定位分时，点警告回看触发时刻。计划股单独跟踪，不会自动加入题材均值。</p>'+
+     '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
@@ -457,6 +458,8 @@ document.addEventListener('click',e=>{
  const d=el.dataset;
  if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
+ if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
+ if(d.holding||d.holdingAlert)return PlanMonitor.select(d.holding||d.holdingAlert,!!d.holdingAlert,true);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);
  if(d.theme)return choose(d.theme);

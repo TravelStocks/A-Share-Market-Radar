@@ -11,6 +11,7 @@ const Watch = (()=>{
  // the review universe so hidden stocks cannot affect breadth, events or exports.
  const eligible=r=>!/^(30|68)/.test(r.code);
  const plans=()=>ReviewSource.plans(source,STOCK_NAMES).filter(eligible);
+ const holdings=()=>ReviewSource.holdings(source,STOCK_NAMES).filter(eligible);
  const edits=new Map();
  for(const e of [].concat(read(editKey)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
@@ -156,7 +157,7 @@ const Watch = (()=>{
    dialog.onclose=()=>{ticket++;sync()};
    $('syncReview').onclick=()=>sync(true);
    window.addEventListener('storage',event=>{
-     if(reviewMode&&(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2')){
+     if(reviewMode&&(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day))){
        updateWatch();if(s)rebuild(s)
      }
    });
@@ -166,5 +167,7 @@ const Watch = (()=>{
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,plans,railRows,sync,get day(){return source.day}}
+ return {init,groups,plans,holdings,railRows,sync,get day(){return source.day},
+   get holdingDay(){return source.holdingDay||''},
+   get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();

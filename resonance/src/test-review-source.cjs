@@ -21,6 +21,18 @@ const names = {'002583':'海能达','002268':'电科网安','000573':'粤宏远A
 assert.equal(api.plans(seed,names).length,3);
 assert.equal(api.plans(seed,names)[0].executionDay,'2026-12-22');
 const key = 'a-share-operation-plan-' + seed.day + '-v2';
+const holdKey = 'a-share-holding-plan-' + seed.day + '-v1';
+assert.equal(api.holdingKey(seed.day),holdKey);
+const holdingSource={...seed,holdings:[{code:'002583',name:'海能达'}]};
+store.set(holdKey,'[]');assert.equal(api.holdings(holdingSource,names).length,0);
+store.set(holdKey,'bad json');assert.equal(api.holdings(holdingSource,names)[0].code,'002583');
+const longNote='独立记录 < 5% & 观察'.repeat(30);
+store.set(holdKey,JSON.stringify([{stock:'待填'},{stock:'电科网安',positionSize:'10%',position:'前排',nextStrategy:longNote},
+  {stock:'002268'},{stock:'海能达（002583）'},{stock:'未知'}]));
+const held=api.holdings(seed,names);
+assert.equal(held.map(s=>s.code).join(','),'002268,002583');
+assert.equal(held[0].nextStrategy,longNote);assert.equal(held[0].positionSize,'10%');
+assert.equal(api.plans(seed,names).length,3);
 store.set(key,'[]');assert.equal(api.plans(seed,names).length,0);
 store.set(key,JSON.stringify([{stock:'电科网安',stockCode:'002583',type:'Plan A',theme:'网络安全'}]));
 assert.equal(api.plans(seed,names)[0].code,'002268');

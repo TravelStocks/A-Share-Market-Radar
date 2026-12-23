@@ -10,6 +10,36 @@ const ReviewSource = (() => {
   const validGroup = g => clean(g.title) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
     g.stocks.length <= 500 && new Set(g.stocks.map(s=>s.code)).size === g.stocks.length &&
     g.stocks.every(validStock);
+  const holdingFields = ['theme','positionSize','position','nextOpen','nextIntraday','nextStrategy','themeNext','stopLoss'];
+  const holdingKey = day => 'a-share-holding-plan-' + day + '-v1';
+  function normalizeHoldings(rows, day, names) {
+    if (!Array.isArray(rows) || rows.length > 500) return [];
+    const seen = new Set(), result = [];
+    for (const row of rows) {
+      const [stock] = normalizePlans([row], day, names);
+      if (!stock || seen.has(stock.code)) continue;
+      seen.add(stock.code);
+      const fields = holdingFields.map(k=>{
+        const value = typeof row[k] === 'string' ? row[k].trim() : '';
+        return [k, value === '待填' ? '' : value.slice(0,4000)];
+      });
+      result.push({code:stock.code,name:stock.name,...Object.fromEntries(fields)});
+    }
+    return result;
+  }
+  // Keep private edits in the review's own per-day store. Never merge them
+  // into the publication cache. An explicitly cleared array is authoritative.
+  function holdings(source, names = {}) {
+    if (!source || !dayOK(source.day)) return [];
+    try {
+      const rows = JSON.parse(localStorage.getItem(holdingKey(source.day)));
+      if (Array.isArray(rows)) {
+        const ladder = Object.fromEntries(source.groups.flatMap(g=>g.stocks.map(s=>[s.code,s.name])));
+        return normalizeHoldings(rows,source.day,{...names,...ladder});
+      }
+    } catch {}
+    return source.holdings || [];
+  }
   function normalizePlans(rows, day, names = {}) {
     if (!Array.isArray(rows) || rows.length > 500) return [];
     const seen = new Set();
@@ -64,6 +94,11 @@ const ReviewSource = (() => {
         u.hash === '#review-ladders' && !u.search && !u.username && !u.password &&
         Array.isArray(d.groups) && d.groups.length > 0 && d.groups.length <= 100 &&
         new Set(d.groups.map(g=>g.title)).size === d.groups.length && d.groups.every(validGroup) &&
+        (!d.holdingDay || dayOK(d.holdingDay) && d.holdingDay > d.day) &&
+        (d.holdings === undefined || Array.isArray(d.holdings) && d.holdings.length <= 500 &&
+          new Set(d.holdings.map(p=>p.code)).size === d.holdings.length && d.holdings.every(p=>
+            typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
+            holdingFields.every(k=>typeof p[k] === 'string' && p[k].length <= 4000))) &&
         (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
           new Set(d.plans.map(p=>p.code)).size === d.plans.length && d.plans.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
@@ -121,19 +156,22 @@ const ReviewSource = (() => {
     if (total && +total[1] !== groups.length ||
         unique && +unique[1] !== new Set(groups.flatMap(g=>g.stocks.map(s=>s.code))).size)
       fail('题材或个股数量与复盘汇总不符');
-    let planRows = [];
-    const planNodes = doc.querySelectorAll('[data-plan-defaults]');
-    if (planNodes.length === 1) {
-      const raw = planNodes[0].textContent || '';
-      try { planRows = JSON.parse(raw); } catch {
+    function defaults(selector) {
+      const nodes = doc.querySelectorAll(selector);
+      if (nodes.length !== 1) return [];
+      const raw = nodes[0].textContent || '';
+      try { return JSON.parse(raw); } catch {
         // Published JSON may have HTML entities. Decode inert text only.
         const decoder = document.createElement('textarea');
         decoder.innerHTML = raw;
-        try { planRows = JSON.parse(decoder.value); } catch {}
+        try { return JSON.parse(decoder.value); } catch { return []; }
       }
     }
     const names = Object.fromEntries(groups.flatMap(g=>g.stocks.map(r=>[r.code,r.name])));
-    const data = {day,url,groups,plans:normalizePlans(planRows,day,names)};
+    const target = text(doc.querySelector('#five-line-plan-title')).match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const data = {day,url,groups,plans:normalizePlans(defaults('[data-plan-defaults]'),day,names),
+      holdingDay:dayOK(target) && target>day ? target : '',
+      holdings:normalizeHoldings(defaults('[data-holding-defaults]'),day,{...STOCK_NAMES,...names})};
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
@@ -150,5 +188,5 @@ const ReviewSource = (() => {
     const url = BASE + path.split('/').map(encodeURIComponent).join('/') + '#review-ladders';
     return parse(await read(url.split('#')[0]),row.date_iso,url);
   }
-  return Object.freeze({latest,valid,plans});
+  return Object.freeze({latest,valid,plans,holdings,holdingKey});
 })();

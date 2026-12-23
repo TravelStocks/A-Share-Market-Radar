@@ -7,7 +7,7 @@ const RiskRail=(()=>{
  const order={critical:4,limit:3,drop:2,break:1,slide:1};
  const group=e=>e.hot?'hot':e.kind==='退潮预警'?'plan':'theme';
  const label=e=>e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):
-   group(e)==='plan'?'交易计划 · '+e.theme:e.market?'全市场':theme;
+   group(e)==='plan'?(e.planLabel||'交易计划')+' · '+e.theme:e.market?'全市场':theme;
  const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
  function remember(events){
    // Keep a received quote even if a later update replaces the latest price in

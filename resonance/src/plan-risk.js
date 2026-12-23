@@ -2,7 +2,7 @@
 const PlanRisk = (()=>{
  const num=Number.isFinite;
  function compile(market,clock,plans){
-  const out=new Map(),planned=new Set(plans.map(p=>p.code));
+  const out=new Map(),planned=new Set(plans.filter(p=>!p.heldOnly).map(p=>p.code));
   const groups=[...market.groups].filter(([,sets])=>Array.isArray(sets[3]));
   const sealed=(code,j,i)=>{
    const row=market.memberships.get(code)?.[j];
@@ -21,7 +21,7 @@ const PlanRisk = (()=>{
   for(const plan of plans){
    if(out.has(plan.code))continue;
    const stock=market.byCode.get(plan.code),events=[],states=Array(market.end+1).fill(null);
-   const relevant=groups.filter(([title,sets])=>title===plan.theme||sets[3].some(r=>r.code===plan.code))
+   const relevant=groups.filter(([title,sets])=>title===plan.theme||title===plan.otherTheme||sets[3].some(r=>r.code===plan.code))
     .sort(([a],[b])=>Number(b===plan.theme)-Number(a===plan.theme));
    const targets=relevant.map(([title,sets])=>{
      const rows=sets[3],front=rows.filter(r=>planned.has(r.code)||/核心|总龙|龙头|情绪候选|中军|前排/.test(r.role||''));
@@ -51,7 +51,7 @@ const PlanRisk = (()=>{
     if(best){
      const event={c:plan.code,name:plan.name,theme:best.theme,kind:'退潮预警',reason:best.reason,
       severity:best.severity,i,time:clock.times[i],change:num(stock?.v[i])?stock.v[i]:null,
-      j:3,type:'signal',source:'计划风险监测 · '+best.theme+' · '+best.reason};
+      j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+best.theme+' · '+best.reason};
      states[i]=event;
      if(best.severity>previous)events.push(event);
     }

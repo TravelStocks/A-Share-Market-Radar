@@ -521,6 +521,65 @@ body.big #hotDetails{max-height:28vh}
  #hotSummary small{display:none}
  #hotStamp{font-size:11px}
 }
+/* Position management and new trades have separate rows and a shared clock. */
+#holdings{flex:none;background:#101f2c;border-bottom:1px solid #2b4052;container:held / inline-size}
+.heldRow{display:flex;align-items:center;justify-content:center;gap:18px;padding:8px 16px;min-height:44px}
+.heldRow .planHeading{color:#91ccff}
+.heldRow a{display:inline-flex;align-items:center;gap:3px;flex:none;font-size:12px;color:#93cfff;white-space:nowrap}
+.heldRow a:hover{color:#fff}
+.heldEmpty{font-size:13px;color:#a0b3c7}
+.heldRow:has(.heldEmpty){gap:12px}
+.heldRow:has(.heldEmpty) .planHeading{display:flex}
+.heldRow:has(.heldEmpty) .planHeading small{margin-left:2px}
+.heldRow:has(.heldEmpty) .heldEmpty{border-left:1px solid #384a5c;padding-left:12px}
+#heldList{display:flex;align-items:stretch;gap:8px;justify-content:safe center;overflow-x:auto;min-width:0;max-width:920px;scrollbar-width:thin}
+.heldStock{flex:1 0 245px;min-width:208px;max-width:312px;border:1px solid #355470;border-radius:6px;background:#152b40;padding:6px 11px}
+.heldStock:is(:hover,.pinned){border-color:#88c5f7}
+.heldStock>button,.heldMeta,.heldMeta button{display:flex;align-items:center;gap:7px}
+.heldStock>button{width:100%}
+.heldStock strong,.heldStock .num{font-size:17px;font-weight:700}
+.heldStock .num{margin-left:auto}
+.heldStock small{font-size:12px;color:#aad5ff}
+.heldStock strong,.heldStock small,.heldMeta span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.heldMeta{margin-top:2px;min-height:19px}
+.heldMeta button{font-size:12px;color:#bcd0e2;min-width:0;gap:4px}
+.heldMeta button:hover{color:#fff}
+.heldMeta [data-holding-info]{flex:1;justify-content:space-between}
+.heldMeta svg{flex:none}
+.heldMeta [aria-expanded="true"] svg{transform:rotate(180deg)}
+.heldMeta [data-holding-alert]{color:#ffce82;flex:none}
+.heldStock.alarm{border-color:#ff8e55;background:#422520;box-shadow:inset 4px 0 #ff8547}
+.heldStock.alarm small,.heldStock.alarm [data-holding-info]{color:#ffdcc7}
+.heldStock.alarm [data-holding-alert]{background:#ffab67;color:#301507;padding:1px 6px;border-radius:3px;font-weight:700}
+.heldNotes{padding:10px 16px 14px;border-top:1px solid #2b4052;max-height:28vh;overflow:auto;color:#dbe7f4;font-size:13px;overflow-wrap:anywhere}
+.heldNotes>b{color:#92cdff;margin-right:10px}
+.heldNotes dl{margin:6px 0 0;display:grid;gap:5px}
+.heldNotes dl>div{display:grid;grid-template-columns:70px 1fr}
+.heldNotes dt{color:#a3b9ce}
+.heldNotes dd{margin:0;white-space:pre-wrap}
+@container held (max-width:800px){
+ .heldRow{padding:7px 10px;gap:9px}
+ .heldStock{flex-basis:214px;padding:5px 8px}
+ .heldStock strong,.heldStock .num{font-size:15px}
+}
+@container held (max-width:560px){
+ .heldRow,.heldRow:has(.heldEmpty){display:grid;grid-template-columns:1fr auto;gap:6px}
+ .heldRow .planHeading{display:flex;justify-content:flex-start;margin:0}
+ .heldRow a{grid-area:1/2}
+ #heldList,.heldRow .heldEmpty{grid-column:1/-1}
+ .heldRow:has(.heldEmpty) .heldEmpty{padding-left:0;border:0;font-size:12px}
+ .heldStock:only-child{max-width:none}
+ .heldRow .planHeading h2{font-size:14px}
+}
+@container held (min-width:350px) and (max-width:500px){
+ .heldStock{min-width:0;flex:1 0 calc(50% - 4px);padding-inline:6px}
+ .heldStock>button,.heldMeta{gap:4px}
+ .heldStock small{font-size:11px}
+ .heldStock small span{display:none}
+ .heldStock strong,.heldStock .num{font-size:14px;flex-shrink:0}
+ .heldStock strong{max-width:53%}
+ .heldMeta button{font-size:11px}
+}
 /* Keep the plan at the top of the chart even in expanded view. */
 body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #plans{display:flex;align-items:center;justify-content:center;gap:20px;padding:10px 16px;background:#101d2b;border-bottom:1px solid #273a50}
@@ -805,6 +864,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  <div id="scrim" hidden></div>
  <div class="desk">
    <section id="mainchart" class="panel">
+    <section id="holdings" aria-label="持仓处理计划" hidden></section>
     <section id="plans" aria-label="交易计划" hidden></section>
     <section id="hotCore" aria-label="市场情绪核心标的">
      <button id="hotToggle" aria-expanded="false" aria-controls="hotDetails">
@@ -6131,6 +6191,8 @@ const STOCK_NAMES={
 };
 const REVIEW_SEED={
   "day": "2026-12-21",
+  "holdingDay": "2026-12-22",
+  "holdings": [],
   "url": "https://travelstocks.github.io/daily-trading-review/pages/%E7%AB%A0%E7%9B%9F%E4%B8%BB%E5%BC%8F%E8%B6%85%E7%9F%AD%E5%85%A8%E6%99%AF%E5%A4%8D%E7%9B%98%EF%BC%882026.12.21%20%E5%91%A8%E4%B8%80%EF%BC%89%2B12.22%E4%B8%AA%E8%82%A1%E6%9D%BF%E5%9D%97%E9%A2%84%E6%A1%88.html#review-ladders",
   "groups": [
     {
@@ -7814,6 +7876,36 @@ const ReviewSource = (() => {
   const validGroup = g => clean(g.title) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
     g.stocks.length <= 500 && new Set(g.stocks.map(s=>s.code)).size === g.stocks.length &&
     g.stocks.every(validStock);
+  const holdingFields = ['theme','positionSize','position','nextOpen','nextIntraday','nextStrategy','themeNext','stopLoss'];
+  const holdingKey = day => 'a-share-holding-plan-' + day + '-v1';
+  function normalizeHoldings(rows, day, names) {
+    if (!Array.isArray(rows) || rows.length > 500) return [];
+    const seen = new Set(), result = [];
+    for (const row of rows) {
+      const [stock] = normalizePlans([row], day, names);
+      if (!stock || seen.has(stock.code)) continue;
+      seen.add(stock.code);
+      const fields = holdingFields.map(k=>{
+        const value = typeof row[k] === 'string' ? row[k].trim() : '';
+        return [k, value === '待填' ? '' : value.slice(0,4000)];
+      });
+      result.push({code:stock.code,name:stock.name,...Object.fromEntries(fields)});
+    }
+    return result;
+  }
+  // Keep private edits in the review's own per-day store. Never merge them
+  // into the publication cache. An explicitly cleared array is authoritative.
+  function holdings(source, names = {}) {
+    if (!source || !dayOK(source.day)) return [];
+    try {
+      const rows = JSON.parse(localStorage.getItem(holdingKey(source.day)));
+      if (Array.isArray(rows)) {
+        const ladder = Object.fromEntries(source.groups.flatMap(g=>g.stocks.map(s=>[s.code,s.name])));
+        return normalizeHoldings(rows,source.day,{...names,...ladder});
+      }
+    } catch {}
+    return source.holdings || [];
+  }
   function normalizePlans(rows, day, names = {}) {
     if (!Array.isArray(rows) || rows.length > 500) return [];
     const seen = new Set();
@@ -7868,6 +7960,11 @@ const ReviewSource = (() => {
         u.hash === '#review-ladders' && !u.search && !u.username && !u.password &&
         Array.isArray(d.groups) && d.groups.length > 0 && d.groups.length <= 100 &&
         new Set(d.groups.map(g=>g.title)).size === d.groups.length && d.groups.every(validGroup) &&
+        (!d.holdingDay || dayOK(d.holdingDay) && d.holdingDay > d.day) &&
+        (d.holdings === undefined || Array.isArray(d.holdings) && d.holdings.length <= 500 &&
+          new Set(d.holdings.map(p=>p.code)).size === d.holdings.length && d.holdings.every(p=>
+            typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
+            holdingFields.every(k=>typeof p[k] === 'string' && p[k].length <= 4000))) &&
         (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
           new Set(d.plans.map(p=>p.code)).size === d.plans.length && d.plans.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
@@ -7925,19 +8022,22 @@ const ReviewSource = (() => {
     if (total && +total[1] !== groups.length ||
         unique && +unique[1] !== new Set(groups.flatMap(g=>g.stocks.map(s=>s.code))).size)
       fail('题材或个股数量与复盘汇总不符');
-    let planRows = [];
-    const planNodes = doc.querySelectorAll('[data-plan-defaults]');
-    if (planNodes.length === 1) {
-      const raw = planNodes[0].textContent || '';
-      try { planRows = JSON.parse(raw); } catch {
+    function defaults(selector) {
+      const nodes = doc.querySelectorAll(selector);
+      if (nodes.length !== 1) return [];
+      const raw = nodes[0].textContent || '';
+      try { return JSON.parse(raw); } catch {
         // Published JSON may have HTML entities. Decode inert text only.
         const decoder = document.createElement('textarea');
         decoder.innerHTML = raw;
-        try { planRows = JSON.parse(decoder.value); } catch {}
+        try { return JSON.parse(decoder.value); } catch { return []; }
       }
     }
     const names = Object.fromEntries(groups.flatMap(g=>g.stocks.map(r=>[r.code,r.name])));
-    const data = {day,url,groups,plans:normalizePlans(planRows,day,names)};
+    const target = text(doc.querySelector('#five-line-plan-title')).match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const data = {day,url,groups,plans:normalizePlans(defaults('[data-plan-defaults]'),day,names),
+      holdingDay:dayOK(target) && target>day ? target : '',
+      holdings:normalizeHoldings(defaults('[data-holding-defaults]'),day,{...STOCK_NAMES,...names})};
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
@@ -7954,7 +8054,7 @@ const ReviewSource = (() => {
     const url = BASE + path.split('/').map(encodeURIComponent).join('/') + '#review-ladders';
     return parse(await read(url.split('#')[0]),row.date_iso,url);
   }
-  return Object.freeze({latest,valid,plans});
+  return Object.freeze({latest,valid,plans,holdings,holdingKey});
 })();
 
 // The published ladder and private per-theme edits have different lifetimes.
@@ -7970,6 +8070,7 @@ const Watch = (()=>{
  // the review universe so hidden stocks cannot affect breadth, events or exports.
  const eligible=r=>!/^(30|68)/.test(r.code);
  const plans=()=>ReviewSource.plans(source,STOCK_NAMES).filter(eligible);
+ const holdings=()=>ReviewSource.holdings(source,STOCK_NAMES).filter(eligible);
  const edits=new Map();
  for(const e of [].concat(read(editKey)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
@@ -8115,7 +8216,7 @@ const Watch = (()=>{
    dialog.onclose=()=>{ticket++;sync()};
    $('syncReview').onclick=()=>sync(true);
    window.addEventListener('storage',event=>{
-     if(reviewMode&&(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2')){
+     if(reviewMode&&(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day))){
        updateWatch();if(s)rebuild(s)
      }
    });
@@ -8125,14 +8226,16 @@ const Watch = (()=>{
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,plans,railRows,sync,get day(){return source.day}}
+ return {init,groups,plans,holdings,railRows,sync,get day(){return source.day},
+   get holdingDay(){return source.holdingDay||''},
+   get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();
 
 /* Evaluate only observations available at each replay position. */
 const PlanRisk = (()=>{
  const num=Number.isFinite;
  function compile(market,clock,plans){
-  const out=new Map(),planned=new Set(plans.map(p=>p.code));
+  const out=new Map(),planned=new Set(plans.filter(p=>!p.heldOnly).map(p=>p.code));
   const groups=[...market.groups].filter(([,sets])=>Array.isArray(sets[3]));
   const sealed=(code,j,i)=>{
    const row=market.memberships.get(code)?.[j];
@@ -8151,7 +8254,7 @@ const PlanRisk = (()=>{
   for(const plan of plans){
    if(out.has(plan.code))continue;
    const stock=market.byCode.get(plan.code),events=[],states=Array(market.end+1).fill(null);
-   const relevant=groups.filter(([title,sets])=>title===plan.theme||sets[3].some(r=>r.code===plan.code))
+   const relevant=groups.filter(([title,sets])=>title===plan.theme||title===plan.otherTheme||sets[3].some(r=>r.code===plan.code))
     .sort(([a],[b])=>Number(b===plan.theme)-Number(a===plan.theme));
    const targets=relevant.map(([title,sets])=>{
      const rows=sets[3],front=rows.filter(r=>planned.has(r.code)||/核心|总龙|龙头|情绪候选|中军|前排/.test(r.role||''));
@@ -8181,7 +8284,7 @@ const PlanRisk = (()=>{
     if(best){
      const event={c:plan.code,name:plan.name,theme:best.theme,kind:'退潮预警',reason:best.reason,
       severity:best.severity,i,time:clock.times[i],change:num(stock?.v[i])?stock.v[i]:null,
-      j:3,type:'signal',source:'计划风险监测 · '+best.theme+' · '+best.reason};
+      j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+best.theme+' · '+best.reason};
      states[i]=event;
      if(best.severity>previous)events.push(event);
     }
@@ -8197,15 +8300,26 @@ const PlanRisk = (()=>{
 // A trading plan belongs to a particular session, independently of which
 // ladder the user is viewing. An undated plan needs a verified prior day.
 const PlanMonitor=(()=>{
- let plans=[],risks=new Map(),events=[],lastLive=null;
+ let plans=[],holdings=[],risks=new Map(),events=[],lastLive=null,details='',holdingActive=false;
  function roster(){
    lastLive=null;
    plans=reviewMode?Watch.plans():[];
-   return plans
+   holdings=reviewMode?Watch.holdings():[];
+   if(!holdings.some(p=>p.code===details))details='';
+   return [...new Map([...plans,...holdings].map(p=>[p.code,p])).values()]
  }
+ const applies=day=>day?day===s.day:s.prevDay===Watch.day;
  function compile(){
-   const current=plans.filter(p=>p.executionDay?p.executionDay===s.day:s.prevDay===Watch.day);
-   risks=PlanRisk.compile(compiled,timeline,current);
+   // Two independent lists can refer to the same security, with different
+   // execution dates. Resolve dates first, then monitor each code once.
+   const current=new Map(plans.filter(p=>applies(p.executionDay)).map(p=>[p.code,p]));
+   holdingActive=reviewMode&&applies(Watch.holdingDay);
+   if(holdingActive)for(const p of holdings){
+     const trade=current.get(p.code);
+     current.set(p.code,{...p,otherTheme:trade?.theme,heldOnly:!trade,
+       planLabel:trade?'持仓及交易计划':'持仓处理计划'})
+   }
+   risks=PlanRisk.compile(compiled,timeline,[...current.values()]);
    events=[...risks.values()].flatMap(r=>r.events).sort((a,b)=>a.i-b.i)
  }
  function live(){
@@ -8224,14 +8338,50 @@ const PlanMonitor=(()=>{
    }
    return fresh
  }
+ function drawHoldings(pending){
+   const pane=$('holdings');
+   pane.hidden=!reviewMode||!holdingActive&&!pending;
+   const filter=document.querySelector('#riskChannels [data-channel="plan"]');
+   filter.textContent=holdingActive&&holdings.length?'持仓 / 交易':'交易计划';
+   if(pane.hidden){set('holdings','');return}
+   const day=Watch.holdingDay||(pending?'':s.day);
+   const stamp=(day?day.slice(5).replace('-','/'):'下一交易日')+(historical||seek!=null?' 回放':'');
+   const cards=holdings.map(p=>{
+     const {code,name,theme:area,positionSize,nextStrategy}=p;
+     const risk=holdingActive?risks.get(code):null;
+     const warning=risk?.states[top],latest=risk?.events.findLast(e=>e.i<=top);
+     const v=risk?compiled.byCode.get(code)?.v[top]:null;
+     const price=risk?(num(v)?pct(v):'缺价'):'待开盘';
+     const status=warning?'严重警告':latest?'曾预警 '+latest.time.slice(0,5):'';
+     const note=nextStrategy||area||p.position||code;
+     return '<div class="heldStock'+(warning?' alarm':'')+(pin===code?' pinned':'')+'">'+
+       '<button data-holding="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(name+' '+code+' · '+(area||'持仓处理计划')+' · 点击定位分时')+'">'+
+       '<strong>'+esc(name)+'</strong>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
+       '<b class="num '+sign(v)+'">'+price+'</b></button>'+
+       '<div class="heldMeta">'+(latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
+       '<button data-holding-info="'+code+'" aria-expanded="'+(details===code)+'" aria-label="'+esc(name)+'处理策略" title="'+esc(note)+'"><span>'+esc(note)+'</span>'+icon('chev',14)+'</button></div></div>'
+   }).join('');
+   const selected=holdings.find(p=>p.code===details);
+   const fields=[['theme','题材'],['position','预期定位'],['nextOpen','开盘预期'],['nextIntraday','分时预期'],['nextStrategy','操作策略'],['stopLoss','止损条件'],['themeNext','题材预期']];
+   const notes=selected&&fields.filter(([k])=>selected[k]).map(([k,label])=>
+     '<div><dt>'+label+'</dt><dd>'+esc(selected[k])+'</dd></div>').join('');
+   const offset=$('heldList')?.scrollLeft||0;
+   set('holdings','<div class="heldRow"><div class="planHeading">'+icon('briefcase',18)+'<h2>持仓处理计划</h2><small>'+stamp+'</small></div>'+
+     (cards?'<div id="heldList">'+cards+'</div>':'<span class="heldEmpty">暂无持仓记录</span>')+
+     '<a href="'+esc(Watch.holdingURL)+'" target="_blank" rel="noopener" title="打开 '+Watch.day+' 复盘的持仓处理计划表">'+(cards?'编辑持仓':'填写持仓')+icon('link',13)+'</a></div>'+
+     (selected?'<div class="heldNotes"><b>'+esc(selected.name)+' · '+selected.code+'</b>'+
+       (notes?'<dl>'+notes+'</dl>':'<span>暂未填写处理策略</span>')+'</div>':''));
+   if(offset&&$('heldList'))$('heldList').scrollLeft=offset
+ }
  function draw(){
    const pending=!historical&&s.day===Watch.day;
-   const rows=plans.filter(p=>risks.has(p.code)||pending&&(!p.executionDay||p.executionDay>s.day));
+   drawHoldings(pending);
+   const rows=plans.filter(p=>applies(p.executionDay)||pending&&(!p.executionDay||p.executionDay>s.day));
    $('plans').hidden=!rows.length;
    if(!rows.length){set('plans','');return}
    const date=rows[0].executionDay||(!pending?s.day:'');
    const cards=rows.map((p,index)=>{
-     const {code,name,theme:area,type}=p,risk=risks.get(code);
+     const {code,name,theme:area,type}=p,risk=applies(p.executionDay)?risks.get(code):null;
      const warning=risk?.states[top],latest=risk?.events.findLast(e=>e.i<=top);
      const val=risk?compiled.byCode.get(code)?.v[top]:null;
      const price=risk?(num(val)?pct(val):'缺价'):'待开盘';
@@ -8251,9 +8401,10 @@ const PlanMonitor=(()=>{
      (date?date.slice(5).replace('-','/'):'下一交易日')+(historical||seek!=null?' 回放':'')+'</small></div>'+
      '<div class="planList">'+cards+'</div>')
  }
- function select(code,replay){
-   const p=plans.find(x=>x.code===code);
+ function select(code,replay,held=false){
+   const p=(held?holdings:plans).find(x=>x.code===code);
    if(!p)return;
+   if(held?!holdingActive:!applies(p.executionDay))return toast('计划尚未到执行日');
    const risk=risks.get(code);
    const e=replay?risk?.events.findLast(x=>x.i<=top):risk?.states[top];
    const area=[replay&&e?.theme,p.theme].find(t=>compiled.groups.has(t))||
@@ -8266,6 +8417,7 @@ const PlanMonitor=(()=>{
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
  return {roster,compile,live,render:draw,select,has:code=>risks.has(code),
+   toggleDetails(code){details=details===code?'':code;drawHoldings(!historical&&s.day===Watch.day)},
    get events(){return events},reset(){lastLive=null}}
 })();
 
@@ -8598,7 +8750,7 @@ function createSpotlight(){
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme;
+     const area=e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?(e.planLabel||'交易计划'):e.market?'全市场':theme;
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;
@@ -8740,7 +8892,7 @@ const RiskRail=(()=>{
  const order={critical:4,limit:3,drop:2,break:1,slide:1};
  const group=e=>e.hot?'hot':e.kind==='退潮预警'?'plan':'theme';
  const label=e=>e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):
-   group(e)==='plan'?'交易计划 · '+e.theme:e.market?'全市场':theme;
+   group(e)==='plan'?(e.planLabel||'交易计划')+' · '+e.theme:e.market?'全市场':theme;
  const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
  function remember(events){
    // Keep a received quote even if a later update replaces the latest price in
@@ -8837,6 +8989,7 @@ let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,pla
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&e.kind.startsWith('同步')?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
+ briefcase:'M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M2 12q10 4 20 0M12 13v3',
  warning:'M10.3 4a2 2 0 0 1 3.4 0l8.4 14.3a1.9 1.9 0 0 1-1.7 2.8H3.6a1.9 1.9 0 0 1-1.7-2.8L10.3 4ZM12 9v5m0 3.1v.1',
  limit:'m5 5 7 6 7-6M5 13l7 6 7-6',
  slide:'m2 5 7 7 5-5 8 11m-8 0h8v-8',
@@ -9251,7 +9404,7 @@ function help(){
  if(reviewMode){
    $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
-     '<p><b>交易计划</b>　优先读取同一浏览器、同一站点的可编辑交易计划。点股名定位分时，点警告回看触发时刻。计划股单独跟踪，不会自动加入题材均值。</p>'+
+     '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
@@ -9282,6 +9435,8 @@ document.addEventListener('click',e=>{
  const d=el.dataset;
  if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
+ if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
+ if(d.holding||d.holdingAlert)return PlanMonitor.select(d.holding||d.holdingAlert,!!d.holdingAlert,true);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);
  if(d.theme)return choose(d.theme);
