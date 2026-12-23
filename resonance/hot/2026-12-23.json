@@ -1,0 +1,163 @@
+{
+  "day": "2026-12-23",
+  "asof": "15:16:58",
+  "fetchedAt": "2026-12-23T15:16:58+08:00",
+  "sourceDate": "2026-12-23T15:16:58+08:00",
+  "timeBasis": "captured",
+  "captureMode": "morning",
+  "provider": "同花顺",
+  "rankingType": "day",
+  "source": "https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock?stock_type=a&type=day&list_type=normal",
+  "stocks": [
+    {
+      "code": "000158",
+      "name": "常山北明",
+      "rank": 1
+    },
+    {
+      "code": "002086",
+      "name": "东方海洋",
+      "rank": 2
+    },
+    {
+      "code": "002242",
+      "name": "九阳股份",
+      "rank": 3
+    },
+    {
+      "code": "002467",
+      "name": "二六三",
+      "rank": 4
+    },
+    {
+      "code": "002642",
+      "name": "荣联科技",
+      "rank": 5
+    },
+    {
+      "code": "002583",
+      "name": "海能达",
+      "rank": 6
+    },
+    {
+      "code": "002268",
+      "name": "电科网安",
+      "rank": 7
+    },
+    {
+      "code": "300308",
+      "name": "中际旭创",
+      "rank": 8
+    },
+    {
+      "code": "000721",
+      "name": "西安饮食",
+      "rank": 9
+    },
+    {
+      "code": "600410",
+      "name": "华胜天成",
+      "rank": 10
+    },
+    {
+      "code": "300502",
+      "name": "新易盛",
+      "rank": 11
+    },
+    {
+      "code": "000888",
+      "name": "峨眉山A",
+      "rank": 12
+    },
+    {
+      "code": "000525",
+      "name": "红太阳",
+      "rank": 13
+    },
+    {
+      "code": "002969",
+      "name": "嘉美包装",
+      "rank": 14
+    },
+    {
+      "code": "000678",
+      "name": "襄阳轴承",
+      "rank": 15
+    },
+    {
+      "code": "002017",
+      "name": "东信和平",
+      "rank": 16
+    },
+    {
+      "code": "600797",
+      "name": "浙大网新",
+      "rank": 17
+    },
+    {
+      "code": "002368",
+      "name": "太极股份",
+      "rank": 18
+    },
+    {
+      "code": "002432",
+      "name": "九安医疗",
+      "rank": 19
+    },
+    {
+      "code": "002685",
+      "name": "华东重机",
+      "rank": 20
+    },
+    {
+      "code": "002384",
+      "name": "东山精密",
+      "rank": 21
+    },
+    {
+      "code": "002724",
+      "name": "海洋王",
+      "rank": 22
+    },
+    {
+      "code": "000795",
+      "name": "英洛华",
+      "rank": 23
+    },
+    {
+      "code": "605179",
+      "name": "一鸣食品",
+      "rank": 24
+    },
+    {
+      "code": "601360",
+      "name": "三六零",
+      "rank": 25
+    },
+    {
+      "code": "002197",
+      "name": "证通电子",
+      "rank": 26
+    },
+    {
+      "code": "000066",
+      "name": "中国长城",
+      "rank": 27
+    },
+    {
+      "code": "000592",
+      "name": "平潭发展",
+      "rank": 28
+    },
+    {
+      "code": "002045",
+      "name": "国光电器",
+      "rank": 29
+    },
+    {
+      "code": "002131",
+      "name": "利欧股份",
+      "rank": 30
+    }
+  ]
+}
