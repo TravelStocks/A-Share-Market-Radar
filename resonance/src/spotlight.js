@@ -3,6 +3,8 @@ function signalStyle(kind){
  switch(kind){
    case '集体负反馈':case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
    case '深水':return {tone:'down',rank:2,ms:7000,risk:'drop'};
+   case '快速下杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
+   case '快速拉升':return {tone:'up',rank:2,ms:3200};
    case '涨停':case '回封':return {tone:'up',rank:3,ms:8000};
    case '跌停':case '再跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '涨超5%':return {tone:'up',rank:1,ms:3200};
@@ -15,6 +17,7 @@ function signalStyle(kind){
  }
 }
 function signalValue(e){
+ if(e.type==='velocity')return pct(e.rate);
  if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
  return num(e.d)?fmt(e.d)+' 个百分点':''
 }
@@ -45,7 +48,7 @@ function createSpotlight(){
    document.body.style.setProperty('--notice-height',box.offsetHeight?box.offsetHeight+24+'px':'0px')
  }).observe(box);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
- const weight=x=>x.risk?({critical:8,limit:7,drop:6}[x.risk]||5):x.rank;
+ const weight=x=>x.risk?({critical:8,limit:7,drop:6,rush:5.5}[x.risk]||5):x.rank;
  const order=(a,b)=>weight(b)-weight(a)||b.at-a.at;
  function mount(x){
    const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
@@ -55,9 +58,10 @@ function createSpotlight(){
    const value=signalValue(e);
    const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
    el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',15)+'<b>'+heading+'</b><time>'+esc(e.time)+'</time></div>'+
-     '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(x.area)+'</span></div>'+
+     '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(e.type==='velocity'?e.span+' 秒涨速':x.area)+'</span></div>'+
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
-     '<span class="flashValue">'+esc(value)+'</span></div>'+(e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
+     '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
+     (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
      (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
@@ -83,10 +87,11 @@ function createSpotlight(){
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
      if(previous&&((previous.rank===4&&style.rank<4)||
+        (e.type==='velocity'&&(previous.rank>=3||previous.e.kind==='深水'))||
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?(e.planLabel||'交易计划'):e.market?'全市场':theme;
+     const area=e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;

@@ -104,8 +104,8 @@ function createAlertSound(){
    let level=1;
    for(const e of events){
      const risk=signalStyle(e.kind).risk;
-     const value=risk==='critical'?5:risk==='limit'?4:risk==='drop'?3:risk?2:1;
-     level=Math.max(level,value)
+     const value=risk==='critical'?5:risk==='limit'?4:risk==='drop'||risk==='rush'&&e.rate<=-2+1e-9?3:risk?2:1;
+     level=Math.max(level,value,e.burst?.rate<=-2+1e-9?3:1)
    }
    play(level,manual)
  }

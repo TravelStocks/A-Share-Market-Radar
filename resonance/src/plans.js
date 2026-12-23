@@ -1,7 +1,7 @@
 // A trading plan belongs to a particular session, independently of which
 // ladder the user is viewing. An undated plan needs a verified prior day.
 const PlanMonitor=(()=>{
- let plans=[],holdings=[],risks=new Map(),events=[],lastLive=null,details='',holdingActive=false;
+ let plans=[],holdings=[],current=new Map(),risks=new Map(),events=[],lastLive=null,details='',holdingActive=false;
  function roster(){
    lastLive=null;
    plans=reviewMode?Watch.plans():[];
@@ -13,7 +13,7 @@ const PlanMonitor=(()=>{
  function compile(){
    // Two independent lists can refer to the same security, with different
    // execution dates. Resolve dates first, then monitor each code once.
-   const current=new Map(plans.filter(p=>applies(p.executionDay)).map(p=>[p.code,p]));
+   current=new Map(plans.filter(p=>applies(p.executionDay)).map(p=>[p.code,p]));
    holdingActive=reviewMode&&applies(Watch.holdingDay);
    if(holdingActive)for(const p of holdings){
      const trade=current.get(p.code);
@@ -117,7 +117,7 @@ const PlanMonitor=(()=>{
    if(e&&pin)presentAlerts([e],replay||!!historical||seek!=null||!Model.clock().active,true);
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
- return {roster,compile,live,render:draw,select,has:code=>risks.has(code),
+ return {roster,compile,live,render:draw,select,has:code=>risks.has(code),get current(){return current},
    toggleDetails(code){details=details===code?'':code;drawHoldings(!historical&&s.day===Watch.day)},
    get events(){return events},reset(){lastLive=null}}
 })();

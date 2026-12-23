@@ -114,10 +114,14 @@ function crossings(code, last) {
     const boards=await list();
     await scope(2);
     const signals=await list();
+    await scope(6);
+    const rapid=await list();
+    for(const kind of ['快速下杀','快速拉升'])assert(rapid.some(e=>e.kind===kind));
+    assert(rapid.every(e=>e.kind==='快速下杀'||e.kind==='快速拉升'));
     assert(moves.length&&moves.every(e=>move.has(e.kind)));
     assert(boards.length&&boards.every(e=>board.has(e.kind)));
     assert(signals.length&&signals.every(e=>!e.code));
-    assert.deepEqual([...moves,...boards,...signals].map(key).sort(),morning.map(key).sort(),'分组应完整覆盖默认播报');
+    assert.deepEqual([...moves,...boards,...signals,...rapid].map(key).sort(),morning.map(key).sort(),'分组应完整覆盖默认播报');
     await scope(3);
     await $('#events .evt[data-stock="603009"][data-kind="跌超5%"]').filter({hasText:'10:08'}).click();
     assert.equal(await $('#moment').innerText(),'10:08');
@@ -125,7 +129,7 @@ function crossings(code, last) {
     assert(!(await check('13:41')).some(e=>e.code==='603009'&&e.kind==='跌停'));
     assert(has(await check('13:42'),'603009','跌停','13:42'));
     const close=await check('15:00');
-    const negative=new Set(['跌停','再跌停','炸板','跌超5%','同步回落','溢价转负']);
+    const negative=new Set(['跌停','再跌停','炸板','跌超5%','同步回落','溢价转负','快速下杀']);
     const riskKeys=close.filter(e=>negative.has(e.kind)).map(key);
     assert(riskKeys.length>0&&riskKeys.length<close.length);
     await scope(5);

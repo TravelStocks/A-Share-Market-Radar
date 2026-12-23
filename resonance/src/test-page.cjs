@@ -4,7 +4,8 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
 (async()=>{
  const b=await chromium.launch({channel:"chrome",headless:true});
  try{
- const p=await b.newPage({viewport:{width:1440,height:925},acceptDownloads:true});
+ // Assertions below refer to the bundled 12/18 close, independent of today's live pools.
+ const p=await b.newPage({offline:true,viewport:{width:1440,height:925},acceptDownloads:true});
  const errors=[];p.on("pageerror",e=>errors.push(String(e)));p.on("console",m=>{if(m.type()==="error")console.log("error",m.text().slice(0,130))});
  const results={};p.on('response',r=>{if(/^https/.test(r.url()))results[new URL(r.url()).hostname]=r.status()});
  const $=id=>p.locator(id);
@@ -167,6 +168,7 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  const dWait=p.waitForEvent('download');await $('#download').click();const f=await dWait;
  await f.saveAs("test.csv");console.log('download',f.suggestedFilename());
  const csv=require('fs').readFileSync('test.csv','utf8');
+ assert.match(csv,/10秒涨速%.*1分钟涨速%/);
  assert.match(csv,/属性/);assert.match(csv,/昨封板 \/ 今触板/);
  assert.match(csv.split(/\r?\n/)[1],/603009.*北特科技.*跌停/);
  assert.match(csv.split(/\r?\n/)[2],/600376.*首开股份.*昨4连板/);

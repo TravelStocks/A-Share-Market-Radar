@@ -4,10 +4,10 @@ const RiskRail=(()=>{
  let channel='all',source,entries=[],shown=[],day='',view='',lastCount=-1;
  const observed=new Map();
  const family=e=>signalStyle(e.kind).risk;
- const order={critical:4,limit:3,drop:2,break:1,slide:1};
- const group=e=>e.hot?'hot':e.kind==='退潮预警'?'plan':'theme';
- const label=e=>e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):
-   group(e)==='plan'?(e.planLabel||'交易计划')+' · '+e.theme:e.market?'全市场':theme;
+ const order={critical:4,limit:3,drop:2,rush:2,break:1,slide:1};
+ const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
+ const label=e=>group(e)==='plan'?[e.planLabel||'交易计划',e.theme].filter(Boolean).join(' · '):
+   e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':theme;
  const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
  function remember(events){
    // Keep a received quote even if a later update replaces the latest price in
@@ -39,6 +39,11 @@ const RiskRail=(()=>{
    }
    for(const e of PlanMonitor.events)add(e);
    for(const e of HotCore.events)add(e);
+   for(const e of cache.velocity.events){
+     if(e.inTheme&&channel==='theme')add({...e,hot:false,planLabel:null});
+     else if(e.hot&&channel==='hot')add({...e,planLabel:null});
+     else add(e)
+   }
    if(!historical)for(const e of observed.values()){
      if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
      const i=Math.min(max,index(e.time,true));
@@ -54,8 +59,8 @@ const RiskRail=(()=>{
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'">'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
-     '<span class="num '+sign(e.change??e.d)+'">'+esc(value)+'</span></span>'+
-     '<span class="riskMeta"><time>'+esc(e.time)+'</time><span>'+esc(area)+'</span>'+icon('right',13)+'</span></button>'
+     '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span></button>'
  }
  function draw(){
    if(!s||!cache)return;

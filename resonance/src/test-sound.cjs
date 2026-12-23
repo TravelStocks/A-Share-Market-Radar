@@ -56,15 +56,18 @@ const base='https://radar.test/resonance/';
   console.log('enable peak',await audible(()=>click('#sound')));
   assert.equal(await $('#sound').getAttribute('aria-pressed'),'true');
   assert.equal(await $('#testSound').isDisabled(),false);
-  const measure=async(kind,count)=>{
+  const measure=async(kind,count,rate)=>{
    await clear();await p.evaluate(()=>{audioProbe.connections=0;audioProbe.starts=[]});
-   await p.evaluate(kind=>alertSound.notify([{kind}],true),kind);
+   await p.evaluate(event=>alertSound.notify([event],true),{kind,rate});
    await p.waitForTimeout(1500);
    const out=await p.evaluate(()=>({...audioProbe}));
    assert.equal(out.connections,count,kind);assert(out.peak>.001&&out.peak<.3,kind+' bounded audible signal');
    return count>1?out.starts[1]-out.starts[0]:null
   };
   const gaps=[];
+  await measure('快速拉升',1,2);
+  await measure('快速下杀',2,-1.1);
+  await measure('快速下杀',4,-2);
   for(const [kind,count] of [['涨停',1],['同步回落',2],['深水',4],['跌超5%',4],['跌停',6],['再跌停',6],['退潮预警',10],['集体负反馈',10]]){
    const gap=await measure(kind,count);if(['同步回落','深水','跌停','退潮预警'].includes(kind))gaps.push(gap)
   }

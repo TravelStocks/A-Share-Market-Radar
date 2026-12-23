@@ -28,7 +28,8 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   await $('#hotSummary').filter({hasText:'30/30'}).waitFor();
   await rows.first().waitFor();
   const full=await rows.allTextContents();assert(full.length>0);
-  const allowed=new Set(['退潮预警','集体负反馈','跌停','再跌停','深水','跌超5%','炸板','同步回落','溢价转负']);
+  const allowed=new Set(['退潮预警','集体负反馈','跌停','再跌停','深水','跌超5%','炸板','同步回落','溢价转负','快速下杀']);
+  assert(await $('#riskList [data-kind="快速下杀"]').count()>0);
   assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>allowed.has(k)));
   await click('#scope [data-scope="4"]');
   assert.deepEqual(await rows.allTextContents(),full,'ordinary event filter must not change risk history');
@@ -38,7 +39,7 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   await click('#largeAlerts');
   for(const key of ['theme','plan','hot']){
    await channel(key);assert(await rows.count()>0,key+' has dated risk history');
-   if(key==='plan')assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>k==='退潮预警'));
+   if(key==='plan')assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>k==='退潮预警'||k==='快速下杀'));
    if(key==='hot')assert((await rows.allTextContents()).some(t=>roster.stocks.some(s=>t.includes(s.name))))
   }
   const row=rows.filter({hasText:'跌停'}).filter({hasText:'国光电器'}).first();

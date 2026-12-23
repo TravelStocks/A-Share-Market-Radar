@@ -824,3 +824,46 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  .flash{transition:opacity .18s ease!important}
  .flash.fading{opacity:0}
 }
+/* Price velocity uses a separate scale from the daily return. */
+.members .rates>div{display:grid;grid-template-columns:repeat(2,70px);gap:4px;justify-content:end}
+.members .rates button{text-align:right;padding-right:4px}
+.members .rates span{padding:3px 4px;border-radius:4px}
+.members .rates .fast{font-weight:750;background:#41222d}
+.members .rates .fast.neg{color:#79ffcf!important;background:#104536;box-shadow:inset 0 0 0 1px #36ae87}
+@container (max-width:1010px){
+ .members .point-change{display:none}
+}
+@container (max-width:810px){
+ .members .rates>div{grid-template-columns:67px;gap:1px}
+ .members .rates button{min-height:21px;font-size:11px}
+ .members .rates span{padding-block:1px;font-size:12px}
+}
+@container (max-width:645px){
+ .members .open-col{display:none}
+}
+@container (max-width:412px){
+ .members .attr-cell{display:none}
+}
+@container (max-width:350px){
+ .members .height-cell{display:none}
+}
+.monitor .evt.velocity{height:52px}
+.evt.velocity small{display:block;font:11px/1.35 var(--font);color:#a8bed3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evt.velocity .num small{color:#c2d4e3}
+.evt.velocity .badge{font-size:12px;font-weight:650}
+.monitor .evt[data-risk="rush"]{--flag:#6fffc9;background:linear-gradient(105deg,#09483b,#0d2b2b);box-shadow:inset 4px 0 var(--flag)}
+.monitor .evt[data-risk="rush"] .badge{background:var(--flag);color:#082820;padding-inline:5px}
+#riskList [data-risk="rush"]{--flag:#6affc8;background:linear-gradient(100deg,#103d36,#102129)}
+#riskList [data-risk="rush"] .num,.riskMeta b{color:var(--flag)!important}
+.riskMeta b{flex:none;font-weight:600}
+.flash[data-risk="rush"]{--accent:#6affc8;background:linear-gradient(110deg,#09483b,#082e2a)}
+.rateDetail{display:flex;justify-content:space-between;gap:8px;margin-top:4px;color:#ccdae5;font-size:12px;white-space:nowrap}
+.rateDetail span{overflow:hidden;text-overflow:ellipsis}
+@container (max-width:355px){
+ .monitor #scope button{font-size:11.5px;padding-inline:1px}
+ .monitor .evt.velocity{grid-template-columns:56px 62px minmax(0,1fr) auto}
+}
+@media(max-height:600px),(max-width:960px){
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .rateDetail{display:none}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child):has(.rateDetail) .flashMeta span{display:block;font-size:11px}
+}
