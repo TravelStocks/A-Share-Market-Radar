@@ -321,7 +321,17 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 .watching .spark{max-width:36%}
 .watching .caption{gap:5px}
 #mobileReview,#quickThemes{display:none}
-#watchEditor{width:min(460px,94vw);max-height:min(720px,90dvh);overflow:hidden}
+#watchEditor{width:min(510px,94vw);max-height:min(720px,90dvh);overflow:hidden}
+.coreHelp{color:var(--muted);font-size:12px;margin:7px 0 12px}
+.watchStock select{font:12px var(--font);color:var(--sub);padding:5px;border:1px solid #344457;border-radius:5px;background:#142131}
+.watchStock .isCore{color:#f5cd7b;background:#29251e;border-color:#615138}
+.watchStock select+button{margin-left:0}
+@media(max-width:460px){
+ #editStocks .watchStock{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:1px 5px;padding:5px 0}
+ #editStocks .watchStock .num{display:none}
+ #editStocks .watchStock small{grid-row:2;grid-column:1}
+ #editStocks .watchStock :is(select,button){grid-row:1/3}
+}
 #watchEditor[open]{display:flex;flex-direction:column}
 #watchEditor .head,.watchFoot{flex:none}
 .watchBody{padding:14px 16px;overflow:auto;overscroll-behavior:contain}
@@ -646,6 +656,32 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .chartWorkspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(311px,28%,396px);min-width:0}
 .chartPane{display:flex;flex-direction:column;min-width:0;container:chartPane / inline-size}
 .chartPane>*{flex-shrink:0}
+#relay:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:35px;padding:4px 11px;margin:9px 18px 0;background:#142130;border-left:3px solid #7890a8;border-radius:3px;font-size:12px;color:#bdcee0}
+#relay[data-side="neg"]{background:#11322f;border-color:#54e5b6;color:#5decbe}
+#relay[data-side="pos"]{background:#2b202c;border-color:#e87984;color:#ff8b92}
+#relay b,#relay div,#relay button{display:flex;align-items:center;gap:6px}
+#relay div{flex-wrap:wrap}
+#relay div:empty{display:none}
+#relay b{font-size:13px}
+#relay button{color:var(--fg);font-weight:600;padding:2px 5px;border-radius:3px}
+#relay button:is(:hover,[aria-pressed=true]){background:#35455a}
+#relay em{font:600 13px var(--mono);color:var(--sub)}
+#relay[data-side="neg"] em{color:#5decbe}
+#relay[data-side="pos"] em{color:#ff8b92}
+#relay small{margin-left:auto;font-size:12px;color:#b4c4d6}
+.relayArrow{font:17px/1 var(--mono)}
+.ladderDetail .pulsing{background:#0b1621;padding:1px 4px;border-radius:3px;font-weight:700}
+@container chartPane (max-width:830px){
+ #relay:not([hidden]){margin:7px 10px 0;gap:4px 7px;padding:4px 7px}
+ #relay div{gap:3px}
+ #relay small{font-size:11px}
+ #relay button{padding-inline:2px}
+}
+@container chartPane (max-width:480px){
+ #relay[data-side]:not([data-side=""]) div{order:2;width:100%}
+ #relay b,#relay em{font-size:12px}
+ #relay .relayArrow{display:none}
+}
 body.big .chartWorkspace{flex:1 0 auto}
 #riskRail{display:flex;flex-direction:column;min-width:0;border-left:1px solid #324153;background:#0e1824;container:riskRail / inline-size}
 .riskHead{display:flex;align-items:center;gap:9px;padding:0 15px;min-height:48px}
@@ -676,6 +712,7 @@ body.big .chartWorkspace{flex:1 0 auto}
 .riskMeta time{font:13px var(--mono);color:#bfd0e4}
 .riskMeta span{border-left:1px solid #405265;padding-left:9px;line-height:1.12}
 .riskMeta svg{margin-left:auto;color:#8ba1b6}
+.riskFollowers{display:block;margin-top:4px;font-size:12px;color:#b1e5d7;overflow:hidden;text-overflow:ellipsis}
 .riskEmpty{text-align:center;font-size:13px;color:var(--muted);padding:32px 0}
 @container riskRail (max-width:300px){
  .riskHead{padding-inline:10px}

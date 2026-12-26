@@ -91,7 +91,10 @@ function graphView(goto){
     if(e.i>n||e.i<start)continue;
     const j=signalLayer(e),a=S.stats[j].avg[e.i];
     if(!S.on[j]||!num(a))continue;
-    const x=X(e.i),y=Y(a),up=!['同步回落','溢价转负'].includes(e.kind),dy=up?1:-1;
+    const x=X(e.i),y=Y(a),up=!signalStyle(e.kind).risk,dy=up?1:-1;
+    if(e.type==='relay'&&!e.followers){
+      g.beginPath();g.arc(x,y,3.2,0,2*Math.PI);g.strokeStyle=up?'#ff777e':'#47d4ac';g.lineWidth=1.8;g.stroke();continue
+    }
     g.beginPath();g.moveTo(x,y+dy*4);g.lineTo(x+4.6,y+dy*12);g.lineTo(x-4.6,y+dy*12);g.closePath();
     g.fillStyle=e.kind==='集中触板'?'#ffcf74':up?'#ff777e':'#47d4ac';g.fill();
     g.strokeStyle='#101924';g.lineWidth=1;g.stroke()

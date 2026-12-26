@@ -23,7 +23,7 @@ const HotRisk=(()=>{
     if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',e.change,'已核实触及跌停价',e.time));m.seen=true}
     m.floor=true;m.deep=true;board.set(e.c,e)
    }
-   const values=[],changes=[];let falling=0;
+   const values=[],changes=[];let falling=0,missingDeep=0,missingFloors=0;
    for(const s of roster){
     const r=market.byCode.get(s.code),m=memory.get(s.code),v=r?.v[i];
     const down=market.memberships.get(s.code)?.[2];
@@ -40,6 +40,10 @@ const HotRisk=(()=>{
      m.floor=true;m.deep=true
     }else if(floor===false)m.floor=false;
     if(floor===true||num(v)&&v<=-5+epsilon)snapshot.deep.push(s.code);
+    // Unknown prices never count towards a warning. They also cannot prove
+    // that a previously reported cluster of six/three has cleared.
+    if(!num(v)&&floor!==true&&m.deep)missingDeep++;
+    if(floor==null&&m.floor)missingFloors++;
     if(num(v)){
      values.push(v);snapshot.up+=v>epsilon?1:0;snapshot.down+=v<-epsilon?1:0;
      if(v>-4.5+epsilon)m.deep=false;
@@ -65,7 +69,8 @@ const HotRisk=(()=>{
    }
    // Missing coverage cannot reset an active signal and trigger it again.
    if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
-   else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20))collectiveOn=false;
+   else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20)&&
+     snapshot.deep.length+missingDeep<6&&snapshot.floors.length+missingFloors<3)collectiveOn=false;
    states.push(snapshot)
   }
   events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||

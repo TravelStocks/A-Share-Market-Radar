@@ -1,6 +1,9 @@
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '核心急涨':case '跟涨扩散':return {tone:'up',rank:2,ms:3200};
+   case '核心急跌':return {tone:'down',rank:2,ms:6000,risk:'rush'};
+   case '跟跌扩散':return {tone:'down',rank:2,ms:7500,risk:'rush'};
    case '集体负反馈':case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
    case '深水':return {tone:'down',rank:2,ms:7000,risk:'drop'};
    case '快速下杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
@@ -17,6 +20,7 @@ function signalStyle(kind){
  }
 }
 function signalValue(e){
+ if(e.type==='relay')return e.followers?e.followers.length+' 只':pct(e.rate);
  if(e.type==='velocity')return pct(e.rate);
  if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
  return num(e.d)?fmt(e.d)+' 个百分点':''
@@ -61,6 +65,7 @@ function createSpotlight(){
      '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(e.type==='velocity'?e.span+' 秒涨速':x.area)+'</span></div>'+
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
+     (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
      (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
      (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
@@ -87,11 +92,11 @@ function createSpotlight(){
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
      if(previous&&((previous.rank===4&&style.rank<4)||
-        (e.type==='velocity'&&(previous.rank>=3||previous.e.kind==='深水'))||
+        (['velocity','relay'].includes(e.type)&&(previous.rank>=3||previous.e.kind==='深水'))||
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
+     const area=e.type==='relay'?e.theme:e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;

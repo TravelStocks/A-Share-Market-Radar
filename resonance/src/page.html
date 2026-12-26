@@ -68,6 +68,7 @@
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <div class="cards" id="cards"></div>
+    <div id="relay" hidden aria-label="核心股与题材跟随"></div>
     <div class="subbar"><div class="subleft"><span id="breadth"></span><span id="strength"></span></div><button id="pin" hidden></button><div class="subright" id="coverage"></div></div>
     <div id="graph" tabindex="0" aria-label="个股与分组均涨幅。左右键按所选粒度查看，回车定位回放"><canvas id="plot"></canvas><canvas id="cross"></canvas><div id="tip" hidden></div><div id="noChart" hidden></div></div>
     <div class="player">
@@ -99,7 +100,7 @@
     <section class="panel monitor">
      <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
-      <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、跌停、再跌停、快速下杀、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="6" title="当前题材、持仓、交易计划与情绪核心的快速下杀和拉升，约 10 秒 ±1% 或 1 分钟 ±2%">涨速</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
+      <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、核心急跌、跟跌扩散、跌停、再跌停、快速下杀、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="6" title="当前题材、持仓、交易计划与情绪核心的快速下杀和拉升，约 10 秒 ±1% 或 1 分钟 ±2%">涨速</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>
      <div id="ticker"></div>
      <details id="untimed" hidden><summary></summary><div></div></details>
@@ -116,6 +117,7 @@
   <div class="search"><i data-icon="search"></i><input id="stockQuery" type="search" placeholder="输入股票名称或 6 位代码" aria-label="搜索要添加的个股" autocomplete="off" autofocus></div>
   <div id="stockResults"></div>
   <div id="editInfo"><span id="editCount"></span><button id="resetStocks">恢复复盘名单</button></div>
+  <p class="coreHelp">核心股先提醒，跟随股只参与扩散统计。自动设置参考复盘角色和当日交易计划，不影响持仓和计划预警。</p>
   <div id="editStocks"></div>
   <div id="editRemoved"></div>
  </div>

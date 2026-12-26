@@ -126,11 +126,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  if(watch)for(const {title,stocks} of (extra.length?[...watch,{title:null,stocks:extra}]:watch)){
    const sets=[[],[],[],[]];
    if(title!==null)groups.set(title,sets);
-   for(const {code,name,role} of stocks){
+   for(const {code,name,role,core} of stocks){
      if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
      if(!memberships.has(code))memberships.set(code,[]);
      const rows=memberships.get(code);
-     const r={...byCode.get(code),tags:[title],role,j:3,first:0,at:'',how:'复盘题材'};
+     const r={...byCode.get(code),tags:[title],role,core,j:3,first:0,at:'',how:'复盘题材'};
      rows[3]=r;sets[3].push(r);
      // A watched name can reach its limit before the public pools catch up.
      // Only a dated observation can place a touch on the replay timeline.
@@ -222,25 +222,40 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
 }
 function visible(r,i,top){return r.first<=i||(!fine&&i===top&&i<last&&r.first===i+1&&r.at.slice(0,5)===times[i])}
 function breadth(rows,i,end){
- const k=back(i),values=[],changes=[];
+ const k=back(i),values=[],changes=[],review=rows[0]?.j===3;
+ // A line may hold a price for drawing. A 5-minute pair cannot use that
+ // hold as a new quote. Allow up to two live polls of clock skew.
+ const usable=(r,t)=>!review||r.quality?.[t]!==3||at(t)-r.bucket[t]<=6;
  for(const r of rows){
    if(!visible(r,i,end)||!num(r.v[i]))continue;
    values.push(r.v[i]);
-   if(k>=r.first&&num(r.v[k]))changes.push(r.v[i]-r.v[k]);
+   if(k>=r.first&&num(r.v[k])&&usable(r,i)&&usable(r,k))changes.push(r.v[i]-r.v[k]);
  }
  const a=changes.filter(x=>x>.0001).length,b=changes.filter(x=>x<-.0001).length,
    c=changes.length,d=mean(changes);
- const flag=c<3?'':a/c>=2/3&&d>=.5?'同步走强':b/c>=2/3&&d<=-.5?'同步回落':'';
- return {avg:mean(values),n:values.length,same:{a,b,c,d},flag}
+ const insufficient=c<3||review&&c*2<rows.length;
+ const dir=insufficient?0:a/c>=2/3&&d>=.5-1e-9?1:b/c>=2/3&&d<=-.5+1e-9?-1:0;
+ // One leader and several tiny ticks are not yet a broad move.
+ let dominant=false;
+ if(review&&dir){
+   const extreme=dir>0?Math.max(...changes):Math.min(...changes);
+   dominant=dir*(d*c-extreme)/(c-1)<.2-1e-9
+ }
+ const flag=dominant?'':dir>0?'同步走强':dir<0?'同步回落':'';
+ return {avg:mean(values),n:values.length,same:{a,b,c,d,dominant},flag,insufficient}
 }
 function stat(rows,end){
- const avg=[],n=[],same=[],moves=[],events=[]; let state='';
+ const avg=[],n=[],same=[],moves=[],events=[]; let state='',neutral=null;
  for(let i=0;i<=end;i++){
   const point=breadth(rows,i,end),{flag,same:{a,b,c,d}}=point;
   avg.push(point.avg);n.push(point.n);same.push(point.same);
   moves.push(flag);
   if(flag&&flag!==state)events.push({i,time:times[i],kind:flag,source:'5 分钟同样本',j:3,name:(flag==='同步走强'?a:b)+' / '+c+' 家',d});
-  state=flag;
+  if(flag||rows[0]?.j!==3){state=flag;neutral=null}
+  else if(!point.insufficient&&state){
+    neutral??=i;
+    if(at(i)-at(neutral)>=30)state=''
+  }
  }
  return {avg,n,same,moves,events}
 }
@@ -254,7 +269,10 @@ function signals(sets,stats,end){
    // Going through zero is confirmed on the second observation, with unchanged constituents.
    if(i<perMinute||!num(y.avg[i])||y.n[i]!==sets[1].length||y.n[i]<3)continue;
    const sign=Math.sign(y.avg[i]);
-   if(!sign||!y.avg.slice(i-perMinute,i).every((v,k)=>Math.sign(v)===sign&&y.n[i-perMinute+k]===y.n[i]))continue;
+   if(!sign||Math.sign(y.avg[i-perMinute])!==sign||y.n[i-perMinute]!==y.n[i])continue;
+   // Minute-only series have empty slots at :51–:57 on the 3s grid.
+   // Require both endpoints and reject any observed reversal in between.
+   if(!y.avg.slice(i-perMinute,i).every((v,k)=>y.n[i-perMinute+k]!==y.n[i]||Math.sign(v)===sign))continue;
    if(confirmed&&confirmed!==sign)out.push({i,time:times[i],j:3,kind:sign>0?'溢价回正':'溢价转负',name:(y.avg[i]>0?'+':'')+y.avg[i].toFixed(Math.abs(y.avg[i])<.005?4:2)+'%',source:'昨封股等权溢价连续两分钟在零轴另一侧'});
    confirmed=sign
  }

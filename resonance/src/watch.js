@@ -16,27 +16,31 @@ const Watch = (()=>{
  for(const e of [].concat(read(editKey)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
-   edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c))})
+   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&typeof b==='boolean'));
+   edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c)),core})
  }
  const original=title=>source.groups.find(g=>g.title===title).stocks.filter(eligible);
- const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[]};
+ const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[],core:{}};
  function members(title){
-   const {add,hide}=changes(title);
+   const {add,hide,core}=changes(title);
    const rows=new Map(original(title).map(r=>[r.code,r]));
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
-   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code))
+   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>({...r,core:core[r.code]}))
  }
  const groups=()=>source.groups.map(({title})=>({title,stocks:members(title)}));
  function edit(title,action,stock){
    const e=changes(title);
    if(action==='reset')edits.delete(e.id);
-   else{
+   else if(action==='core'){
+     if(stock.core==null)delete e.core[stock.code];else e.core[stock.code]=stock.core;
+     if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
+   }else{
      const c=stock.code,fromSource=original(title).some(r=>r.code===c);
      e.add=e.add.filter(r=>r.code!==c);
      e.hide=e.hide.filter(code=>code!==c);
-     if(action==='remove')e.hide.push(c);
+     if(action==='remove'){e.hide.push(c);delete e.core[c]}
      if(action==='add'&&!fromSource)e.add.push({code:c,name:stock.name});
-     if(e.add.length||e.hide.length)edits.set(e.id,e);else edits.delete(e.id)
+     if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
    }
    return write(editKey,[...edits.values()])
  }
@@ -85,11 +89,13 @@ const Watch = (()=>{
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
      if(q&&!title.toLowerCase().includes(q)&&!match)continue;
-     const caption=match?match.name:flag||(c?'可比 '+c+' 只':n?'等待可比样本':'暂无报价');
+     const relay=flows.state(title,top);
+     const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
+     const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(flag&&!match?sign(a-b):'')+'">'+esc(caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
@@ -98,7 +104,13 @@ const Watch = (()=>{
  function init(){
    const dialog=$('watchEditor'),input=$('stockQuery');
    let catalog,results=[],ticket=0;
-   const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small><button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
+   function coreSetting(r){
+     const auto=Relay.isCore({...r,core:undefined},PlanMonitor.current);
+     return '<select data-core="'+r.code+'" aria-label="'+esc(r.name)+'核心设置" class="'+(r.core??auto?'isCore':'')+'">'+
+       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.core===true?'selected':'')+'>设为核心</option>'+
+       '<option value="no" '+(r.core===false?'selected':'')+'>仅作跟随</option></select>'
+   }
+   const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small>'+(action==='remove'?coreSetting(r):'')+'<button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
    function draw(){
      const stocks=members(theme),removed=original(theme).filter(r=>!stocks.some(x=>x.code===r.code));
      $('watchTitle').textContent=theme+' · 管理个股';
@@ -139,7 +151,11 @@ const Watch = (()=>{
      if(r)catalog.set(r.code,r.name);
      updateWatch();tab=ALL;mode=1;on[3]=true;pin='';scope=3;rebuild(s);draw();
      input.value='';search();
-     $('editStatus').textContent=saved?(action==='reset'?'已恢复复盘名单':(action==='add'?'已添加 ':'已移除 ')+r.name)+' · 仅在本浏览器保存':'浏览器存储不可用，改动仅本次有效'
+     $('editStatus').textContent=saved?(action==='reset'?'已恢复复盘名单':(action==='core'?'已更新核心设置 · ':action==='add'?'已添加 ':'已移除 ')+r.name)+' · 仅在本浏览器保存':'浏览器存储不可用，改动仅本次有效'
+   };
+   $('editStocks').onchange=e=>{
+     const r=members(theme).find(x=>x.code===e.target.dataset.core);
+     if(r)change('core',{...r,core:e.target.value?e.target.value==='yes':undefined})
    };
    dialog.addEventListener('click',e=>{
      const button=e.target.closest('button[data-edit]');

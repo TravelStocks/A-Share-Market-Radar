@@ -327,7 +327,17 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 .watching .spark{max-width:36%}
 .watching .caption{gap:5px}
 #mobileReview,#quickThemes{display:none}
-#watchEditor{width:min(460px,94vw);max-height:min(720px,90dvh);overflow:hidden}
+#watchEditor{width:min(510px,94vw);max-height:min(720px,90dvh);overflow:hidden}
+.coreHelp{color:var(--muted);font-size:12px;margin:7px 0 12px}
+.watchStock select{font:12px var(--font);color:var(--sub);padding:5px;border:1px solid #344457;border-radius:5px;background:#142131}
+.watchStock .isCore{color:#f5cd7b;background:#29251e;border-color:#615138}
+.watchStock select+button{margin-left:0}
+@media(max-width:460px){
+ #editStocks .watchStock{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:1px 5px;padding:5px 0}
+ #editStocks .watchStock .num{display:none}
+ #editStocks .watchStock small{grid-row:2;grid-column:1}
+ #editStocks .watchStock :is(select,button){grid-row:1/3}
+}
 #watchEditor[open]{display:flex;flex-direction:column}
 #watchEditor .head,.watchFoot{flex:none}
 .watchBody{padding:14px 16px;overflow:auto;overscroll-behavior:contain}
@@ -652,6 +662,32 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .chartWorkspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(311px,28%,396px);min-width:0}
 .chartPane{display:flex;flex-direction:column;min-width:0;container:chartPane / inline-size}
 .chartPane>*{flex-shrink:0}
+#relay:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:35px;padding:4px 11px;margin:9px 18px 0;background:#142130;border-left:3px solid #7890a8;border-radius:3px;font-size:12px;color:#bdcee0}
+#relay[data-side="neg"]{background:#11322f;border-color:#54e5b6;color:#5decbe}
+#relay[data-side="pos"]{background:#2b202c;border-color:#e87984;color:#ff8b92}
+#relay b,#relay div,#relay button{display:flex;align-items:center;gap:6px}
+#relay div{flex-wrap:wrap}
+#relay div:empty{display:none}
+#relay b{font-size:13px}
+#relay button{color:var(--fg);font-weight:600;padding:2px 5px;border-radius:3px}
+#relay button:is(:hover,[aria-pressed=true]){background:#35455a}
+#relay em{font:600 13px var(--mono);color:var(--sub)}
+#relay[data-side="neg"] em{color:#5decbe}
+#relay[data-side="pos"] em{color:#ff8b92}
+#relay small{margin-left:auto;font-size:12px;color:#b4c4d6}
+.relayArrow{font:17px/1 var(--mono)}
+.ladderDetail .pulsing{background:#0b1621;padding:1px 4px;border-radius:3px;font-weight:700}
+@container chartPane (max-width:830px){
+ #relay:not([hidden]){margin:7px 10px 0;gap:4px 7px;padding:4px 7px}
+ #relay div{gap:3px}
+ #relay small{font-size:11px}
+ #relay button{padding-inline:2px}
+}
+@container chartPane (max-width:480px){
+ #relay[data-side]:not([data-side=""]) div{order:2;width:100%}
+ #relay b,#relay em{font-size:12px}
+ #relay .relayArrow{display:none}
+}
 body.big .chartWorkspace{flex:1 0 auto}
 #riskRail{display:flex;flex-direction:column;min-width:0;border-left:1px solid #324153;background:#0e1824;container:riskRail / inline-size}
 .riskHead{display:flex;align-items:center;gap:9px;padding:0 15px;min-height:48px}
@@ -682,6 +718,7 @@ body.big .chartWorkspace{flex:1 0 auto}
 .riskMeta time{font:13px var(--mono);color:#bfd0e4}
 .riskMeta span{border-left:1px solid #405265;padding-left:9px;line-height:1.12}
 .riskMeta svg{margin-left:auto;color:#8ba1b6}
+.riskFollowers{display:block;margin-top:4px;font-size:12px;color:#b1e5d7;overflow:hidden;text-overflow:ellipsis}
 .riskEmpty{text-align:center;font-size:13px;color:var(--muted);padding:32px 0}
 @container riskRail (max-width:300px){
  .riskHead{padding-inline:10px}
@@ -962,6 +999,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <div class="cards" id="cards"></div>
+    <div id="relay" hidden aria-label="核心股与题材跟随"></div>
     <div class="subbar"><div class="subleft"><span id="breadth"></span><span id="strength"></span></div><button id="pin" hidden></button><div class="subright" id="coverage"></div></div>
     <div id="graph" tabindex="0" aria-label="个股与分组均涨幅。左右键按所选粒度查看，回车定位回放"><canvas id="plot"></canvas><canvas id="cross"></canvas><div id="tip" hidden></div><div id="noChart" hidden></div></div>
     <div class="player">
@@ -993,7 +1031,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
     <section class="panel monitor">
      <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
-      <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、跌停、再跌停、快速下杀、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="6" title="当前题材、持仓、交易计划与情绪核心的快速下杀和拉升，约 10 秒 ±1% 或 1 分钟 ±2%">涨速</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
+      <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、核心急跌、跟跌扩散、跌停、再跌停、快速下杀、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="6" title="当前题材、持仓、交易计划与情绪核心的快速下杀和拉升，约 10 秒 ±1% 或 1 分钟 ±2%">涨速</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>
      <div id="ticker"></div>
      <details id="untimed" hidden><summary></summary><div></div></details>
@@ -1010,6 +1048,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
   <div class="search"><i data-icon="search"></i><input id="stockQuery" type="search" placeholder="输入股票名称或 6 位代码" aria-label="搜索要添加的个股" autocomplete="off" autofocus></div>
   <div id="stockResults"></div>
   <div id="editInfo"><span id="editCount"></span><button id="resetStocks">恢复复盘名单</button></div>
+  <p class="coreHelp">核心股先提醒，跟随股只参与扩散统计。自动设置参考复盘角色和当日交易计划，不影响持仓和计划预警。</p>
   <div id="editStocks"></div>
   <div id="editRemoved"></div>
  </div>
@@ -6897,11 +6936,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  if(watch)for(const {title,stocks} of (extra.length?[...watch,{title:null,stocks:extra}]:watch)){
    const sets=[[],[],[],[]];
    if(title!==null)groups.set(title,sets);
-   for(const {code,name,role} of stocks){
+   for(const {code,name,role,core} of stocks){
      if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
      if(!memberships.has(code))memberships.set(code,[]);
      const rows=memberships.get(code);
-     const r={...byCode.get(code),tags:[title],role,j:3,first:0,at:'',how:'复盘题材'};
+     const r={...byCode.get(code),tags:[title],role,core,j:3,first:0,at:'',how:'复盘题材'};
      rows[3]=r;sets[3].push(r);
      // A watched name can reach its limit before the public pools catch up.
      // Only a dated observation can place a touch on the replay timeline.
@@ -6993,25 +7032,40 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
 }
 function visible(r,i,top){return r.first<=i||(!fine&&i===top&&i<last&&r.first===i+1&&r.at.slice(0,5)===times[i])}
 function breadth(rows,i,end){
- const k=back(i),values=[],changes=[];
+ const k=back(i),values=[],changes=[],review=rows[0]?.j===3;
+ // A line may hold a price for drawing. A 5-minute pair cannot use that
+ // hold as a new quote. Allow up to two live polls of clock skew.
+ const usable=(r,t)=>!review||r.quality?.[t]!==3||at(t)-r.bucket[t]<=6;
  for(const r of rows){
    if(!visible(r,i,end)||!num(r.v[i]))continue;
    values.push(r.v[i]);
-   if(k>=r.first&&num(r.v[k]))changes.push(r.v[i]-r.v[k]);
+   if(k>=r.first&&num(r.v[k])&&usable(r,i)&&usable(r,k))changes.push(r.v[i]-r.v[k]);
  }
  const a=changes.filter(x=>x>.0001).length,b=changes.filter(x=>x<-.0001).length,
    c=changes.length,d=mean(changes);
- const flag=c<3?'':a/c>=2/3&&d>=.5?'同步走强':b/c>=2/3&&d<=-.5?'同步回落':'';
- return {avg:mean(values),n:values.length,same:{a,b,c,d},flag}
+ const insufficient=c<3||review&&c*2<rows.length;
+ const dir=insufficient?0:a/c>=2/3&&d>=.5-1e-9?1:b/c>=2/3&&d<=-.5+1e-9?-1:0;
+ // One leader and several tiny ticks are not yet a broad move.
+ let dominant=false;
+ if(review&&dir){
+   const extreme=dir>0?Math.max(...changes):Math.min(...changes);
+   dominant=dir*(d*c-extreme)/(c-1)<.2-1e-9
+ }
+ const flag=dominant?'':dir>0?'同步走强':dir<0?'同步回落':'';
+ return {avg:mean(values),n:values.length,same:{a,b,c,d,dominant},flag,insufficient}
 }
 function stat(rows,end){
- const avg=[],n=[],same=[],moves=[],events=[]; let state='';
+ const avg=[],n=[],same=[],moves=[],events=[]; let state='',neutral=null;
  for(let i=0;i<=end;i++){
   const point=breadth(rows,i,end),{flag,same:{a,b,c,d}}=point;
   avg.push(point.avg);n.push(point.n);same.push(point.same);
   moves.push(flag);
   if(flag&&flag!==state)events.push({i,time:times[i],kind:flag,source:'5 分钟同样本',j:3,name:(flag==='同步走强'?a:b)+' / '+c+' 家',d});
-  state=flag;
+  if(flag||rows[0]?.j!==3){state=flag;neutral=null}
+  else if(!point.insufficient&&state){
+    neutral??=i;
+    if(at(i)-at(neutral)>=30)state=''
+  }
  }
  return {avg,n,same,moves,events}
 }
@@ -7025,7 +7079,10 @@ function signals(sets,stats,end){
    // Going through zero is confirmed on the second observation, with unchanged constituents.
    if(i<perMinute||!num(y.avg[i])||y.n[i]!==sets[1].length||y.n[i]<3)continue;
    const sign=Math.sign(y.avg[i]);
-   if(!sign||!y.avg.slice(i-perMinute,i).every((v,k)=>Math.sign(v)===sign&&y.n[i-perMinute+k]===y.n[i]))continue;
+   if(!sign||Math.sign(y.avg[i-perMinute])!==sign||y.n[i-perMinute]!==y.n[i])continue;
+   // Minute-only series have empty slots at :51–:57 on the 3s grid.
+   // Require both endpoints and reject any observed reversal in between.
+   if(!y.avg.slice(i-perMinute,i).every((v,k)=>y.n[i-perMinute+k]!==y.n[i]||Math.sign(v)===sign))continue;
    if(confirmed&&confirmed!==sign)out.push({i,time:times[i],j:3,kind:sign>0?'溢价回正':'溢价转负',name:(y.avg[i]>0?'+':'')+y.avg[i].toFixed(Math.abs(y.avg[i])<.005?4:2)+'%',source:'昨封股等权溢价连续两分钟在零轴另一侧'});
    confirmed=sign
  }
@@ -7178,6 +7235,118 @@ const Velocity=(()=>{
    return {rates,events}
  }
  return {scan,compile,qualifies,short,long}
+})();
+
+// A leader starts a watch, not a prediction. Only subsequent moves from
+// that watch's baseline count. All views consume the same 3-second scan.
+const Relay=(()=>{
+ const windowSec=60,threshold=.8,follow=.4,epsilon=1e-9;
+ function isCore(r,plans){
+   if(typeof r.core==='boolean')return r.core;
+   const role=r.role||'';
+   return plans.has(r.code)&&!plans.get(r.code).heldOnly||
+     !/旧|前轮|过气|后排|非核心/.test(role)&&
+     /核心|总龙|龙头|中军|情绪候选|前排|领涨|空间龙|^(高度|身位|高位|连板|情绪)$/.test(role)
+ }
+ // Complete tapes record changes only. A real-time endpoint must instead
+ // have a timestamped observation, never a minute bar extended by the chart.
+ function sample(r,i,slack=0){
+   if(i<0)return null;
+   const t=Three.at(i),start=i>Three.mid?46800:34200;
+   if(r.history)return r.bucket[i]>=start&&r.p[i]>0?{t,p:r.p[i]}:null;
+   for(let k=i;k>=0&&Three.at(k)>=start&&t-Three.at(k)<=slack;k--){
+     if(r.quality[k]===2&&t-r.bucket[k]<=slack+2)return {t:r.bucket[k],p:r.p[k]}
+   }
+   return null
+ }
+ function scan(title,rows,plans,end,latest){
+   const cores=rows.filter(r=>isCore(r,plans)),events=[],states=[];
+   const needed=Math.max(2,Math.ceil((rows.length-1)/3)),cutoff=Three.toSec(latest);
+   const last=new Map(),armed=new Map();
+   const follows=(value,from,dir)=>dir*Three.pct(value,from)>=follow-epsilon&&Math.abs(value-from)>=.02-epsilon;
+   let watch=null;
+   if(!cores.length)return {cores,events,states,needed};
+   for(let i=0;i<=end;i++){
+     const now=Math.min(Three.at(i),cutoff);
+     if(i===Three.mid+1){watch=null;last.clear();armed.clear()}
+     if(watch&&now-watch.start>windowSec)watch=null;
+     let best;
+     for(const row of cores){
+       const cur=sample(row,i),base=sample(row,i-5,3),prev=sample(row,i-1,3);
+       if(!cur||!base||!prev||cur.t-base.t<12||cur.t-base.t>18||cur.t-prev.t>6)continue;
+       const rate=Three.pct(cur.p,base.p),dir=Math.sign(rate),size=Math.abs(rate);
+       if(size<threshold*.6)armed.delete(row.code);
+       if(size<threshold-epsilon||Math.abs(cur.p-base.p)<.03-epsilon||
+          (cur.p-prev.p)*dir<=0||armed.get(row.code)===dir||
+          now-(last.get(dir)??-Infinity)<90||watch?.dir===dir)continue;
+       if(!best||size>Math.abs(best.rate))best={row,rate,dir,cur,base}
+     }
+     if(best){
+       const {row,rate,dir,cur,base}=best;
+       // Exclude a member already moving by the follow threshold during
+       // the leader's run. A simultaneous surge is not evidence of a lag.
+       const peers=[];
+       for(const r of rows){
+         if(r.code===row.code)continue;
+         const prior=sample(r,i-5,3),ref=sample(r,i,3);
+         if(prior&&ref&&Math.abs(prior.t-base.t)<=3&&Math.abs(ref.t-cur.t)<=3&&
+           !follows(ref.p,prior.p,dir))peers.push({row:r,ref})
+       }
+       const span=cur.t-base.t,kind=dir<0?'核心急跌':'核心急涨';
+       const lead={type:'relay',time:Three.hms(cur.t),kind,j:3,theme:title,name:row.name,c:row.code,
+         rate,span,dir,change:Three.pct(cur.p,row.base),source:title+' · '+span+' 秒变动 '+rate.toFixed(2)+'% · 观察后续 60 秒'};
+       events.push(lead);
+       watch={row,start:cur.t,dir,base:base.p,price:cur.p,peers,lead};
+       last.set(dir,now);armed.set(row.code,dir)
+     }
+     if(!watch)continue;
+     const {row,start,dir,base,price,peers,lead}=watch,age=now-start;
+     const cur=sample(row,i,3);
+     if(!cur){
+       if(!sample(row,i,6))watch=null;
+       continue
+     }
+     if((cur.p-base)*dir+epsilon<Math.abs(price-base)*.5){watch=null;continue}
+     const followers=[];
+     let comparable=0;
+     for(const {row:r,ref} of peers){
+       const q=sample(r,i,3);
+       if(!q||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
+       comparable++;
+       if(follows(q.p,ref.p,dir))
+         followers.push({name:r.name,code:r.code,rate:Three.pct(q.p,ref.p),time:Three.hms(q.t)})
+     }
+     const spread=followers.length>=needed;
+     if(spread&&!watch.sent){
+       const names=followers.map(f=>f.name).join('、');
+       const kind=dir<0?'跟跌扩散':'跟涨扩散';
+       const at=Math.max(cur.t,...followers.map(f=>Three.toSec(f.time)));
+       events.push({...lead,kind,time:Three.hms(at),age:at-start,followers,comparable,
+         change:Three.pct(cur.p,row.base),source:title+' · '+lead.name+' '+lead.time+' '+lead.kind+
+           '后 '+(at-start)+' 秒，'+names+' 同向变动至少 '+follow+'%（可比 '+comparable+' 只）'});
+       watch.sent=true
+     }
+     states[i]={lead,followers,comparable,age,spread}
+   }
+   return {cores,events,states,needed}
+ }
+ function compile(market,clock,plans,end=market.end){
+   const groups=new Map(),events=[];
+   for(const [title,sets] of market.groups){
+     if(!sets[3])continue;
+     const group=scan(title,sets[3],plans,market.end,market.latest);
+     for(const e of group.events){
+       e.i=Math.min(end,clock.index(e.time,true));
+       events.push(e)
+     }
+     groups.set(title,group)
+   }
+   const slot=i=>i===end?market.end:Three.index(clock.times[i]);
+   const state=(title,i)=>groups.get(title)?.states[slot(i)];
+   const quoted=(title,i)=>groups.get(title).cores.filter(r=>sample(r,slot(i),3)).length;
+   return {groups,events,state,quoted}
+ }
+ return {compile,scan,isCore,threshold,follow,windowSec}
 })();
 
 // Browser-only observations. The daily catalog stays small even after many sessions.
@@ -7796,7 +7965,10 @@ function graphView(goto){
     if(e.i>n||e.i<start)continue;
     const j=signalLayer(e),a=S.stats[j].avg[e.i];
     if(!S.on[j]||!num(a))continue;
-    const x=X(e.i),y=Y(a),up=!['同步回落','溢价转负'].includes(e.kind),dy=up?1:-1;
+    const x=X(e.i),y=Y(a),up=!signalStyle(e.kind).risk,dy=up?1:-1;
+    if(e.type==='relay'&&!e.followers){
+      g.beginPath();g.arc(x,y,3.2,0,2*Math.PI);g.strokeStyle=up?'#ff777e':'#47d4ac';g.lineWidth=1.8;g.stroke();continue
+    }
     g.beginPath();g.moveTo(x,y+dy*4);g.lineTo(x+4.6,y+dy*12);g.lineTo(x-4.6,y+dy*12);g.closePath();
     g.fillStyle=e.kind==='集中触板'?'#ffcf74':up?'#ff777e':'#47d4ac';g.fill();
     g.strokeStyle='#101924';g.lineWidth=1;g.stroke()
@@ -8348,27 +8520,31 @@ const Watch = (()=>{
  for(const e of [].concat(read(editKey)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
-   edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c))})
+   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&typeof b==='boolean'));
+   edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c)),core})
  }
  const original=title=>source.groups.find(g=>g.title===title).stocks.filter(eligible);
- const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[]};
+ const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[],core:{}};
  function members(title){
-   const {add,hide}=changes(title);
+   const {add,hide,core}=changes(title);
    const rows=new Map(original(title).map(r=>[r.code,r]));
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
-   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code))
+   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>({...r,core:core[r.code]}))
  }
  const groups=()=>source.groups.map(({title})=>({title,stocks:members(title)}));
  function edit(title,action,stock){
    const e=changes(title);
    if(action==='reset')edits.delete(e.id);
-   else{
+   else if(action==='core'){
+     if(stock.core==null)delete e.core[stock.code];else e.core[stock.code]=stock.core;
+     if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
+   }else{
      const c=stock.code,fromSource=original(title).some(r=>r.code===c);
      e.add=e.add.filter(r=>r.code!==c);
      e.hide=e.hide.filter(code=>code!==c);
-     if(action==='remove')e.hide.push(c);
+     if(action==='remove'){e.hide.push(c);delete e.core[c]}
      if(action==='add'&&!fromSource)e.add.push({code:c,name:stock.name});
-     if(e.add.length||e.hide.length)edits.set(e.id,e);else edits.delete(e.id)
+     if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
    }
    return write(editKey,[...edits.values()])
  }
@@ -8417,11 +8593,13 @@ const Watch = (()=>{
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
      if(q&&!title.toLowerCase().includes(q)&&!match)continue;
-     const caption=match?match.name:flag||(c?'可比 '+c+' 只':n?'等待可比样本':'暂无报价');
+     const relay=flows.state(title,top);
+     const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
+     const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(flag&&!match?sign(a-b):'')+'">'+esc(caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
@@ -8430,7 +8608,13 @@ const Watch = (()=>{
  function init(){
    const dialog=$('watchEditor'),input=$('stockQuery');
    let catalog,results=[],ticket=0;
-   const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small><button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
+   function coreSetting(r){
+     const auto=Relay.isCore({...r,core:undefined},PlanMonitor.current);
+     return '<select data-core="'+r.code+'" aria-label="'+esc(r.name)+'核心设置" class="'+(r.core??auto?'isCore':'')+'">'+
+       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.core===true?'selected':'')+'>设为核心</option>'+
+       '<option value="no" '+(r.core===false?'selected':'')+'>仅作跟随</option></select>'
+   }
+   const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small>'+(action==='remove'?coreSetting(r):'')+'<button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
    function draw(){
      const stocks=members(theme),removed=original(theme).filter(r=>!stocks.some(x=>x.code===r.code));
      $('watchTitle').textContent=theme+' · 管理个股';
@@ -8471,7 +8655,11 @@ const Watch = (()=>{
      if(r)catalog.set(r.code,r.name);
      updateWatch();tab=ALL;mode=1;on[3]=true;pin='';scope=3;rebuild(s);draw();
      input.value='';search();
-     $('editStatus').textContent=saved?(action==='reset'?'已恢复复盘名单':(action==='add'?'已添加 ':'已移除 ')+r.name)+' · 仅在本浏览器保存':'浏览器存储不可用，改动仅本次有效'
+     $('editStatus').textContent=saved?(action==='reset'?'已恢复复盘名单':(action==='core'?'已更新核心设置 · ':action==='add'?'已添加 ':'已移除 ')+r.name)+' · 仅在本浏览器保存':'浏览器存储不可用，改动仅本次有效'
+   };
+   $('editStocks').onchange=e=>{
+     const r=members(theme).find(x=>x.code===e.target.dataset.core);
+     if(r)change('core',{...r,core:e.target.value?e.target.value==='yes':undefined})
    };
    dialog.addEventListener('click',e=>{
      const button=e.target.closest('button[data-edit]');
@@ -8513,16 +8701,19 @@ const PlanRisk = (()=>{
   const sealed=(code,j,i)=>{
    const row=market.memberships.get(code)?.[j];
    if(!row||row.first>i)return false;
-   if(i===market.end&&row.unknown)return false;
+   if(i===market.end&&row.unknown)return null;
    if(i===market.end&&typeof row.liveState==='boolean')return row.liveState;
-   return num(row.p[i])&&row.limit>0&&clock.eq(row.p[i],row.limit)
+   return num(row.p[i])&&row.limit>0?clock.eq(row.p[i],row.limit):null
   };
-  const delta=(row,i)=>{const k=clock.back(i);return k>=0&&num(row.v[i])&&num(row.v[k])?row.v[i]-row.v[k]:null};
+  // Use the same two-poll tolerance as the whole theme for both endpoints.
+  const usable=(row,i)=>num(row.v[i])&&(row.quality?.[i]!==3||clock.at(i)-row.bucket[i]<=6);
+  const delta=(row,i)=>{const k=clock.back(i);return k>=0&&usable(row,i)&&usable(row,k)?row.v[i]-row.v[k]:null};
   const weak=(row,i)=>{
-   if(!num(row.v[i]))return false;
+   if(!num(row.v[i]))return null;
    const up=market.memberships.get(row.code)?.[0],change=delta(row,i);
-   return clock.band(row.v[i])===-1||change!=null&&change<=-.5+1e-9||
-    !!up&&up.first<=i&&num(up.p[i])&&up.limit>0&&up.p[i]<up.limit-.0001
+   if(clock.band(row.v[i])===-1||change!=null&&change<=-.5+1e-9||
+    up&&up.first<=i&&num(up.p[i])&&up.limit>0&&up.p[i]<up.limit-.0001)return true;
+   return clock.back(i)>=0&&change==null?null:false
   };
   for(const plan of plans){
    if(out.has(plan.code))continue;
@@ -8534,34 +8725,65 @@ const PlanRisk = (()=>{
      if(stock&&!front.some(r=>r.code===plan.code))front.push(stock);
      return {title,rows,front}
    });
-   let previous=0;
+   const own={severity:3,theme:plan.theme||relevant[0]?.[0]||'计划股',reason:'计划股自身跌停'};
+   const board=new Map();
+   for(const e of market.events||[]){
+    if(e.c!==plan.code||!['跌停','再跌停','撬板'].includes(e.kind))continue;
+    if(!board.has(e.i))board.set(e.i,[]);
+    board.get(e.i).push(e)
+   }
+   const note=({severity,theme,reason},i,hit)=>({
+    c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
+    time:hit?.time||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+    ...(hit?{boardKind:hit.kind}:{}),
+    j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
+   });
+   // Keep only the alert latch through missing evidence, never a stale alarm
+   // on the card. A verified break or recovery immediately rearms it.
+   const unresolved=(prior,i)=>{
+    if(prior===own)return sealed(plan.code,2,i)==null;
+    if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
+    const b=clock.breadth(prior.rows,i,market.end);
+    return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
+   };
+   let previous=null;
    for(let i=0;i<=market.end;i++){
-    let best=null;
-    const accept=(severity,theme,reason)=>{if(!best||severity>best.severity)best={severity,theme,reason}};
-    if(sealed(plan.code,2,i))accept(3,plan.theme||relevant[0]?.[0]||'计划股','计划股自身跌停');
+    // Model emits board transitions in observation order. An intra-bucket
+    // touch belongs in the log even if the last quote has already recovered.
+    const priorLevel=previous?.severity||0;
+    let touched=false;
+    for(const e of board.get(i)||[]){
+     if(e.kind==='撬板'){
+      if(previous===own)previous=null;
+      continue
+     }
+     if(previous!==own||e.kind==='再跌停')events.push(note(own,i,e));
+     previous=own;touched=true
+    }
+    let best=sealed(plan.code,2,i)?own:null;
     for(const {title,rows,front} of targets){
+     if(best?.severity>=2)break;
      const floors=rows.filter(r=>sealed(r.code,2,i));
      const leader=front.find(f=>weak(f,i)&&floors.some(r=>r.code!==f.code));
      if(leader){
       const other=floors.find(r=>r.code!==leader.code);
-      accept(2,title,leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停');
+      best={severity:2,theme:title,leader,floor:other,
+       reason:leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停'};
       continue
      }
      const breadth=clock.breadth(rows,i,market.end);
-     if(breadth.flag==='同步回落'){
+     if(!best&&breadth.flag==='同步回落'){
       const falling=front.find(f=>delta(f,i)!=null&&delta(f,i)<=-.5+1e-9&&
        rows.some(r=>r.code!==f.code&&delta(r,i)!=null&&delta(r,i)<-.0001));
-      if(falling)accept(1,title,falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌')
+      if(falling)best={severity:1,theme:title,rows,leader:falling,
+       reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}
      }
     }
     if(best){
-     const event={c:plan.code,name:plan.name,theme:best.theme,kind:'退潮预警',reason:best.reason,
-      severity:best.severity,i,time:clock.times[i],change:num(stock?.v[i])?stock.v[i]:null,
-      j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+best.theme+' · '+best.reason};
-     states[i]=event;
-     if(best.severity>previous)events.push(event);
+     states[i]=note(best,i);
+     if(!touched&&best.severity>priorLevel)events.push(states[i]);
     }
-    previous=best?.severity||0;
+    if(!previous||best?.severity>=previous.severity||!unresolved(previous,i))previous=best;
    }
    out.set(plan.code,{events,states});
   }
@@ -8598,17 +8820,21 @@ const PlanMonitor=(()=>{
  function live(){
    const previous=lastLive;
    const levels=new Map([...risks].map(([code,r])=>[code,r.states[max]?.severity||0]));
-   lastLive={day:s.day,step:timeline.step,i:max,levels};
-   if(!previous||previous.day!==s.day||previous.step!==timeline.step||max<previous.i)return [];
-   // A warning may arrive within the same ten-second bucket, or on the
-   // previous bucket when a quote lands just before its right boundary.
-   const fresh=[];
+   const continuing=previous&&previous.day===s.day&&previous.step===timeline.step&&max>=previous.i;
+   // Remember events, not just closing severity. A touch and release can
+   // arrive together or in separate updates of the same chart bucket.
+   const seen=new Set(),fresh=[];
    for(const [code,r] of risks){
-     if(levels.get(code)<=(previous.levels.get(code)||0))continue;
-     const e=r.events.at(-1);
-     if(!e||e.i<previous.i||e.i<max-1)continue;
-     fresh.push({...e,time:e.i===0&&s.asof<'09:30:00'?s.asof:timeLabel(e.i)})
+     for(const e of r.events){
+       if(e.i<max-1)continue;
+       const key=[code,e.i,e.severity,e.boardKind?e.time:''].join('/');
+       seen.add(key);
+       if(!continuing||e.i<previous.i||previous.seen.has(key))continue;
+       if(!e.boardKind&&(e!==r.events.at(-1)||levels.get(code)<=(previous.levels.get(code)||0)))continue;
+       fresh.push({...e,time:e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:timeLabel(e.i)})
+     }
    }
+   lastLive={day:s.day,step:timeline.step,i:max,levels,seen};
    return fresh
  }
  function drawHoldings(pending){
@@ -8772,7 +8998,7 @@ const HotRisk=(()=>{
     if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',e.change,'已核实触及跌停价',e.time));m.seen=true}
     m.floor=true;m.deep=true;board.set(e.c,e)
    }
-   const values=[],changes=[];let falling=0;
+   const values=[],changes=[];let falling=0,missingDeep=0,missingFloors=0;
    for(const s of roster){
     const r=market.byCode.get(s.code),m=memory.get(s.code),v=r?.v[i];
     const down=market.memberships.get(s.code)?.[2];
@@ -8789,6 +9015,10 @@ const HotRisk=(()=>{
      m.floor=true;m.deep=true
     }else if(floor===false)m.floor=false;
     if(floor===true||num(v)&&v<=-5+epsilon)snapshot.deep.push(s.code);
+    // Unknown prices never count towards a warning. They also cannot prove
+    // that a previously reported cluster of six/three has cleared.
+    if(!num(v)&&floor!==true&&m.deep)missingDeep++;
+    if(floor==null&&m.floor)missingFloors++;
     if(num(v)){
      values.push(v);snapshot.up+=v>epsilon?1:0;snapshot.down+=v<-epsilon?1:0;
      if(v>-4.5+epsilon)m.deep=false;
@@ -8814,7 +9044,8 @@ const HotRisk=(()=>{
    }
    // Missing coverage cannot reset an active signal and trigger it again.
    if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
-   else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20))collectiveOn=false;
+   else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20)&&
+     snapshot.deep.length+missingDeep<6&&snapshot.floors.length+missingFloors<3)collectiveOn=false;
    states.push(snapshot)
   }
   events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||
@@ -8939,6 +9170,9 @@ const HotCore=(()=>{
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '核心急涨':case '跟涨扩散':return {tone:'up',rank:2,ms:3200};
+   case '核心急跌':return {tone:'down',rank:2,ms:6000,risk:'rush'};
+   case '跟跌扩散':return {tone:'down',rank:2,ms:7500,risk:'rush'};
    case '集体负反馈':case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
    case '深水':return {tone:'down',rank:2,ms:7000,risk:'drop'};
    case '快速下杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
@@ -8955,6 +9189,7 @@ function signalStyle(kind){
  }
 }
 function signalValue(e){
+ if(e.type==='relay')return e.followers?e.followers.length+' 只':pct(e.rate);
  if(e.type==='velocity')return pct(e.rate);
  if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
  return num(e.d)?fmt(e.d)+' 个百分点':''
@@ -8999,6 +9234,7 @@ function createSpotlight(){
      '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(e.type==='velocity'?e.span+' 秒涨速':x.area)+'</span></div>'+
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
+     (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
      (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
      (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
@@ -9025,11 +9261,11 @@ function createSpotlight(){
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
      if(previous&&((previous.rank===4&&style.rank<4)||
-        (e.type==='velocity'&&(previous.rank>=3||previous.e.kind==='深水'))||
+        (['velocity','relay'].includes(e.type)&&(previous.rank>=3||previous.e.kind==='深水'))||
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
+     const area=e.type==='relay'?e.theme:e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;
@@ -9155,7 +9391,7 @@ function createAlertSound(){
    for(const e of events){
      const risk=signalStyle(e.kind).risk;
      const value=risk==='critical'?5:risk==='limit'?4:risk==='drop'||risk==='rush'&&e.rate<=-2+1e-9?3:risk?2:1;
-     level=Math.max(level,value,e.burst?.rate<=-2+1e-9?3:1)
+     level=Math.max(level,value,e.kind==='跟跌扩散'||e.burst?.rate<=-2+1e-9?3:1)
    }
    play(level,manual)
  }
@@ -9171,14 +9407,14 @@ const RiskRail=(()=>{
  const order={critical:4,limit:3,drop:2,rush:2,break:1,slide:1};
  const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
  const label=e=>group(e)==='plan'?[e.planLabel||'交易计划',e.theme].filter(Boolean).join(' · '):
-   e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':theme;
- const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
+   e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':e.type==='relay'?e.theme:theme;
+ const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time),e.followers?e.theme:''].join('/');
  function remember(events){
    // Keep a received quote even if a later update replaces the latest price in
    // this bucket. Only the active theme, plans and the top 30 may contribute.
    for(const e of events){
      if(!family(e))continue;
-     const area=group(e)==='theme'?theme:'';
+     const area=group(e)==='theme'&&e.type!=='relay'?theme:'';
      const record={...e,area,review:reviewMode};
      observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
    }
@@ -9193,10 +9429,15 @@ const RiskRail=(()=>{
      const id=key(e);
      // A ranked stock can also belong to the selected theme. Its two source
      // tabs retain the record, while the combined view shows one crossing.
-     if(!rows.has(id)||e.hot)rows.set(id,e);
+     const old=rows.get(id);
+     if(!old||e.hot)rows.set(id,e);
+     else if(e.type==='relay'&&!e.followers&&e.theme!==old.theme){
+       rows.set(id,{...old,themes:[...(old.themes||[old.theme]),e.theme]})
+     }
      if(e.hot||e.type==='signal'||!e.c)sampled.add([kind,e.c,e.kind,e.i].join('/'))
    }
    for(const e of cache.signals)add(e);
+   for(const e of flows?.events||[])if(e.theme!==theme)add(e);
    for(const e of compiled.events){
      if(starts.has(e.c)&&e.i>=starts.get(e.c))add(e);
      else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
@@ -9210,6 +9451,7 @@ const RiskRail=(()=>{
    }
    if(!historical)for(const e of observed.values()){
      if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
+     if(e.type==='relay'&&!flows?.groups.get(e.theme)?.cores.some(r=>r.code===e.c))continue;
      const i=Math.min(max,index(e.time,true));
      if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})
    }
@@ -9218,13 +9460,14 @@ const RiskRail=(()=>{
    source=cache;lastCount=-1
  }
  function item(e,id){
-   const risk=family(e),area=label(e),value=signalValue(e);
+   const risk=family(e),area=e.themes?.join(' / ')||label(e),value=signalValue(e);
    const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'">'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
-     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span></button>'
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
+     (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){
    if(!s||!cache)return;
@@ -9250,7 +9493,7 @@ const RiskRail=(()=>{
    const e=shown[+d.record];
    if(!e)return;
    if(e.market&&theme!=='全市场')choose('全市场');
-   else if(group(e)==='plan'&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
+   else if((group(e)==='plan'||e.type==='relay')&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
    pin=e.c||'';tab=ALL;
    if(!e.hot)on[e.c?e.j??(reviewMode?3:0):signalLayer(e)]=true;
    jump(e.i);presentAlerts([e],true,true);
@@ -9270,7 +9513,7 @@ const pct=(v,d=2)=>num(v)?fmt(v,d)+'%':'—',sign=v=>v>.0001?'pos':v<-.0001?'neg
 const tones=['#ff956e','#87afff','#43d5ac','#f3ce73'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
 const ALL=3,initialParams=new URLSearchParams(location.search);
 let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,planStocks=[];
-const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&e.kind.startsWith('同步')?3:0;
+const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&(e.type==='relay'||e.kind.startsWith('同步'))?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
  briefcase:'M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M2 12q10 4 20 0M12 13v3',
@@ -9316,6 +9559,15 @@ const plot=graphView(i=>jump(i));
 const spotlight=createSpotlight();
 const alertSound=createAlertSound();
 function presentAlerts(events,replay=false,manual=false){
+ // Keep the strongest existing stock alert. One core may belong to several
+ // ladders, but must not create several simultaneous cards or chimes.
+ const other=new Set(events.filter(e=>e.type!=='relay'&&e.type!=='velocity').map(e=>e.c));
+ const leaders=new Map();
+ for(const e of events)if(e.type==='relay'&&!other.has(e.c)){
+   const prior=leaders.get(e.c);
+   if(!prior||!prior.followers&&e.followers||!!prior.followers===!!e.followers&&e.theme===theme)leaders.set(e.c,e)
+ }
+ events=events.filter(e=>e.type!=='relay'||leaders.get(e.c)===e);
  // A short-term move must never mask a simultaneous seal, break or deep loss.
  const moves=new Map(events.filter(e=>e.type==='velocity').map(e=>[e.c,e]));
  if(moves.size){
@@ -9370,26 +9622,32 @@ $('compare').onchange=()=>{
 };
 function toast(msg){clearTimeout(noticeId);$('toast').textContent=msg;$('toast').hidden=false;noticeId=setTimeout(()=>$('toast').hidden=true,3600)}
 const pendingNotices=[],sent=new Map();
-let historical=null,signalStart=null,lastQuotes=null;
+let historical=null,signalStart=null,lastQuotes=null,flows=null;
 function resetAlerts(){
  pendingNotices.length=0;signalStart=null;lastQuotes=null;spotlight.clear()
 }
 function snapshotQuotes(){
  lastQuotes=new Map();
- for(const c of cache.velocity.rates.keys()){
+ const codes=new Set(cache.velocity.rates.keys());
+ if(reviewMode)for(const g of watchGroups)for(const r of g.stocks)codes.add(r.code);
+ for(const c of codes){
    const line=s.lines[c];
    if(line?.time)lastQuotes.set(c,{time:line.time,price:line.time>='15:00:00'?line.p?.[241]:line.tick?.price})
  }
 }
-function freshVelocity(){
+function freshMoves(){
  // Only advancing quotes can alert. Late minute backfills cannot.
  const before=lastQuotes;
  snapshotQuotes();
  if(!before)return [];
- return cache.velocity.events.filter(e=>{
+ const relay=flows?.events.filter(e=>[e.c,...(e.followers||[]).map(r=>r.code)].some(c=>{
+   const prev=before.get(c),next=lastQuotes.get(c);
+   return prev&&e.time>prev.time&&e.time===next?.time&&(next.price-prev.price)*e.dir>0
+ }))||[];
+ return relay.concat(cache.velocity.events.filter(e=>{
    const prev=before.get(e.c),next=lastQuotes.get(e.c);
    return prev&&e.time>prev.time&&e.time===next?.time&&(next.price-prev.price)*e.rate>0
- })
+ }))
 }
 function notify(e){if(seek==null&&!historical)pendingNotices.push(e)}
 function announce(){
@@ -9398,13 +9656,13 @@ function announce(){
  // Only a new live sample can produce a fresh resonance alert. Rebuilding
  // the chart, hydrating an archive or changing themes must not replay the day.
  if(signalStart!=null&&info.network){
-   for(const e of cache.signals)if(e.i>signalStart&&e.i===max){
+   for(const e of cache.signals)if(e.type!=='relay'&&e.i>signalStart&&e.i>=max-1){
      batch.push({...e,time:timeLabel(e.i)})
    }
  }
  if(info.network){
    signalStart=max;
-   batch.push(...freshVelocity());
+   batch.push(...freshMoves());
    if(reviewMode)batch.push(...PlanMonitor.live())
    batch.unshift(...HotCore.live())
  }
@@ -9413,11 +9671,11 @@ function announce(){
  const alerts=[];
  for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
  for(const e of batch){
-   const market=!e.hot&&!e.planLabel&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
+   const market=e.type!=='relay'&&!e.hot&&!e.planLabel&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
    if(!e.hot&&e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
    const age=Model.toSec(now.time)-Model.toSec(e.time);
-   if(age<0||age>(e.type==='velocity'?20:60))continue;
-   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time)].join('/');
+   if(age<0||age>(e.type==='velocity'||e.type==='relay'?20:60))continue;
+   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'?e.theme:''].join('/');
    if(sent.has(id))continue;
    sent.set(id,Date.now());
    const line=s.lines[e.c];
@@ -9453,6 +9711,8 @@ function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
  s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
  PlanMonitor.compile();HotCore.compile();
+ flows=reviewMode?Relay.compile(timeline===Three?compiled:
+   Three.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups),timeline,PlanMonitor.current,max):null;
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();announce()
 }
@@ -9495,9 +9755,32 @@ function calculate(){
  for(const r of sets.flat()){if(!color.has(r.code))color.set(r.code,palette[k++%palette.length]);r.color=color.get(r.code)}
  const stats=sets.map(rs=>timeline.stat(rs,max));
  const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus);
- cache={sets,stats,velocity,signals:timeline.signals(sets,stats,max)};if(!historical)stream.prefer(sets.flat())
+ const signals=timeline.signals(sets,stats,max);
+ if(reviewMode)signals.push(...flows.groups.get(theme).events);
+ cache={sets,stats,velocity,signals};if(!historical)stream.prefer(sets.flat())
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
+function drawRelay(){
+ const bar=$('relay');
+ bar.hidden=!reviewMode;
+ if(!reviewMode)return;
+ const group=flows.groups.get(theme),state=flows.state(theme,top);
+ const stock=(r,label)=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'" title="高亮 '+esc(r.name)+' 分时">'+esc(r.name)+(label||'')+'</button>';
+ bar.dataset.side=state?sign(state.lead.dir):'';
+ if(!state){
+   const n=flows.quoted(theme,top);
+   const tip=!group.cores.length?'在「管理个股」中指定核心':!n?'暂无核心秒级报价':n<group.cores.length?'核心秒级报价 '+n+'/'+group.cores.length:'约 15 秒 ±0.8% 触发';
+   set('relay','<b>'+icon('pulse',15)+'核心观察</b><div>'+group.cores.map(r=>stock(r)).join('')+'</div><small>'+tip+'</small>');
+   return
+ }
+ const {lead,age,followers,spread,comparable}=state;
+ const word=lead.dir<0?'跟跌':'跟涨',count=followers.length;
+ const status=spread?word+'扩散 · '+count+' 只':word+' '+count+'/'+group.needed;
+ set('relay','<b>'+lead.kind+'</b>'+stock({name:lead.name,code:lead.c},'<em>'+pct(lead.rate)+'</em>')+
+   '<span class="relayArrow">→</span><b class="relayStep">'+status+'</b><div>'+
+   followers.map(f=>stock(f,'<em>'+pct(f.rate)+'</em>')).join('')+'</div>'+
+   '<small>'+(age?'可比 '+comparable+' 只 · ':'')+age+' / 60 秒</small>')
+}
 function render(){
  top=Math.min(max,seek??max);if(!cache)calculate();
  if(!lastQuotes&&!historical&&seek==null&&info.network)snapshotQuotes();
@@ -9521,9 +9804,11 @@ function render(){
    const label=globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j];
    return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card '+(on[j]?'':'off')+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(stat.avg.slice(0,top+1),c,true,j)+'</button>'
  }).join(''));
- const breadth=stats[3]||stats[0],{a,b,c,d}=breadth.same[top],flag=breadth.moves[top];
+ const breadth=stats[3]||stats[0],{a,b,c,d,dominant}=breadth.same[top],flag=breadth.moves[top];
  set('breadth',c?'近 5 分钟　<b class="pos">'+a+'</b> 同涨　<b class="neg">'+b+'</b> 同跌　共 '+c+' 家':'近 5 分钟 · 等待可比样本');
- set('strength',c?'<span class="'+sign(d)+'">'+(flag||'均变动')+' '+fmt(d)+' 个百分点</span>':'');
+ const status=reviewMode&&(c<3||c*2<groups[3].length)?'样本不足':dominant?'单股主导':flag||'均变动';
+ set('strength',c?'<span class="'+sign(d)+'">'+status+' '+fmt(d)+' 个百分点</span>':'');
+ drawRelay();
  const unique=new Map();
  if(reviewMode&&mode===1){
    for(const r of groups[3])unique.set(r.code,r)
@@ -9691,6 +9976,13 @@ function renderEvents(groups){
    const marker=risk?icon(risk==='break'||risk==='critical'?'warning':risk,15):'';
    const change=num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
    const title=(e.c?e.name+' '+e.c+' · ':'')+e.source+' · 点击定位到 '+times[e.i];
+   if(e.type==='relay'){
+     const sub=e.followers?e.followers.map(f=>f.name).join('、'):'观察后续 60 秒';
+     return '<button data-event="'+i+'" data-stock="'+e.c+'" data-kind="'+e.kind+'" '+(risk?'data-risk="'+risk+'" ':'')+
+       'class="evt velocity relay tone-'+cls+'" title="'+esc(title)+'"><time>'+e.time+'</time><span class="badge '+cls+'">'+e.kind+
+       '</span><span class="ename">'+esc(e.name)+'<small>'+esc(sub)+'</small></span><span class="num '+sign(e.dir)+'">'+
+       signalValue(e)+'<small>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</small></span><i>'+icon('right',14)+'</i></button>'
+   }
    if(e.type==='velocity'){
      const area=e.planLabel||(e.hot?'情绪核心':theme);
      return '<button data-event="'+i+'" data-stock="'+e.c+'" data-kind="'+e.kind+'" '+(risk?'data-risk="'+risk+'" ':'')+
@@ -9746,7 +10038,8 @@ function help(){
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
      '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
-     '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端有价的样本至少 3 只、同方向占比至少三分之二、平均变化达到 ±0.50 个百分点时记录同步走强或回落。灰色部分表示可比样本中价格未变的比例。均价与共振都排除缺价样本。</p>'+
+     '<p><b>核心观察</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
+     '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端可比至少 3 只且覆盖本组一半，至少三分之二同向，平均变化达到 ±0.50 个百分点，去掉该方向变动最大一只后其余仍平均同向变化至少 0.20 个百分点，才记录同步走强或回落。图中沿用超过 6 秒的旧价不计入可比样本。样本不足不会解除去重，反向信号可以立即触发。</p>'+
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+

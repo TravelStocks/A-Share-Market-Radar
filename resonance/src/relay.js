@@ -1,0 +1,111 @@
+// A leader starts a watch, not a prediction. Only subsequent moves from
+// that watch's baseline count. All views consume the same 3-second scan.
+const Relay=(()=>{
+ const windowSec=60,threshold=.8,follow=.4,epsilon=1e-9;
+ function isCore(r,plans){
+   if(typeof r.core==='boolean')return r.core;
+   const role=r.role||'';
+   return plans.has(r.code)&&!plans.get(r.code).heldOnly||
+     !/旧|前轮|过气|后排|非核心/.test(role)&&
+     /核心|总龙|龙头|中军|情绪候选|前排|领涨|空间龙|^(高度|身位|高位|连板|情绪)$/.test(role)
+ }
+ // Complete tapes record changes only. A real-time endpoint must instead
+ // have a timestamped observation, never a minute bar extended by the chart.
+ function sample(r,i,slack=0){
+   if(i<0)return null;
+   const t=Three.at(i),start=i>Three.mid?46800:34200;
+   if(r.history)return r.bucket[i]>=start&&r.p[i]>0?{t,p:r.p[i]}:null;
+   for(let k=i;k>=0&&Three.at(k)>=start&&t-Three.at(k)<=slack;k--){
+     if(r.quality[k]===2&&t-r.bucket[k]<=slack+2)return {t:r.bucket[k],p:r.p[k]}
+   }
+   return null
+ }
+ function scan(title,rows,plans,end,latest){
+   const cores=rows.filter(r=>isCore(r,plans)),events=[],states=[];
+   const needed=Math.max(2,Math.ceil((rows.length-1)/3)),cutoff=Three.toSec(latest);
+   const last=new Map(),armed=new Map();
+   const follows=(value,from,dir)=>dir*Three.pct(value,from)>=follow-epsilon&&Math.abs(value-from)>=.02-epsilon;
+   let watch=null;
+   if(!cores.length)return {cores,events,states,needed};
+   for(let i=0;i<=end;i++){
+     const now=Math.min(Three.at(i),cutoff);
+     if(i===Three.mid+1){watch=null;last.clear();armed.clear()}
+     if(watch&&now-watch.start>windowSec)watch=null;
+     let best;
+     for(const row of cores){
+       const cur=sample(row,i),base=sample(row,i-5,3),prev=sample(row,i-1,3);
+       if(!cur||!base||!prev||cur.t-base.t<12||cur.t-base.t>18||cur.t-prev.t>6)continue;
+       const rate=Three.pct(cur.p,base.p),dir=Math.sign(rate),size=Math.abs(rate);
+       if(size<threshold*.6)armed.delete(row.code);
+       if(size<threshold-epsilon||Math.abs(cur.p-base.p)<.03-epsilon||
+          (cur.p-prev.p)*dir<=0||armed.get(row.code)===dir||
+          now-(last.get(dir)??-Infinity)<90||watch?.dir===dir)continue;
+       if(!best||size>Math.abs(best.rate))best={row,rate,dir,cur,base}
+     }
+     if(best){
+       const {row,rate,dir,cur,base}=best;
+       // Exclude a member already moving by the follow threshold during
+       // the leader's run. A simultaneous surge is not evidence of a lag.
+       const peers=[];
+       for(const r of rows){
+         if(r.code===row.code)continue;
+         const prior=sample(r,i-5,3),ref=sample(r,i,3);
+         if(prior&&ref&&Math.abs(prior.t-base.t)<=3&&Math.abs(ref.t-cur.t)<=3&&
+           !follows(ref.p,prior.p,dir))peers.push({row:r,ref})
+       }
+       const span=cur.t-base.t,kind=dir<0?'核心急跌':'核心急涨';
+       const lead={type:'relay',time:Three.hms(cur.t),kind,j:3,theme:title,name:row.name,c:row.code,
+         rate,span,dir,change:Three.pct(cur.p,row.base),source:title+' · '+span+' 秒变动 '+rate.toFixed(2)+'% · 观察后续 60 秒'};
+       events.push(lead);
+       watch={row,start:cur.t,dir,base:base.p,price:cur.p,peers,lead};
+       last.set(dir,now);armed.set(row.code,dir)
+     }
+     if(!watch)continue;
+     const {row,start,dir,base,price,peers,lead}=watch,age=now-start;
+     const cur=sample(row,i,3);
+     if(!cur){
+       if(!sample(row,i,6))watch=null;
+       continue
+     }
+     if((cur.p-base)*dir+epsilon<Math.abs(price-base)*.5){watch=null;continue}
+     const followers=[];
+     let comparable=0;
+     for(const {row:r,ref} of peers){
+       const q=sample(r,i,3);
+       if(!q||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
+       comparable++;
+       if(follows(q.p,ref.p,dir))
+         followers.push({name:r.name,code:r.code,rate:Three.pct(q.p,ref.p),time:Three.hms(q.t)})
+     }
+     const spread=followers.length>=needed;
+     if(spread&&!watch.sent){
+       const names=followers.map(f=>f.name).join('、');
+       const kind=dir<0?'跟跌扩散':'跟涨扩散';
+       const at=Math.max(cur.t,...followers.map(f=>Three.toSec(f.time)));
+       events.push({...lead,kind,time:Three.hms(at),age:at-start,followers,comparable,
+         change:Three.pct(cur.p,row.base),source:title+' · '+lead.name+' '+lead.time+' '+lead.kind+
+           '后 '+(at-start)+' 秒，'+names+' 同向变动至少 '+follow+'%（可比 '+comparable+' 只）'});
+       watch.sent=true
+     }
+     states[i]={lead,followers,comparable,age,spread}
+   }
+   return {cores,events,states,needed}
+ }
+ function compile(market,clock,plans,end=market.end){
+   const groups=new Map(),events=[];
+   for(const [title,sets] of market.groups){
+     if(!sets[3])continue;
+     const group=scan(title,sets[3],plans,market.end,market.latest);
+     for(const e of group.events){
+       e.i=Math.min(end,clock.index(e.time,true));
+       events.push(e)
+     }
+     groups.set(title,group)
+   }
+   const slot=i=>i===end?market.end:Three.index(clock.times[i]);
+   const state=(title,i)=>groups.get(title)?.states[slot(i)];
+   const quoted=(title,i)=>groups.get(title).cores.filter(r=>sample(r,slot(i),3)).length;
+   return {groups,events,state,quoted}
+ }
+ return {compile,scan,isCore,threshold,follow,windowSec}
+})();

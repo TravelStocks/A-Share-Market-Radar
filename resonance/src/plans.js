@@ -26,17 +26,21 @@ const PlanMonitor=(()=>{
  function live(){
    const previous=lastLive;
    const levels=new Map([...risks].map(([code,r])=>[code,r.states[max]?.severity||0]));
-   lastLive={day:s.day,step:timeline.step,i:max,levels};
-   if(!previous||previous.day!==s.day||previous.step!==timeline.step||max<previous.i)return [];
-   // A warning may arrive within the same ten-second bucket, or on the
-   // previous bucket when a quote lands just before its right boundary.
-   const fresh=[];
+   const continuing=previous&&previous.day===s.day&&previous.step===timeline.step&&max>=previous.i;
+   // Remember events, not just closing severity. A touch and release can
+   // arrive together or in separate updates of the same chart bucket.
+   const seen=new Set(),fresh=[];
    for(const [code,r] of risks){
-     if(levels.get(code)<=(previous.levels.get(code)||0))continue;
-     const e=r.events.at(-1);
-     if(!e||e.i<previous.i||e.i<max-1)continue;
-     fresh.push({...e,time:e.i===0&&s.asof<'09:30:00'?s.asof:timeLabel(e.i)})
+     for(const e of r.events){
+       if(e.i<max-1)continue;
+       const key=[code,e.i,e.severity,e.boardKind?e.time:''].join('/');
+       seen.add(key);
+       if(!continuing||e.i<previous.i||previous.seen.has(key))continue;
+       if(!e.boardKind&&(e!==r.events.at(-1)||levels.get(code)<=(previous.levels.get(code)||0)))continue;
+       fresh.push({...e,time:e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:timeLabel(e.i)})
+     }
    }
+   lastLive={day:s.day,step:timeline.step,i:max,levels,seen};
    return fresh
  }
  function drawHoldings(pending){

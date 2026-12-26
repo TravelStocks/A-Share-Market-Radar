@@ -7,14 +7,14 @@ const RiskRail=(()=>{
  const order={critical:4,limit:3,drop:2,rush:2,break:1,slide:1};
  const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
  const label=e=>group(e)==='plan'?[e.planLabel||'交易计划',e.theme].filter(Boolean).join(' · '):
-   e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':theme;
- const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time)].join('/');
+   e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':e.type==='relay'?e.theme:theme;
+ const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time),e.followers?e.theme:''].join('/');
  function remember(events){
    // Keep a received quote even if a later update replaces the latest price in
    // this bucket. Only the active theme, plans and the top 30 may contribute.
    for(const e of events){
      if(!family(e))continue;
-     const area=group(e)==='theme'?theme:'';
+     const area=group(e)==='theme'&&e.type!=='relay'?theme:'';
      const record={...e,area,review:reviewMode};
      observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
    }
@@ -29,10 +29,15 @@ const RiskRail=(()=>{
      const id=key(e);
      // A ranked stock can also belong to the selected theme. Its two source
      // tabs retain the record, while the combined view shows one crossing.
-     if(!rows.has(id)||e.hot)rows.set(id,e);
+     const old=rows.get(id);
+     if(!old||e.hot)rows.set(id,e);
+     else if(e.type==='relay'&&!e.followers&&e.theme!==old.theme){
+       rows.set(id,{...old,themes:[...(old.themes||[old.theme]),e.theme]})
+     }
      if(e.hot||e.type==='signal'||!e.c)sampled.add([kind,e.c,e.kind,e.i].join('/'))
    }
    for(const e of cache.signals)add(e);
+   for(const e of flows?.events||[])if(e.theme!==theme)add(e);
    for(const e of compiled.events){
      if(starts.has(e.c)&&e.i>=starts.get(e.c))add(e);
      else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
@@ -46,6 +51,7 @@ const RiskRail=(()=>{
    }
    if(!historical)for(const e of observed.values()){
      if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
+     if(e.type==='relay'&&!flows?.groups.get(e.theme)?.cores.some(r=>r.code===e.c))continue;
      const i=Math.min(max,index(e.time,true));
      if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})
    }
@@ -54,13 +60,14 @@ const RiskRail=(()=>{
    source=cache;lastCount=-1
  }
  function item(e,id){
-   const risk=family(e),area=label(e),value=signalValue(e);
+   const risk=family(e),area=e.themes?.join(' / ')||label(e),value=signalValue(e);
    const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'">'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
-     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span></button>'
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
+     (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){
    if(!s||!cache)return;
@@ -86,7 +93,7 @@ const RiskRail=(()=>{
    const e=shown[+d.record];
    if(!e)return;
    if(e.market&&theme!=='全市场')choose('全市场');
-   else if(group(e)==='plan'&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
+   else if((group(e)==='plan'||e.type==='relay')&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
    pin=e.c||'';tab=ALL;
    if(!e.hot)on[e.c?e.j??(reviewMode?3:0):signalLayer(e)]=true;
    jump(e.i);presentAlerts([e],true,true);

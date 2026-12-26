@@ -7,16 +7,19 @@ const PlanRisk = (()=>{
   const sealed=(code,j,i)=>{
    const row=market.memberships.get(code)?.[j];
    if(!row||row.first>i)return false;
-   if(i===market.end&&row.unknown)return false;
+   if(i===market.end&&row.unknown)return null;
    if(i===market.end&&typeof row.liveState==='boolean')return row.liveState;
-   return num(row.p[i])&&row.limit>0&&clock.eq(row.p[i],row.limit)
+   return num(row.p[i])&&row.limit>0?clock.eq(row.p[i],row.limit):null
   };
-  const delta=(row,i)=>{const k=clock.back(i);return k>=0&&num(row.v[i])&&num(row.v[k])?row.v[i]-row.v[k]:null};
+  // Use the same two-poll tolerance as the whole theme for both endpoints.
+  const usable=(row,i)=>num(row.v[i])&&(row.quality?.[i]!==3||clock.at(i)-row.bucket[i]<=6);
+  const delta=(row,i)=>{const k=clock.back(i);return k>=0&&usable(row,i)&&usable(row,k)?row.v[i]-row.v[k]:null};
   const weak=(row,i)=>{
-   if(!num(row.v[i]))return false;
+   if(!num(row.v[i]))return null;
    const up=market.memberships.get(row.code)?.[0],change=delta(row,i);
-   return clock.band(row.v[i])===-1||change!=null&&change<=-.5+1e-9||
-    !!up&&up.first<=i&&num(up.p[i])&&up.limit>0&&up.p[i]<up.limit-.0001
+   if(clock.band(row.v[i])===-1||change!=null&&change<=-.5+1e-9||
+    up&&up.first<=i&&num(up.p[i])&&up.limit>0&&up.p[i]<up.limit-.0001)return true;
+   return clock.back(i)>=0&&change==null?null:false
   };
   for(const plan of plans){
    if(out.has(plan.code))continue;
@@ -28,34 +31,65 @@ const PlanRisk = (()=>{
      if(stock&&!front.some(r=>r.code===plan.code))front.push(stock);
      return {title,rows,front}
    });
-   let previous=0;
+   const own={severity:3,theme:plan.theme||relevant[0]?.[0]||'计划股',reason:'计划股自身跌停'};
+   const board=new Map();
+   for(const e of market.events||[]){
+    if(e.c!==plan.code||!['跌停','再跌停','撬板'].includes(e.kind))continue;
+    if(!board.has(e.i))board.set(e.i,[]);
+    board.get(e.i).push(e)
+   }
+   const note=({severity,theme,reason},i,hit)=>({
+    c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
+    time:hit?.time||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+    ...(hit?{boardKind:hit.kind}:{}),
+    j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
+   });
+   // Keep only the alert latch through missing evidence, never a stale alarm
+   // on the card. A verified break or recovery immediately rearms it.
+   const unresolved=(prior,i)=>{
+    if(prior===own)return sealed(plan.code,2,i)==null;
+    if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
+    const b=clock.breadth(prior.rows,i,market.end);
+    return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
+   };
+   let previous=null;
    for(let i=0;i<=market.end;i++){
-    let best=null;
-    const accept=(severity,theme,reason)=>{if(!best||severity>best.severity)best={severity,theme,reason}};
-    if(sealed(plan.code,2,i))accept(3,plan.theme||relevant[0]?.[0]||'计划股','计划股自身跌停');
+    // Model emits board transitions in observation order. An intra-bucket
+    // touch belongs in the log even if the last quote has already recovered.
+    const priorLevel=previous?.severity||0;
+    let touched=false;
+    for(const e of board.get(i)||[]){
+     if(e.kind==='撬板'){
+      if(previous===own)previous=null;
+      continue
+     }
+     if(previous!==own||e.kind==='再跌停')events.push(note(own,i,e));
+     previous=own;touched=true
+    }
+    let best=sealed(plan.code,2,i)?own:null;
     for(const {title,rows,front} of targets){
+     if(best?.severity>=2)break;
      const floors=rows.filter(r=>sealed(r.code,2,i));
      const leader=front.find(f=>weak(f,i)&&floors.some(r=>r.code!==f.code));
      if(leader){
       const other=floors.find(r=>r.code!==leader.code);
-      accept(2,title,leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停');
+      best={severity:2,theme:title,leader,floor:other,
+       reason:leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停'};
       continue
      }
      const breadth=clock.breadth(rows,i,market.end);
-     if(breadth.flag==='同步回落'){
+     if(!best&&breadth.flag==='同步回落'){
       const falling=front.find(f=>delta(f,i)!=null&&delta(f,i)<=-.5+1e-9&&
        rows.some(r=>r.code!==f.code&&delta(r,i)!=null&&delta(r,i)<-.0001));
-      if(falling)accept(1,title,falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌')
+      if(falling)best={severity:1,theme:title,rows,leader:falling,
+       reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}
      }
     }
     if(best){
-     const event={c:plan.code,name:plan.name,theme:best.theme,kind:'退潮预警',reason:best.reason,
-      severity:best.severity,i,time:clock.times[i],change:num(stock?.v[i])?stock.v[i]:null,
-      j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+best.theme+' · '+best.reason};
-     states[i]=event;
-     if(best.severity>previous)events.push(event);
+     states[i]=note(best,i);
+     if(!touched&&best.severity>priorLevel)events.push(states[i]);
     }
-    previous=best?.severity||0;
+    if(!previous||best?.severity>=previous.severity||!unresolved(previous,i))previous=best;
    }
    out.set(plan.code,{events,states});
   }
