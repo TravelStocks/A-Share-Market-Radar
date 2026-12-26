@@ -48,6 +48,7 @@ const RiskRail=(()=>{
      else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
    }
    for(const e of PlanMonitor.events)add(e);
+   if(reviewMode&&channel!=='theme')for(const e of RiskWatch.linkedCycles)add(e);
    for(const e of RiskWatch.events){
      if(channel==='theme'&&!e.c)add({...e,planLabel:''});
      else add(e)
@@ -76,7 +77,7 @@ const RiskRail=(()=>{
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
      '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
-     (e.type==='watch'?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
+     (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
      (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){

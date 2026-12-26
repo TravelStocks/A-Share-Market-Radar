@@ -1,7 +1,7 @@
 // Comparison of observed review names only. Relative price changes cannot
-// establish a transfer of capital. Neither warning changes the cycle rules.
+// establish a transfer of capital. These warnings leave cycle rules intact.
 const ThemeRisk=(()=>{
- const eps=1e-9,diversion='疑似分流',failure='疑似假修复';
+ const eps=1e-9,diversion='疑似分流',failure='疑似假修复',isolated='孤立拉升',crash='退潮加速';
  const at=(r,i)=>r.history?Three.at(i):r.bucket[i];
  // A tape stores changes only. Elsewhere require a sampled price, never
  // a minute close or the drawing layer's extended value.
@@ -56,77 +56,135 @@ const ThemeRisk=(()=>{
    }
    if(g.out)add(g,i,g.out)
  }
- const follows=(p,b)=>p-b>=.02-eps&&Three.pct(p,b)>=Relay.follow-eps;
- function startWatch(g,e,i,end){
+ const follows=(p,b,dir)=>dir*(p-b)>=.02-eps&&dir*Three.pct(p,b)>=Relay.follow-eps;
+ function startWatch(g,e,i,end,wait){
    const lead=g.cores.find(r=>r.code===e.c),start=Three.toSec(e.time);
    const k=Three.index(Three.hms(start-e.span),true);
    if(!lead||!observed(lead,k)||!observed(lead,i)||k<=Three.mid&&i>Three.mid)return null;
-   const low=lead.p[k],price=lead.p[i];
-   if(!(price>low))return null;
-   const weak=Number.isFinite(lead.v[k])&&lead.v[k]<=-2+eps;
-   if(!weak&&movement(g.rows,k,end)?.flag!=='同步回落')return null;
+   const base=lead.p[k],price=lead.p[i],dir=e.kind==='核心急跌'?-1:1;
+   if(!((price-base)*dir>0))return null;
+   const weak=dir>0&&(Number.isFinite(lead.v[k])&&lead.v[k]<=-2+eps||movement(g.rows,k,end)?.flag==='同步回落');
    const rear=[];
    for(const r of g.rear){
      if(!observed(r,k)||!observed(r,i))continue;
-     // Simultaneous strength counts as support if retained. Requiring a
-     // second rise from such names would label a broad rebound a failure.
-     rear.push({r,base:follows(r.p[i],r.p[k])?r.p[k]:r.p[i]})
+     // Retain simultaneous moves. A rear stock bouncing off a low that
+     // still meets the decline threshold must not count on both sides.
+     const before=r.p[k],current=r.p[i];
+     rear.push({r,before,current,initial:follows(current,before,1)?1:follows(current,before,-1)?-1:0})
    }
-   const minimum=Math.max(2,Math.ceil(g.rear.length/2));
-   if(rear.length<minimum)return null;
-   return {lead,start,last:start,half:(price+low)/2,rear,minimum,needed:Math.max(2,Math.ceil(g.rear.length/3))}
+   const total=g.rear.length,minimum=Math.max(2,Math.ceil(total/2));
+   return {lead,start,last:start,dir,weak,half:(price+base)/2,rear,total,minimum,
+     needed:Math.max(2,Math.ceil(total/3)),wait:dir<0?Relay.windowSec:wait}
  }
  function evidence(w,i,after){
-   if(!observed(w.lead,i)||at(w.lead,i)<after)return null;
-   let n=0,up=0;
-   for(const {r,base} of w.rear){
+   const known=observed(w.lead,i)&&at(w.lead,i)>=after;
+   let n=0,up=0,down=0,time=known?at(w.lead,i):0;
+   for(const {r,before,current,initial} of w.rear){
      if(!observed(r,i)||at(r,i)<after)continue;
-     n++;
-     if(follows(r.p[i],base))up++
+     n++;time=Math.max(time,at(r,i));
+     const p=r.p[i];
+     if(initial&&follows(p,before,initial)){
+       if(initial>0)up++;else down++
+     }else if(follows(p,current,1))up++;
+     else if(follows(p,current,-1))down++
    }
-   if(n<w.minimum)return null;
-   const held=w.lead.p[i]>=w.half-eps;
-   return {n,up,held,ok:held&&up>=w.needed}
+   const held=known&&(w.lead.p[i]-w.half)*w.dir>=-eps;
+   const unknown=!known||n<w.minimum;
+   // Even a sample covering half the group can be inconclusive if all
+   // missing rear names together could still supply the required breadth.
+   const ambiguous=w.dir>0&&held&&up<w.needed&&up+w.total-n>=w.needed;
+   return {n,up,down,held,unknown,ambiguous,time,ok:!unknown&&held&&up>=w.needed}
+ }
+ // Progress is descriptive only. In particular the 15/30 second checks
+ // do not emit a second alert or change the user's confirmation window.
+ function progress(g,w,i,now,p){
+   const {lead,start,dir,wait,total,needed,minimum}=w,{up,down,n,held}=p;
+   const unknown=p.unknown||p.ambiguous;
+   const age=now-start,stage=age>=30?30:age>=15?15:0;
+   const kind=unknown?'跟随待核':dir<0?(held&&down>=minimum?crash:'跟跌观察'):
+     p.ok?'跟涨扩散':stage&&held&&down>=minimum?isolated:'跟随观察';
+   const reason=lead.name+(dir>0?'急涨':'急跌')+'后 '+age+' 秒 · '+
+     (unknown?(w.invalid?'采样中断，跟随待核':'后排可核 '+n+'/'+total+'，跟随待核'):'跟涨 '+up+' · 跟跌 '+down+' · 可比 '+n+' 只'+
+       (!held?' · 核心回吐过半':''));
+   g.progress[i]={kind,focus:lead.code,name:lead.name,dir,age,wait,stage,up,down,n,total,
+     needed:dir>0?needed:minimum,held,unknown,reason}
+ }
+ function accelerate(g,w,i,now,p,events){
+   if(p.unknown||!p.held||p.down<w.minimum)return;
+   const reason=w.lead.name+'急跌，后排 '+p.down+'/'+p.n+' 同步下跌至少 '+Relay.follow+'%';
+   const risk={kind:crash,focus:w.lead.code,peer:'',reason,unknown:false,since:g.crash?.since};
+   if(!g.crash)emit(g,i,now,risk,events);
+   g.crash=risk;g.fall=w;g.easing=null
+ }
+ function confirm(g,w,i,now,p,events){
+   // Silence is not divergence. For a non-rebound, require a sustained
+   // drop in at least half of the entire rear roster, with the core up.
+   const {up,down,n,held}=p;
+   if(p.ok){
+     if(g.bad){g.reference=w;g.recovered=null}
+     return
+   }
+   const kind=w.weak?failure:isolated;
+   if(kind===isolated&&(!held||w.falling==null||now-w.falling<15||g.bad?.kind===failure))return;
+   // Missing names might complete the quorum. A verified reversal of the
+   // lead itself remains independent of the exact number of followers.
+   if(p.ambiguous)return;
+   const reason=w.lead.name+'急涨后 '+(now-w.start)+' 秒，后排 '+up+'/'+n+' 跟涨'+
+     (kind===isolated?' · '+down+' 只走低':!held?' · 核心回吐过半':' · 未达 '+w.needed+' 只');
+   const risk={kind,focus:w.lead.code,peer:'',reason,unknown:false,since:g.bad?.since};
+   if(g.bad?.kind!==kind)emit(g,i,now,risk,events);
+   g.bad=risk;g.reference=w;g.recovered=null
  }
  function repair(g,i,now,end,wait,events){
    const e=g.starts.get(i);
+   if(e&&Three.toSec(e.time)<=now){
+     const w=startWatch(g,e,i,end,wait);
+     if(w)g.watches.push(w)
+   }
    // Users can choose a longer window than Relay's 90-second cooldown.
    // A second impulse must not postpone the first one's check.
-   for(let n=g.watches.length-1;n>=0;n--){
+   for(let n=0;n<g.watches.length;n++){
      const w=g.watches[n];
-     const due=w.start+wait;
+     const due=w.start+w.wait;
      // A blank observation window is not proof that the rear did not
      // participate. Allow one missed poll, not an entire feed outage.
-     if(now>due+6||now-w.last>6)g.watches.splice(n,1);
-     else{
-       const proof=evidence(w,i,now>=due?due:w.start);
-       if(proof)w.last=now;
-       if(now>=due&&proof){
-         g.watches.splice(n,1);
-         if(!proof.ok){
-           const reason=w.lead.name+'急涨后 '+(now-w.start)+' 秒，后排 '+proof.up+'/'+proof.n+' 跟涨'+
-             (!proof.held?' · 核心回吐过半':' · 未达 '+w.needed+' 只');
-           const risk={kind:failure,focus:w.lead.code,peer:'',reason,unknown:false,since:g.bad?.since};
-           if(!g.bad)emit(g,i,now,risk,events);
-           g.bad=risk;g.reference=w;g.recovered=null
-         }else if(g.bad){
-           // A later, independently verified rebound can also repair an
-           // earlier one. Keep the same confirmation interval.
-           g.reference=w;g.recovered=null
-         }
-       }
+     if(now>due+6){g.watches.splice(n--,1);continue}
+     const proof=evidence(w,i,now>=due?due:w.start);
+     const tick=proof.unknown?now:Math.min(now,proof.time);
+     if(tick-w.last>6)w.invalid=true;
+     if(w.invalid)proof.unknown=true;
+     progress(g,w,i,tick,proof);
+     if(proof.unknown){
+       w.falling=null;
+       if(w.invalid&&tick>=due)g.watches.splice(n--,1);
+       continue
+     }
+     w.last=tick;
+     if(w.dir<0){
+       // A fresh selloff needs a fresh lead after the old one reverses.
+       if(!proof.held){g.watches.splice(n--,1);continue}
+       accelerate(g,w,i,tick,proof,events)
+     }else if(proof.held&&!proof.ambiguous&&proof.down>=w.minimum&&proof.up<w.needed)w.falling??=tick;
+     else w.falling=null;
+     if(tick>=due){
+       g.watches.splice(n--,1);
+       if(w.dir>0)confirm(g,w,i,tick,proof,events)
      }
    }
-   if(e){
-     const w=startWatch(g,e,i,end);
-     if(w)g.watches.push(w)
+   if(g.crash){
+     const w=g.fall,p=evidence(w,i,w.start);
+     const uncertain=p.unknown||p.held&&p.down<w.minimum&&p.down+w.total-p.n>=w.minimum;
+     if(uncertain||p.held&&p.down>=w.minimum)g.easing=null;
+     else g.easing??=p.time;
+     if(g.easing!=null&&p.time-g.easing>=15)g.crash=g.fall=null;
+     else add(g,i,{...g.crash,unknown:uncertain,reason:g.crash.reason+(g.easing!=null?' · 缓解待确认':'')})
    }
    if(!g.bad)return;
    const proof=evidence(g.reference,i,g.reference.start);
-   if(!proof?.ok)g.recovered=null;
-   else g.recovered??=now;
-   if(g.recovered!=null&&now-g.recovered>=15){g.bad=g.reference=null;return}
-   add(g,i,{...g.bad,unknown:!proof,reason:g.bad.reason+(proof?.ok?' · 跟随恢复待确认':'')})
+   if(!proof.ok)g.recovered=null;
+   else g.recovered??=proof.time;
+   if(g.recovered!=null&&proof.time-g.recovered>=15){g.bad=g.reference=null;return}
+   add(g,i,{...g.bad,unknown:proof.unknown||proof.ambiguous,reason:g.bad.reason+(proof.ok?' · 跟随恢复待确认':'')})
  }
  function compile(market,flows,config={}){
    const gap=config.gap>0?+config.gap:1.5,wait=config.wait>0?+config.wait:60;
@@ -134,13 +192,13 @@ const ThemeRisk=(()=>{
    for(const [theme,sets] of market.groups){
      const rows=sets[3];
      if(!rows)continue;
-     const flow=flows?.groups?.get(theme),cores=flow?.cores||[],states=[],starts=new Map();
+     const flow=flows?.groups?.get(theme),cores=flow?.cores||[],states=[],progress=[],starts=new Map();
      // Relay events' i values may refer to a coarser display clock.
-     for(const e of flow?.events||[])if(e.kind==='核心急涨')starts.set(Three.index(e.time,true),e);
+     for(const e of flow?.events||[])if(e.kind==='核心急涨'||e.kind==='核心急跌')starts.set(Three.index(e.time,true),e);
      const coreIds=new Set(cores.map(r=>r.code));
      const rear=rows.filter(r=>!coreIds.has(r.code));
-     groups.set(theme,{states});
-     list.push({theme,rows,states,cores,rear,starts,ids:new Set(rows.map(r=>r.code)),pairs:[],watches:[]})
+     groups.set(theme,{states,progress});
+     list.push({theme,rows,states,progress,cores,rear,starts,ids:new Set(rows.map(r=>r.code)),pairs:[],watches:[]})
    }
    for(const g of list)for(const peer of list)if(g!==peer){
      const overlap=g.rows.some(r=>peer.ids.has(r.code));
@@ -154,7 +212,7 @@ const ThemeRisk=(()=>{
      for(const g of list)if(g.pairs.length)g.move=movement(g.rows,i,end);
      for(const g of list){
        if(i===Three.mid+1){
-         g.watches.length=0;g.recovered=g.clear=null;
+         g.watches.length=0;g.recovered=g.clear=g.easing=null;
          for(const p of g.pairs)p.start=null
        }
        split(g,i,now,end,gap,events);

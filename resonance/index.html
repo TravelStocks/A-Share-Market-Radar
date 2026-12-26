@@ -695,6 +695,37 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #riskWatch .watchOn{background:#59311877;color:#ffdbb1}
 #riskWatch .watchOn b{color:#ffbd79}
 #riskWatch button:hover{background:#24414b;color:#fff}
+#riskTools:not([hidden]),#feedStatus,#reportOpen,#reportTabs,.reportLine{display:flex;align-items:center}
+#riskTools{gap:6px;border-top:1px solid var(--rim);padding:0 12px;font-size:12px}
+#feedStatus{flex:1;min-width:0;flex-wrap:wrap;gap:3px 15px;line-height:18px;padding:5px 0;color:#9cb5c6}
+#feedStatus b,#reportOpen,.followCheck{color:#83dcd5}
+#feedStatus strong,#feedStatus.incomplete b,#riskReport .incomplete,#riskReport .incomplete b{color:#ffbe73}
+#reportOpen{gap:4px;min-height:28px}
+#reportOpen svg{width:13px;height:13px}
+#reportOpen:hover,#feedStatus:hover{color:#fff}
+#riskReport{width:min(590px,96vw);font-size:13px}
+#reportTabs{gap:6px;padding:0 15px;border-bottom:1px solid var(--line)}
+#reportTabs button{flex:1;padding:8px 0;color:var(--sub);border-bottom:2px solid transparent}
+#reportTabs [aria-pressed=true]{color:var(--teal);border-bottom-color:var(--teal)}
+#reportBody{padding:12px 18px 20px;max-height:calc(85dvh - 94px);overflow:auto;line-height:1.65;color:var(--sub)}
+#reportDate,#reportBody p{font-size:12px;color:#9cb1c7;margin:4px 0 10px}
+#reportBody h3{margin:15px 0 5px;font-size:14px;color:var(--fg)}
+#reportContent details{padding:9px 0;border-top:1px solid var(--line)}
+#reportContent summary{color:#94dad6;cursor:pointer}
+.reportLine{gap:10px;justify-content:space-between;padding:6px 0;border-bottom:1px solid #213141;overflow-wrap:anywhere}
+.reportLine b{flex:none;color:#d9eaf4;font-weight:500}
+.reportGrid{display:grid;grid-template-columns:1fr .78fr 1fr 1fr;gap:7px 3px;text-align:right;border:1px solid #294154;border-radius:7px;background:#0d1823;padding:10px;margin-bottom:9px}
+.reportGrid b{color:#e2eff7;font-weight:600}
+.reportGrid>:nth-child(4n+1){text-align:left}
+@container guard (max-width:540px){
+ #riskTools{padding:0 8px;font-size:11px}
+ #feedStatus{gap:1px 8px}
+}
+@media(max-width:420px){
+ #reportBody{padding:9px 11px 15px;font-size:12px}
+ .reportGrid{padding:8px}
+}
+.heldStock.alarm button[data-transmission],.planStock.alarm button[data-transmission]{background:#ffab67;color:#301507;padding:1px 6px;border-radius:3px;font-weight:700}
 #riskSettings{width:min(665px,96vw);max-height:90dvh}
 #riskSettings .head{border-bottom:1px solid var(--line)}
 #riskSettings .head i{color:#ffbf76}
@@ -719,7 +750,7 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .riskActions{position:sticky;bottom:0;padding:10px 17px;background:#121e2b;border-top:1px solid var(--line);font-size:13px}
 #riskEdited{color:var(--muted);font-size:12px}
 #saveRiskSettings{background:var(--teal);color:#082222;font-weight:600;border-radius:6px;padding:7px 15px;margin-left:auto}
-#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
+#feedAlert,#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
 #riskList .riskEvidence{color:#c5d2df;display:block;font-size:12px;white-space:normal;margin-top:5px;overflow-wrap:anywhere}
 #riskList [data-kind="持仓回撤"] .num{color:#72efbf}
 #riskList :is([data-kind="疑似假修复"],[data-kind="疑似分流"]){--flag:#ffbf77;background:#29241f}
@@ -1144,6 +1175,10 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
      <button id="openRiskSettings" aria-haspopup="dialog" aria-controls="riskSettings"><i data-icon="edit"></i>风控设置</button>
     </div>
     <div id="riskWatch" aria-label="四项风险监测"></div>
+    <div id="riskTools" hidden>
+     <button id="feedStatus" aria-haspopup="dialog" aria-controls="riskReport"></button>
+     <button id="reportOpen" aria-haspopup="dialog" aria-controls="riskReport">风控复盘 <i data-icon="right"></i></button>
+    </div>
     <div id="guardRows" hidden></div>
    </section>
    <section id="mainchart" class="panel">
@@ -1198,6 +1233,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
      <div id="riskChannels" role="group" aria-label="负面信号来源">
       <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
      </div>
+     <button id="feedAlert" hidden title="核查停更的持仓、计划及核心股"></button>
      <button id="exposureAlert" hidden title="查看持仓集中度明细"></button>
      <div id="riskList" aria-label="截至当前时刻的负面信号，按时间倒序"></div>
     </aside>
@@ -1222,6 +1258,11 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  </div>
 </main>
 </div>
+<dialog id="riskReport" aria-labelledby="reportTitle">
+ <div class="head"><h2 id="reportTitle"><i data-icon="pulse"></i>风控复盘</h2><button id="closeReport" class="tool" aria-label="关闭风控复盘"><i data-icon="close"></i></button></div>
+ <div id="reportTabs"><button data-report="feed">行情完整度</button><button data-report="stats">预警表现</button><button data-report="history">收盘记录</button></div>
+ <div id="reportBody"><div id="reportDate"></div><div id="reportContent"></div></div>
+</dialog>
 <dialog id="riskSettings" aria-labelledby="riskSettingsTitle">
  <form id="riskForm">
   <div class="head"><h2 id="riskSettingsTitle"><i data-icon="warning"></i>风控设置</h2><button id="closeRiskSettings" type="button" class="tool" aria-label="关闭风控设置"><i data-icon="close"></i></button></div>
@@ -1271,7 +1312,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
   <div id="cycleDecision"></div>
   <div class="cycleEvidence"><section><h3>核心跌停与撬板</h3><div id="cycleChecks"></div></section>
    <section><h3>组内后排首板</h3><div id="cycleFirsts"></div></section></div>
-  <p class="cycleHint">只看本组。09:45 起核查当天是否出现过新首板，昨封晋级、重复回封都不计，炸板保留首次记录。至少两只后排股在不同时刻出现新首板才记接力。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+   <p class="cycleHint">09:45 起查组内是否出现过首板。昨封晋级、重复回封不计，炸板保留首次记录。封板率与炸板率按状态可核的首板计算，回封计入在封。至少两只炸开且占已触首板的一半时预警。接力需不同时间首板、仍有在封、无待核和集体炸板。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
   <div class="cycleHeading"><h3>总龙与补涨龙</h3><button class="tool" id="cycleManage">管理个股</button></div>
   <div id="cycleLeaders"></div>
   <div class="cycleFields">
@@ -7636,6 +7677,59 @@ const Cycle=(()=>{
        sealed:known&&Three.eq(price,limit),elapsed:Math.max(0,elapsed),holding:since!=null}
    }
  }
+ // A dated touch remains true all day. Whether it is *still* sealed needs
+ // a fresh quote. In particular, an observed day high is not the last price.
+ function boardQuality(ordered,market){
+   const opened=new Map();
+   // Preserve breaks shorter than one cell. Never use a final pool count or
+   // a synthesized last state to infer that a break had already happened.
+   for(const e of market.events||[])if(e.kind==='炸板'&&e.source!=='最新股池或报价'&&e.source!=='分钟价'){
+     opened.set(e.c,Math.min(opened.get(e.c)??Infinity,seconds(e.time)))
+   }
+   let previous,key;
+   return (firsts,i,t)=>{
+     let pattern='';
+     for(let n=0;n<firsts.length;n++){
+       const x=ordered[n],{r,limit}=x,at=r.bucket[i],price=r.p[i];
+       const known=limit>0&&price>0&&at>=x.at&&at<=t&&at>=(i>Three.mid?46800:34200)&&
+         (r.history||r.quality[i]===2);
+       // At the first seal the opening price can still refer to the auction.
+       // A conflicting print in that second cannot date a subsequent break.
+       if(!known||price>limit+.0001||x.dated&&at===x.at&&!Three.eq(price,limit))pattern+='?';
+       else if(!Three.eq(price,limit)){x.wasBroken=true;pattern+='b'}
+       else pattern+=x.wasBroken||opened.get(r.code)<at?'r':'s'
+     }
+     // Most consecutive samples share a status. Keep earlier states immutable.
+     if(pattern===key)return previous;
+     key=pattern;
+     const sealed=[],broken=[],resealed=[],unknown=[];
+     firsts.forEach((f,n)=>{
+       if(pattern[n]==='?')unknown.push(f);
+       else if(pattern[n]==='b')broken.push(f);
+       else{sealed.push(f);if(pattern[n]==='r')resealed.push(f)}
+     });
+     const known=sealed.length+broken.length;
+     const allBroken=broken.length>0&&broken.length===firsts.length;
+     // Require at least two confirmed breaks and half of *all* touches.
+     // Unknowns must neither inflate that fraction nor clear a prior alarm.
+     const triggered=broken.length>=2&&2*broken.length>=firsts.length;
+     const warning=triggered||!!(previous?.warning&&unknown.length);
+     let since=warning?previous?.since:null;
+     if(warning&&!since){
+       // The last cell is often still open. Date the crossing from the
+       // necessary quotes, not a later poll from an unrelated symbol.
+       const times=[];
+       for(let n=0;n<firsts.length;n++)if(pattern[n]==='b')times.push(ordered[n].r.bucket[i]);
+       times.sort((a,b)=>a-b);
+       since=stamp(times[Math.max(2,Math.ceil(firsts.length/2))-1])
+     }
+     const reason=!warning?'':(triggered?'后排首板 '+broken.length+'/'+firsts.length+' 只炸开 · '+
+       broken.map(f=>f.name).join('、'):'首板集体炸板未解除')+(unknown.length?' · '+unknown.length+' 只待核':'');
+     previous={sealed,broken,resealed,unknown,allBroken,warning,since,reason,
+       sealRate:known?100*sealed.length/known:null,breakRate:known?100*broken.length/known:null};
+     return previous
+   }
+ }
  function scan(title,rows,cores,market,s){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
    const yesterday=!!(s.prevDay&&s.prevDay<s.day&&market.hasYesterday);
@@ -7648,6 +7742,7 @@ const Cycle=(()=>{
        line:l,gaps:new Set((l.noHigh||[]).map(seconds)),verified:-Infinity}
    }):[];
    const ordered=candidates.filter(x=>Number.isFinite(x.at)).sort((a,b)=>a.at-b.at);
+   const qualityAt=boardQuality(ordered,market);
    const track=cores.map(r=>tracker(r,market,s));
    let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
    const end=seconds(market.latest);
@@ -7679,19 +7774,24 @@ const Cycle=(()=>{
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
      const level=Number(active.length>0)+Number(absent);
-     const relay=firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
+     const quality=qualityAt(firsts,i,t);
+     const relay=quality.sealed.length>0&&!quality.unknown.length&&!quality.warning&&
+       firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
      const fading=repaired.some(c=>c.known&&!c.above);
      const returning=level===0&&allKnown&&relay&&repaired.length>0&&!fading;
      const label=level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
+       quality.allBroken?'后排全炸':quality.warning?'首板集体炸板':quality.unknown.length?'首板封板待核':
        returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!ready?'首板待核':
        relay?'首板接力':repaired.length?'核心修复':firsts.length?'后排首板':'观察中';
      const names=active.map(c=>c.name).join('、');
      const reason=[names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
-     const state={level,label,reason,rule,checks,absent,firsts,relay,returning,ready,covered,allKnown};
+     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown};
      states.push(state);
-     const note=(kind,why,focus,time=t)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
-       j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:'')});
+     const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
+       j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
+     if(quality.warning&&!states[i-1]?.quality.warning)
+       note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
      const key=active.map(c=>c.code).join('/')+'|'+absent;
      if(level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){
        note(label,reason,active[0]?.code)
@@ -7699,11 +7799,12 @@ const Cycle=(()=>{
        if(returning&&!wasReturn)note('回流观察','核心撬板修复 · 组内后排首板接力',repaired[0].code);
        else if(wasRisk&&repaired.length&&states[i-1].checks.some(c=>c.risk))
          note('核心修复',repaired.map(c=>c.name).join('、')+'脱离跌停至少 1 个百分点满 60 秒',repaired[0].code);
-       else if(relay&&!wasRelay&&!fading)note('首板接力','后排已有 '+firsts.length+' 只首板',firsts.at(-1).code);
-       else if(!count&&firsts.length)note('后排首板',firsts[0].name+' 组内首板'+(firsts[0].dated?'':' · 首次观测'),firsts[0].code,seconds(firsts[0].time))
+       else if(relay&&!wasRelay&&!fading)note('首板接力','后排首板 '+quality.sealed.length+'/'+firsts.length+' 只在封',quality.sealed.at(-1).code);
+       else if(!count&&quality.sealed.includes(firsts[0]))note('后排首板',firsts[0].name+' 组内首板'+(firsts[0].dated?'':' · 首次观测'),firsts[0].code,seconds(firsts[0].time))
      }
-     lastKey=key;wasRisk=level>0;wasRelay=relay;
-     if(returning||level)wasReturn=returning
+     lastKey=key;wasRisk=level>0;
+     if(!quality.unknown.length||quality.warning)wasRelay=relay;
+     if(returning||level||quality.warning||quality.allBroken)wasReturn=returning
    }
    return {states,events,cores,rear,yesterday}
  }
@@ -7758,6 +7859,11 @@ const CyclePanel=(()=>{
    if(active!==key())load();
    const g=cycle.groups.get(theme),st=cycle.state(theme,top),{level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
+   const progressNow=RiskWatch.progress(theme,top),q=st.quality;
+   const checkpoint=progressNow&&progressNow.stage&&progressNow.age<progressNow.wait?
+     '<span class="followCheck" title="'+esc(progressNow.reason)+'">'+esc(progressNow.name)+' · '+progressNow.stage+' 秒观察　'+
+       (progressNow.unknown?'跟随待核':'后排 '+progressNow.up+' 涨 / '+progressNow.down+' 跌 · 可比 '+progressNow.n+' 只')+
+       '　'+Math.max(0,progressNow.wait-progressNow.age)+' 秒后核查</span>':'';
    const {lead,other,note,exit}=leaders(g);
    const danger=checks.filter(c=>c.risk),fixed=checks.filter(c=>c.repaired);
    const current=danger.find(c=>c.sealed)||danger[0];
@@ -7769,14 +7875,20 @@ const CyclePanel=(()=>{
    const early=Three.toSec(timeLabel(top))<35100;
    const rear=firsts.length?firsts.length+' 只'+(st.relay?' · 接力':''):absent?'未见'+(ready?'':' · 待复核'):
      early?'09:45 核查':'待核';
-   const decision=level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':pressure.length?'修复待核':st.label;
+   const board=firsts.length?' · 在封 '+q.sealed.length+' / 炸开 '+q.broken.length+
+     (q.resealed.length?' · 回封 '+q.resealed.length:'')+(q.unknown.length?' · 待核 '+q.unknown.length:''):'';
+   const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
+   const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
+   const decision=level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
+     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length?'修复待核':
+     st.returning||!expanding?st.label:'题材扩散';
    const personal=choice.stage==='fall'?'退潮禁做':choice.stage==='range'?'反弹不追':choice.stage==='shock'?'不做套利':'';
    const reminder=exit?other.name+' · 三进四退出':personal;
    bar.dataset.level=level;
-   bar.classList.toggle('underReview',!!pressure.length);
+   bar.classList.toggle('underReview',!!pressure.length||q.allBroken||q.warning||!!q.unknown.length);
    set('cycleBar','<strong>'+icon(level?'warning':'pulse',15)+decision+'</strong>'+
      '<span class="'+(danger.length?'warn':'')+'">核心 <b>'+esc(core)+'</b></span>'+
-     '<span class="'+(absent?'warn':'')+'">后排首板 <b>'+rear+'</b></span>'+
+     '<span class="'+(absent||q.warning||q.allBroken?'warn':'')+'">后排首板 <b>'+rear+board+'</b></span>'+checkpoint+
      pressure.map(r=>'<span class="cycleReminder">'+r.kind+(r.peer?' → '+esc(r.peer):'')+(r.unknown?' · 待核':'')+'</span>').join('')+
      (reminder?'<span class="cycleReminder">'+esc(reminder)+'</span>':'')+'<small>题材纪律 '+icon('right',13)+'</small>');
    if(!dialog.open)return;
@@ -7788,12 +7900,16 @@ const CyclePanel=(()=>{
    set('cycleChecks',checks.map(c=>item(c.name,c.risk?(!c.known?'未修复 · 待报价':c.sealed?'跌停未撬':c.holding?'修复计时 '+c.elapsed+' / 60 秒':'撬板 · 未达 1 个百分点'):!c.known?'待核':c.repaired?(c.above?'已修复':'修复后回落'):'未见跌停',c.risk||c.repaired&&!c.above?'warn':'')).join('')||'请在管理个股中指定核心');
    const hint=!g.yesterday?'等待昨封名单':!g.rear.length?'没有可核实的新首板候选':
      '可核 '+st.covered+' / '+g.rear.length+' 只 · '+rear;
-   set('cycleFirsts',firsts.map(f=>item(f.name,(f.dated?'':'观测于 ')+f.time)).join('')||
+   const rate=n=>n==null?'—':Number(n.toFixed(1))+'%';
+   const label=f=>q.unknown.includes(f)?'待核':q.broken.includes(f)?'炸开':q.resealed.includes(f)?'已回封':'在封';
+   set('cycleFirsts',firsts.length?'<p>封板率 '+rate(q.sealRate)+'　炸板率 '+rate(q.breakRate)+'</p>'+
+     firsts.map(f=>item(f.name,(f.dated?'':'观测于 ')+f.time+' · '+label(f),q.sealed.includes(f)?'':'warn')).join(''):
      '<p>'+esc(hint)+'</p>'+(g.yesterday&&g.rear.length?'<p>'+esc(g.rear.map(r=>r.name).join('、'))+'</p>':''));
    set('cycleLeaders',item('总龙',lead?.name||'待指定')+item('补涨龙',other?.name||'待指定')+
      '<p class="'+(exit?'warn':'')+'">'+esc(note)+'</p>');
-   $('cyclePressure').hidden=!pressure.length;
-   set('cyclePressure',pressure.map(r=>'<div><b>'+r.kind+'　'+esc(r.since)+'</b>　'+esc(r.reason)+(r.unknown?' · 待核':'')+'</div>').join(''));
+   $('cyclePressure').hidden=!pressure.length&&!progressNow&&!q.warning;
+   set('cyclePressure',(q.warning?'<div>'+esc(q.reason)+'</div>':'')+(progressNow?'<div>'+esc(progressNow.reason)+'</div>':'')+
+     pressure.map(r=>'<div><b>'+r.kind+'　'+esc(r.since)+'</b>　'+esc(r.reason)+(r.unknown?' · 待核':'')+'</div>').join(''));
    $('cyclePersonal').textContent=pressure.length&&choice.stage!=='fall'&&choice.stage!=='range'?
      '价格联动仍有风险，先核对核心和后排。手动选择的题材阶段和分流判断保留。':explain(st);
    $('cycleSave').textContent=saved?'阶段和资金分流按交易日、题材保存在本浏览器。角色在「管理个股」设置，沿用至同名题材。':'存储不可用，本次修改仅在当前页面有效。'
@@ -9069,13 +9185,15 @@ const Watch = (()=>{
      if(q&&!title.toLowerCase().includes(q)&&!match)continue;
      const relay=flows.state(title,top);
      const state=cycle.state(title,top);
-     const warning=state.level===2?'退潮 · 禁做':state.level?'仓位＜2成':state.returning?'回流观察':'';
+     const pressure=RiskWatch.forChart(title,top);
+     const warning=state.level===2?'退潮 · 禁做':state.level?'仓位＜2成':
+       state.quality.warning||state.quality.allBroken?state.label:pressure[0]?.kind||(state.returning?'回流观察':'');
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+state.level:match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(warning==='回流观察'?0:1)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
@@ -9382,7 +9500,8 @@ const PlanMonitor=(()=>{
    const cards=holdings.map(p=>{
      const {code,name,theme:area,positionSize,nextStrategy}=p;
      const risk=holdingActive?risks.get(code):null;
-     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top],latest=risk?.events.findLast(e=>e.i<=top);
+     const linked=risk&&RiskWatch.transmission(code,top);
+     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top]||linked,latest=risk?.events.findLast(e=>e.i<=top);
      const v=risk?compiled.byCode.get(code)?.v[top]:null;
      const price=risk?(num(v)?pct(v):'缺价'):'待开盘';
      const status=unknown?'风险待核':warning?'严重警告':latest?'曾预警 '+latest.time.slice(0,5):'';
@@ -9391,7 +9510,7 @@ const PlanMonitor=(()=>{
        '<button data-holding="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(name+' '+code+' · '+(area||'持仓处理计划')+' · 点击定位分时')+'">'+
        '<strong>'+esc(name)+'</strong>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
        '<b class="num '+sign(v)+'">'+price+'</b></button>'+
-       '<div class="heldMeta">'+(latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
+       '<div class="heldMeta">'+(warning===linked&&linked?linkButton(code,linked):latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
        '<button data-holding-info="'+code+'" aria-expanded="'+(details===code)+'" aria-label="'+esc(name)+'处理策略" title="'+esc(note)+'"><span>'+esc(note)+'</span>'+icon('chev',14)+'</button></div></div>'
    }).join('');
    const selected=holdings.find(p=>p.code===details);
@@ -9406,6 +9525,10 @@ const PlanMonitor=(()=>{
        (notes?'<dl>'+notes+'</dl>':'<span>暂未填写处理策略</span>')+'</div>':''));
    if(offset&&$('heldList'))$('heldList').scrollLeft=offset
  }
+ function linkButton(code,signal){
+   return '<button data-transmission="'+code+'" title="'+esc(signal.theme+' · '+signal.reason)+'">'+
+     icon('warning',13)+(signal.unknown?'风险待核':'风险传导')+'</button>'
+ }
  function draw(){
    const pending=!historical&&s.day===Watch.day;
    drawHoldings(pending);
@@ -9415,7 +9538,8 @@ const PlanMonitor=(()=>{
    const date=rows[0].executionDay||(!pending?s.day:'');
    const cards=rows.map((p,index)=>{
      const {code,name,theme:area,type}=p,risk=applies(p.executionDay)?risks.get(code):null;
-     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top],latest=risk?.events.findLast(e=>e.i<=top);
+     const linked=risk&&RiskWatch.transmission(code,top);
+     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top]||linked,latest=risk?.events.findLast(e=>e.i<=top);
      const val=risk?compiled.byCode.get(code)?.v[top]:null;
      const price=risk?(num(val)?pct(val):'缺价'):'待开盘';
      const label=type?.match(/^Plan\s*([A-Z0-9])$/i)?.[1]||String(index+1);
@@ -9427,7 +9551,7 @@ const PlanMonitor=(()=>{
        '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong>'+
        '<b class="num '+sign(val)+'">'+price+'</b></button>'+
        '<div class="planMeta"><span>'+esc(warning?.theme||area||code)+'</span>'+
-       (latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
+       (warning===linked&&linked?linkButton(code,linked):latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
         '<small>'+(area?code:'')+'</small>')+'</div></div>'
    }).join('');
    set('plans','<div class="planHeading">'+icon('focus',20)+'<h2>交易计划</h2><small>'+
@@ -9556,9 +9680,9 @@ const PositionRisk=(()=>{
 })();
 
 // Comparison of observed review names only. Relative price changes cannot
-// establish a transfer of capital. Neither warning changes the cycle rules.
+// establish a transfer of capital. These warnings leave cycle rules intact.
 const ThemeRisk=(()=>{
- const eps=1e-9,diversion='疑似分流',failure='疑似假修复';
+ const eps=1e-9,diversion='疑似分流',failure='疑似假修复',isolated='孤立拉升',crash='退潮加速';
  const at=(r,i)=>r.history?Three.at(i):r.bucket[i];
  // A tape stores changes only. Elsewhere require a sampled price, never
  // a minute close or the drawing layer's extended value.
@@ -9613,77 +9737,135 @@ const ThemeRisk=(()=>{
    }
    if(g.out)add(g,i,g.out)
  }
- const follows=(p,b)=>p-b>=.02-eps&&Three.pct(p,b)>=Relay.follow-eps;
- function startWatch(g,e,i,end){
+ const follows=(p,b,dir)=>dir*(p-b)>=.02-eps&&dir*Three.pct(p,b)>=Relay.follow-eps;
+ function startWatch(g,e,i,end,wait){
    const lead=g.cores.find(r=>r.code===e.c),start=Three.toSec(e.time);
    const k=Three.index(Three.hms(start-e.span),true);
    if(!lead||!observed(lead,k)||!observed(lead,i)||k<=Three.mid&&i>Three.mid)return null;
-   const low=lead.p[k],price=lead.p[i];
-   if(!(price>low))return null;
-   const weak=Number.isFinite(lead.v[k])&&lead.v[k]<=-2+eps;
-   if(!weak&&movement(g.rows,k,end)?.flag!=='同步回落')return null;
+   const base=lead.p[k],price=lead.p[i],dir=e.kind==='核心急跌'?-1:1;
+   if(!((price-base)*dir>0))return null;
+   const weak=dir>0&&(Number.isFinite(lead.v[k])&&lead.v[k]<=-2+eps||movement(g.rows,k,end)?.flag==='同步回落');
    const rear=[];
    for(const r of g.rear){
      if(!observed(r,k)||!observed(r,i))continue;
-     // Simultaneous strength counts as support if retained. Requiring a
-     // second rise from such names would label a broad rebound a failure.
-     rear.push({r,base:follows(r.p[i],r.p[k])?r.p[k]:r.p[i]})
+     // Retain simultaneous moves. A rear stock bouncing off a low that
+     // still meets the decline threshold must not count on both sides.
+     const before=r.p[k],current=r.p[i];
+     rear.push({r,before,current,initial:follows(current,before,1)?1:follows(current,before,-1)?-1:0})
    }
-   const minimum=Math.max(2,Math.ceil(g.rear.length/2));
-   if(rear.length<minimum)return null;
-   return {lead,start,last:start,half:(price+low)/2,rear,minimum,needed:Math.max(2,Math.ceil(g.rear.length/3))}
+   const total=g.rear.length,minimum=Math.max(2,Math.ceil(total/2));
+   return {lead,start,last:start,dir,weak,half:(price+base)/2,rear,total,minimum,
+     needed:Math.max(2,Math.ceil(total/3)),wait:dir<0?Relay.windowSec:wait}
  }
  function evidence(w,i,after){
-   if(!observed(w.lead,i)||at(w.lead,i)<after)return null;
-   let n=0,up=0;
-   for(const {r,base} of w.rear){
+   const known=observed(w.lead,i)&&at(w.lead,i)>=after;
+   let n=0,up=0,down=0,time=known?at(w.lead,i):0;
+   for(const {r,before,current,initial} of w.rear){
      if(!observed(r,i)||at(r,i)<after)continue;
-     n++;
-     if(follows(r.p[i],base))up++
+     n++;time=Math.max(time,at(r,i));
+     const p=r.p[i];
+     if(initial&&follows(p,before,initial)){
+       if(initial>0)up++;else down++
+     }else if(follows(p,current,1))up++;
+     else if(follows(p,current,-1))down++
    }
-   if(n<w.minimum)return null;
-   const held=w.lead.p[i]>=w.half-eps;
-   return {n,up,held,ok:held&&up>=w.needed}
+   const held=known&&(w.lead.p[i]-w.half)*w.dir>=-eps;
+   const unknown=!known||n<w.minimum;
+   // Even a sample covering half the group can be inconclusive if all
+   // missing rear names together could still supply the required breadth.
+   const ambiguous=w.dir>0&&held&&up<w.needed&&up+w.total-n>=w.needed;
+   return {n,up,down,held,unknown,ambiguous,time,ok:!unknown&&held&&up>=w.needed}
+ }
+ // Progress is descriptive only. In particular the 15/30 second checks
+ // do not emit a second alert or change the user's confirmation window.
+ function progress(g,w,i,now,p){
+   const {lead,start,dir,wait,total,needed,minimum}=w,{up,down,n,held}=p;
+   const unknown=p.unknown||p.ambiguous;
+   const age=now-start,stage=age>=30?30:age>=15?15:0;
+   const kind=unknown?'跟随待核':dir<0?(held&&down>=minimum?crash:'跟跌观察'):
+     p.ok?'跟涨扩散':stage&&held&&down>=minimum?isolated:'跟随观察';
+   const reason=lead.name+(dir>0?'急涨':'急跌')+'后 '+age+' 秒 · '+
+     (unknown?(w.invalid?'采样中断，跟随待核':'后排可核 '+n+'/'+total+'，跟随待核'):'跟涨 '+up+' · 跟跌 '+down+' · 可比 '+n+' 只'+
+       (!held?' · 核心回吐过半':''));
+   g.progress[i]={kind,focus:lead.code,name:lead.name,dir,age,wait,stage,up,down,n,total,
+     needed:dir>0?needed:minimum,held,unknown,reason}
+ }
+ function accelerate(g,w,i,now,p,events){
+   if(p.unknown||!p.held||p.down<w.minimum)return;
+   const reason=w.lead.name+'急跌，后排 '+p.down+'/'+p.n+' 同步下跌至少 '+Relay.follow+'%';
+   const risk={kind:crash,focus:w.lead.code,peer:'',reason,unknown:false,since:g.crash?.since};
+   if(!g.crash)emit(g,i,now,risk,events);
+   g.crash=risk;g.fall=w;g.easing=null
+ }
+ function confirm(g,w,i,now,p,events){
+   // Silence is not divergence. For a non-rebound, require a sustained
+   // drop in at least half of the entire rear roster, with the core up.
+   const {up,down,n,held}=p;
+   if(p.ok){
+     if(g.bad){g.reference=w;g.recovered=null}
+     return
+   }
+   const kind=w.weak?failure:isolated;
+   if(kind===isolated&&(!held||w.falling==null||now-w.falling<15||g.bad?.kind===failure))return;
+   // Missing names might complete the quorum. A verified reversal of the
+   // lead itself remains independent of the exact number of followers.
+   if(p.ambiguous)return;
+   const reason=w.lead.name+'急涨后 '+(now-w.start)+' 秒，后排 '+up+'/'+n+' 跟涨'+
+     (kind===isolated?' · '+down+' 只走低':!held?' · 核心回吐过半':' · 未达 '+w.needed+' 只');
+   const risk={kind,focus:w.lead.code,peer:'',reason,unknown:false,since:g.bad?.since};
+   if(g.bad?.kind!==kind)emit(g,i,now,risk,events);
+   g.bad=risk;g.reference=w;g.recovered=null
  }
  function repair(g,i,now,end,wait,events){
    const e=g.starts.get(i);
+   if(e&&Three.toSec(e.time)<=now){
+     const w=startWatch(g,e,i,end,wait);
+     if(w)g.watches.push(w)
+   }
    // Users can choose a longer window than Relay's 90-second cooldown.
    // A second impulse must not postpone the first one's check.
-   for(let n=g.watches.length-1;n>=0;n--){
+   for(let n=0;n<g.watches.length;n++){
      const w=g.watches[n];
-     const due=w.start+wait;
+     const due=w.start+w.wait;
      // A blank observation window is not proof that the rear did not
      // participate. Allow one missed poll, not an entire feed outage.
-     if(now>due+6||now-w.last>6)g.watches.splice(n,1);
-     else{
-       const proof=evidence(w,i,now>=due?due:w.start);
-       if(proof)w.last=now;
-       if(now>=due&&proof){
-         g.watches.splice(n,1);
-         if(!proof.ok){
-           const reason=w.lead.name+'急涨后 '+(now-w.start)+' 秒，后排 '+proof.up+'/'+proof.n+' 跟涨'+
-             (!proof.held?' · 核心回吐过半':' · 未达 '+w.needed+' 只');
-           const risk={kind:failure,focus:w.lead.code,peer:'',reason,unknown:false,since:g.bad?.since};
-           if(!g.bad)emit(g,i,now,risk,events);
-           g.bad=risk;g.reference=w;g.recovered=null
-         }else if(g.bad){
-           // A later, independently verified rebound can also repair an
-           // earlier one. Keep the same confirmation interval.
-           g.reference=w;g.recovered=null
-         }
-       }
+     if(now>due+6){g.watches.splice(n--,1);continue}
+     const proof=evidence(w,i,now>=due?due:w.start);
+     const tick=proof.unknown?now:Math.min(now,proof.time);
+     if(tick-w.last>6)w.invalid=true;
+     if(w.invalid)proof.unknown=true;
+     progress(g,w,i,tick,proof);
+     if(proof.unknown){
+       w.falling=null;
+       if(w.invalid&&tick>=due)g.watches.splice(n--,1);
+       continue
+     }
+     w.last=tick;
+     if(w.dir<0){
+       // A fresh selloff needs a fresh lead after the old one reverses.
+       if(!proof.held){g.watches.splice(n--,1);continue}
+       accelerate(g,w,i,tick,proof,events)
+     }else if(proof.held&&!proof.ambiguous&&proof.down>=w.minimum&&proof.up<w.needed)w.falling??=tick;
+     else w.falling=null;
+     if(tick>=due){
+       g.watches.splice(n--,1);
+       if(w.dir>0)confirm(g,w,i,tick,proof,events)
      }
    }
-   if(e){
-     const w=startWatch(g,e,i,end);
-     if(w)g.watches.push(w)
+   if(g.crash){
+     const w=g.fall,p=evidence(w,i,w.start);
+     const uncertain=p.unknown||p.held&&p.down<w.minimum&&p.down+w.total-p.n>=w.minimum;
+     if(uncertain||p.held&&p.down>=w.minimum)g.easing=null;
+     else g.easing??=p.time;
+     if(g.easing!=null&&p.time-g.easing>=15)g.crash=g.fall=null;
+     else add(g,i,{...g.crash,unknown:uncertain,reason:g.crash.reason+(g.easing!=null?' · 缓解待确认':'')})
    }
    if(!g.bad)return;
    const proof=evidence(g.reference,i,g.reference.start);
-   if(!proof?.ok)g.recovered=null;
-   else g.recovered??=now;
-   if(g.recovered!=null&&now-g.recovered>=15){g.bad=g.reference=null;return}
-   add(g,i,{...g.bad,unknown:!proof,reason:g.bad.reason+(proof?.ok?' · 跟随恢复待确认':'')})
+   if(!proof.ok)g.recovered=null;
+   else g.recovered??=proof.time;
+   if(g.recovered!=null&&proof.time-g.recovered>=15){g.bad=g.reference=null;return}
+   add(g,i,{...g.bad,unknown:proof.unknown||proof.ambiguous,reason:g.bad.reason+(proof.ok?' · 跟随恢复待确认':'')})
  }
  function compile(market,flows,config={}){
    const gap=config.gap>0?+config.gap:1.5,wait=config.wait>0?+config.wait:60;
@@ -9691,13 +9873,13 @@ const ThemeRisk=(()=>{
    for(const [theme,sets] of market.groups){
      const rows=sets[3];
      if(!rows)continue;
-     const flow=flows?.groups?.get(theme),cores=flow?.cores||[],states=[],starts=new Map();
+     const flow=flows?.groups?.get(theme),cores=flow?.cores||[],states=[],progress=[],starts=new Map();
      // Relay events' i values may refer to a coarser display clock.
-     for(const e of flow?.events||[])if(e.kind==='核心急涨')starts.set(Three.index(e.time,true),e);
+     for(const e of flow?.events||[])if(e.kind==='核心急涨'||e.kind==='核心急跌')starts.set(Three.index(e.time,true),e);
      const coreIds=new Set(cores.map(r=>r.code));
      const rear=rows.filter(r=>!coreIds.has(r.code));
-     groups.set(theme,{states});
-     list.push({theme,rows,states,cores,rear,starts,ids:new Set(rows.map(r=>r.code)),pairs:[],watches:[]})
+     groups.set(theme,{states,progress});
+     list.push({theme,rows,states,progress,cores,rear,starts,ids:new Set(rows.map(r=>r.code)),pairs:[],watches:[]})
    }
    for(const g of list)for(const peer of list)if(g!==peer){
      const overlap=g.rows.some(r=>peer.ids.has(r.code));
@@ -9711,7 +9893,7 @@ const ThemeRisk=(()=>{
      for(const g of list)if(g.pairs.length)g.move=movement(g.rows,i,end);
      for(const g of list){
        if(i===Three.mid+1){
-         g.watches.length=0;g.recovered=g.clear=null;
+         g.watches.length=0;g.recovered=g.clear=g.easing=null;
          for(const p of g.pairs)p.start=null
        }
        split(g,i,now,end,gap,events);
@@ -9723,7 +9905,373 @@ const ThemeRisk=(()=>{
  return {compile}
 })();
 
-// Four independent checks. The display cursor may lag the native 3s clock.
+// Use the exchange clocks of the actual participants. A peer or a rear
+// constituent can complete a signal after the global market clock advances.
+const RiskLink=(()=>{
+ function fresh(e,market,prior,times){
+   if(e.time>prior.latest)return true;
+   const ids=e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
+     .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
+   const start=Three.at(Three.index(e.time,true))-2;
+   return ids.some(c=>{
+     const before=prior.times.get(c),after=times.get(c);
+     return before&&after&&after>before&&before<e.time&&Three.toSec(after)>=start
+   })
+ }
+ // A rapid fall is separate from the hard floor rule. Keep it until half
+ // the impulse has been regained for 15 observed seconds. Gaps reset the hold.
+ function scan(market,flows,cycle,themes,plans,risks){
+   const groups=new Map(),events=[];
+   for(const [title,flow] of flows.groups){
+     const members=[...plans.values()].filter(p=>risks.get(p.code)?.themes.includes(title));
+     if(!members.length)continue;
+     const starts=new Map(),falling=new Map(),states=[];
+     for(const e of flow.events)if(e.kind==='核心急跌')starts.set(Three.index(e.time,true),e);
+     let since='',wasSevere=false;
+     for(let i=0;i<=market.end;i++){
+       const t=Math.min(Three.at(i),Three.toSec(market.latest)),now=Three.hms(t);
+       const lead=starts.get(i);
+       if(lead){
+         const r=market.byCode.get(lead.c),price=r.p[i];
+         if(price>0)falling.set(lead.c,{r,lead,half:(price+price/(1+lead.rate/100))/2})
+       }
+       const causes=[];
+       for(const [c,f] of falling){
+         const {r,lead,half}=f;
+         const valid=r.p[i]>0&&(r.history&&r.bucket[i]>=(i>Three.mid?46800:34200)||r.quality[i]===2);
+         const at=r.history?t:r.bucket[i];
+         if(!valid||r.p[i]<half||at-f.last>6)f.start=null;
+         if(valid&&r.p[i]>=half){
+           f.start??=at;
+           if(at-f.start>=15){falling.delete(c);continue}
+         }
+         if(valid)f.last=at;
+         causes.push({kind:'核心急跌',focus:c,unknown:!valid,since:lead.time,
+           reason:r.name+' '+lead.span+' 秒 '+lead.rate.toFixed(2)+'%'+(f.start!=null?' · 回升待确认':'')})
+       }
+       const a=cycle.native.state(title,i),q=a.quality;
+       if(q?.warning)causes.push({kind:'首板集体炸板',since:q.since,reason:q.reason,unknown:!!q.unknown.length});
+       const pressure=themes.groups.get(title)?.states[i]||[];
+       const floors=a.checks.filter(c=>c.risk);
+       // Several simultaneous drops among leaders represent one type of
+       // evidence. A floor in a different leader supplies a second source.
+       const weak=causes.find(c=>c.kind==='核心急跌');
+       const floor=floors.find(c=>c.code!==weak?.focus)||(!weak&&floors[0]);
+       const evidence=[weak,floor&&{kind:'核心跌停',focus:floor.code,unknown:!floor.known,reason:floor.name+'跌停未修复'},
+         causes.find(c=>c.kind==='首板集体炸板'),...pressure].filter(Boolean);
+       const severe=evidence.length>=2||pressure.some(r=>r.kind==='退潮加速');
+       if(severe){
+         since=since||now;
+         const reason=evidence.map(r=>r.reason).join(' · ');
+         const signal={kind:'风险传导',focus:evidence.find(r=>r.focus)?.focus,reason,since,unknown:evidence.some(r=>r.unknown)};
+         causes.unshift(signal);
+         if(!wasSevere&&!signal.unknown&&a.level!==2)events.push({...signal,theme:title,i,time:now})
+       }else since='';
+       wasSevere=severe&&(wasSevere||!causes[0].unknown);
+       if(causes.length)states[i]=causes
+     }
+     groups.set(title,{states,members})
+   }
+   return {groups,events}
+ }
+ return {fresh,scan}
+})();
+
+// Evaluate negative events on their source clock, independent of chart zoom.
+// A complete tape stores changes only. Sparse quotes need continuous coverage.
+const RiskStats=(()=>{
+ const spans=[1,3,5],storageKey='theme-radar.risk-stats.v1',retention=60;
+ const seconds=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(t)?Three.toSec(t):NaN;
+ const session=t=>t>=34200&&t<=41400?[34200,41400]:t>=46800&&t<=54000?[46800,54000]:null;
+ const mean=(sum,n)=>n?sum/n:null;
+ function quotes(row,cutoff){
+   const points=[];
+   for(const q of row?.raw||[]){
+     if(q.source==='分钟价'||q.source==='盘中采样'||!Number.isFinite(q.price)||q.price<=0)continue;
+     const t=seconds(q.time);
+     if(t<=cutoff&&session(t))points.push({t,p:q.price})
+   }
+   points.sort((a,b)=>a.t-b.t);
+   return {points,complete:!!row?.history}
+ }
+ // Last observation at or before the alert. Do not substitute a future price,
+ // the carried chart line or the last trade of the morning for an afternoon quote.
+ function startIndex(points,t){
+   let lo=0,hi=points.length;
+   while(lo<hi){
+     const mid=(lo+hi)>>1;
+     if(points[mid].t<=t)lo=mid+1;else hi=mid
+   }
+   return lo-1
+ }
+ const blank=(minutes,status)=>({minutes,status,drawdown:null,seconds:null});
+ function measure(data,t,cutoff,row){
+   const bounds=session(t);
+   if(!bounds)return spans.map(m=>blank(m,'short'));
+   const {points,complete}=data,index=startIndex(points,t),start=points[index];
+   if(start&&start.t>=bounds[0]&&(complete||t-start.t<=3))row.price=start.p;
+   let peak=row.price,dd=0,hit=null,k=index+1,last=start?.t,gap=false;
+   return spans.map(minutes=>{
+     const end=t+minutes*60;
+     if(end>bounds[1])return blank(minutes,'short');
+     if(row.price==null)return blank(minutes,'missing');
+     while(k<points.length&&points[k].t<=end){
+       const {t:at,p}=points[k++];
+       if(!complete&&at-last>6)gap=true;
+       last=at;
+       peak=Math.max(peak,p);
+       dd=Math.max(dd,100*(peak-p)/peak);
+       // A further 1% decline is measured from the alert price, not a
+       // subsequent high. Only fully observed five-minute tests count.
+       if(hit==null&&p<=row.price*.99+1e-9)hit=at-t
+     }
+     if(gap||!complete&&Math.min(cutoff,end)-last>(end<=cutoff?3:6))return blank(minutes,'missing');
+     if(end>cutoff)return blank(minutes,'pending');
+     return {minutes,status:'ok',drawdown:dd,seconds:hit}
+   })
+ }
+ function compile(market,events,{day,asof=market.latest,missing=0}={}){
+   const cutoff=Math.min(seconds(asof),seconds(market.latest),54000);
+   const windows=spans.map(minutes=>({minutes,n:0,avg:null,worst:null,missing:0,pending:0,short:0}));
+   const lead={n:0,hits:0,avg:null},fake={n:0,hits:0},rows=[];
+   const times=new Map(),repeats=new Map(),cache=new Map();
+   let duplicates=0,unpriced=0,elapsed=0;
+   const sorted=[];
+   for(const e of events){
+     const t=seconds(e.time);
+     if(!e.static&&e.kind&&t>=33900&&t<=cutoff&&(!e.day||e.day===day))sorted.push({e,t})
+   }
+   sorted.sort((a,b)=>a.t-b.t);
+   for(const {e,t} of sorted){
+     const kind=e.kind,code=e.c||e.focus||'',theme=e.theme||'';
+     // The same stock may appear in different themes. Measure it once per
+     // fixed 60-second window; keep every distinct category and escalation.
+     const key=kind+'/'+(code||theme||e.name||'');
+     const duplicate=t-times.get(key)<60;
+     const stock=code&&market.byCode.get(code);
+     const row={kind,code,theme,name:stock?.name||e.name||'',time:Three.hms(t),duplicate,price:null};
+     rows.push(row);
+     if(duplicate){
+       duplicates++;
+       repeats.set(kind,(repeats.get(kind)||0)+1);
+       row.windows=spans.map(m=>blank(m,'duplicate'));
+       continue
+     }
+     times.set(key,t);
+     if(!code){
+       unpriced++;
+       row.windows=spans.map(m=>blank(m,'unpriced'));
+       continue
+     }
+     if(!cache.has(code))cache.set(code,quotes(stock,cutoff));
+     row.windows=measure(cache.get(code),t,cutoff,row);
+     row.windows.forEach(({status,drawdown,seconds},i)=>{
+       const w=windows[i];
+       if(status!=='ok'){w[status]++;return}
+       w.n++;w.avg=(w.avg||0)+drawdown;w.worst=Math.max(w.worst||0,drawdown);
+       if(w.minutes!==5)return;
+       if(kind==='快速下杀'){
+         lead.n++;
+         if(seconds!=null){lead.hits++;elapsed+=seconds}
+       }else if(kind==='疑似假修复'){
+         fake.n++;
+         if(seconds!=null)fake.hits++
+       }
+     })
+   }
+   for(const w of windows)w.avg=mean(w.avg,w.n);
+   lead.avg=mean(elapsed,lead.hits);
+   const repeatKinds=Array.from(repeats,([kind,count])=>({kind,count})).sort((a,b)=>b.count-a.count);
+   return {day,asof:Number.isFinite(cutoff)?Three.hms(cutoff):'',closed:cutoff===54000,total:rows.length,
+     unique:rows.length-duplicates,duplicates,repeatKinds,windows,lead,fake,unpriced,
+     missing:windows[2].missing,pending:windows[2].pending,short:windows[2].short,gaps:missing,rows}
+ }
+ const count=n=>Number.isSafeInteger(n)&&n>=0;
+ const metric=n=>n===null||Number.isFinite(n)&&n>=0;
+ function valid(r){
+   return !!r&&r.closed===true&&r.asof==='15:00:00'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&
+     Number.isFinite(Date.parse(r.day))&&new Date(r.day).toISOString().startsWith(r.day)&&
+     [r.total,r.unique,r.duplicates,r.missing,r.pending,r.short,r.gaps,r.unpriced,
+       r.lead?.n,r.lead?.hits,r.fake?.n,r.fake?.hits].every(count)&&metric(r.lead.avg)&&
+     Array.isArray(r.windows)&&r.windows.length===3&&r.windows.every((w,i)=>w?.minutes===spans[i]&&
+       [w.n,w.missing,w.pending,w.short].every(count)&&metric(w.avg)&&metric(w.worst))&&
+     Array.isArray(r.repeatKinds)&&r.repeatKinds.every(v=>typeof v?.kind==='string'&&count(v.count))
+ }
+ function history(){
+   try{
+     const list=JSON.parse(localStorage.getItem(storageKey)||'[]');
+     return list.filter(valid).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,retention)
+   }catch{return []}
+ }
+ // Persist only aggregate numbers, dates and repeated signal categories.
+ // The caller must opt in on a completed live session, never on an archive.
+ function save(report){
+   if(!valid(report))return false;
+   try{
+     const {rows,...summary}=report;
+     const list=history().filter(r=>r.day!==summary.day);
+     list.push(summary);
+     const data=JSON.stringify(list.sort((a,b)=>b.day.localeCompare(a.day)).slice(0,retention));
+     if(localStorage.getItem(storageKey)!==data)localStorage.setItem(storageKey,data);
+     return true
+   }catch{return false}
+ }
+ return {compile,save,history}
+})();
+
+// Health follows the exchange timestamp, even while the chart is rewound.
+// Historical reports are cursor-bounded and never write the live ledger.
+const RiskReport=(()=>{
+ let data=null,health=null,stale=new Set(),key='',tab='feed',saved=null;
+ const waiting=new Map();
+ const unique=rows=>[...new Map(rows.map(r=>[r.code,r])).values()];
+ function update(input){
+   data=input;
+   if(!data){health=null;$('feedAlert').hidden=true;return}
+   const {market,plans,flows}=input;
+   const people=[...plans.values()];
+   data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
+     ['核心',unique([...flows.groups.values()].flatMap(g=>g.cores))]];
+   data.roster=unique([...data.pools.flatMap(x=>x[1]),...[...market.groups.values()].flatMap(g=>g[3])]);
+   const session=s.day+'/'+!!historical;
+   if(key!==session){key=session;stale.clear();waiting.clear();saved=null}
+ }
+ function check(now,i){
+   const {market,pools,cycle}=data;
+   const live=!historical&&s.day===now.day&&now.active;
+   const time=Three.hms(Math.min(Three.at(i),Three.toSec(market.latest)));
+   const status=new Map(),lost=[];
+   for(const r of data.roster){
+     const line=s.lines[r.code],row=market.byCode.get(r.code),age=live?Guard.quoteAge(now,s.day,line?.time):null;
+     if(age!==Infinity)waiting.delete(r.code);
+     else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
+     const delayed=age!=null&&age>=Guard.staleAfter&&
+       (age!==Infinity||Date.now()-waiting.get(r.code)>=Guard.staleAfter*1000);
+     const quoted=row?.p[i]>0&&(row.history&&row.bucket[i]>=(i>Three.mid?46800:34200)||row.quality[i]===2);
+     const usable=age!=null?age<=6&&line?.time&&!!row?.base:quoted;
+     const why=age===Infinity?'等待本时段报价':delayed?'停更 '+age+' 秒':
+       usable?'可核':age!=null?'延迟 '+age+' 秒':row?.p[i]>0?'缺秒级报价':'缺价';
+     status.set(r.code,{name:r.name,code:r.code,usable,delayed,why})
+   }
+   const buckets=pools.map(([label,list])=>{
+     const rows=list.map(p=>status.get(p.code));
+     for(const r of rows)if(r.delayed&&!stale.has(r.code)){
+       stale.add(r.code);lost.push({...r,label})
+     }
+     return {label,rows,good:rows.filter(r=>r.usable).length}
+   });
+   for(const c of stale)if(!status.get(c)?.delayed)stale.delete(c);
+   if(lost.length){
+     const first=lost[0],name=first.name+(lost.length>1?'等 '+lost.length+' 只':'');
+     presentAlerts([{kind:'报价停更',time:now.time,name,planLabel:first.label+'监测',type:'guard',
+       reason:first.why+' · 已有风险保留，点行情完整度核查'}])
+   }
+   const groups=[...cycle.groups].map(([title,g])=>{
+     const a=g.states[i],known=g.rear.length&&g.yesterday;
+     const board=!known?'无可核候选':a.firsts.length?'已触 '+a.firsts.length+' 只':
+       a.absent?'未见首板':time<'09:45:00'?'09:45 核查':'首板待核';
+     const pending=!known||!a.ready&&!a.firsts.length||a.quality.unknown.length>0;
+     return {title,board,pending,detail:a.covered+'/'+g.rear.length+' 后排可核',
+       missing:data.market.groups.get(title)[3].map(r=>status.get(r.code)).filter(r=>!r.usable)}
+   });
+   const late=unique(buckets.flatMap(b=>b.rows.filter(r=>r.delayed)));
+   return {buckets,groups,time,gaps:[...status.values()].filter(r=>!r.usable).length,
+     late,delayed:late.length}
+ }
+ function report(){
+   if(data.cached?.asof===health.time)return data.cached;
+   const {market,flows,cycle,risks,log}=data;
+   if(!data.events){
+     const moves=[];
+     for(const r of data.roster){
+       const row=market.byCode.get(r.code);
+       if(row)moves.push(...Velocity.scan(row,s.lines[r.code]||{},Three,market.end,market.latest).events)
+     }
+     const all=[...market.events,...moves,...flows.events,...cycle.events,...log,...[...risks.values()].flatMap(r=>r.events)];
+     const members=new Set(data.roster.map(r=>r.code));
+     data.events=all.filter(e=>signalStyle(e.kind).risk&&(!e.c||members.has(e.c)))
+   }
+   return data.cached=RiskStats.compile(market,data.events,{day:s.day,asof:health.time,missing:health.gaps})
+ }
+ const percent=v=>v==null?'—':v.toFixed(2)+'%';
+ const ratio=(n,d)=>d?n+'/'+d:'—';
+ const line=(label,val,alarm=false)=>'<div class="reportLine'+(alarm?' incomplete':'')+'"><span>'+esc(label)+'</span><b>'+esc(val)+'</b></div>';
+ function feed(){
+   return '<p>持仓、交易计划与核心按代码分别核对。交易中以个股报价为准，超过 6 秒待核，满 15 秒单独提醒。午休和非交易时段不报停更。</p>'+
+     health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
+       rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
+     '<h3>后排首板核查</h3><p>核对日内最高价用于判断是否触板。下方另列当前缺秒级报价的组内股票，含核心。</p>'+
+     health.groups.map(g=>line(g.title+' · '+g.detail,g.board,g.pending)+
+       (g.missing.length?'<p class="incomplete">秒级待核　'+esc(g.missing.map(r=>r.name).join('、'))+'</p>':'')).join('')+
+     '<p>已确认的风险在缺数时保留。分钟收盘价和图表延长线不能替代秒级数据。</p>'
+ }
+ function summary(r){
+   const lead=r.lead,fake=r.fake;
+   return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
+     '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
+     r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
+     line('急杀后再跌 ≥1%　命中 / 可核',ratio(lead.hits,lead.n))+
+     line('急杀预警平均提前量',lead.avg==null?'—':lead.avg.toFixed(1)+' 秒')+
+     line('疑似假修复后再跌 ≥1%',ratio(fake.hits,fake.n))+
+     line('60 秒内重复',r.duplicates+' 条')+
+     (r.repeatKinds.length?'<p>'+esc(r.repeatKinds.map(v=>v.kind+' '+v.count).join('　'))+'</p>':'')+
+     '<p>5 分钟窗口中，缺报价 '+r.missing+' 条，待满时 '+r.pending+' 条，交易时段不足 '+r.short+' 条。另有 '+r.unpriced+' 条未指定个股。截点缺秒级报价 '+r.gaps+' 只。</p>'
+ }
+ function stats(){
+   const r=report();
+   const label={missing:'缺数',pending:'待满时',short:'时段不足',unpriced:'无个股',duplicate:'重复'};
+   return summary(r)+'<p>复盘组及关联持仓、计划的负面信号，按数据重算。同股同类 60 秒内只计首条。回撤为窗口内从高点到随后低点的最大跌幅。再跌按预警价起算，限随后 5 分钟，平均用时只统计命中样本。</p>'+
+     '<h3>信号明细　·　5 分钟最大回撤</h3>'+
+     (r.rows.slice().reverse().map(x=>line(x.time+'　'+(x.name||x.theme)+' · '+x.kind,
+       label[x.windows[2].status]||percent(x.windows[2].drawdown))).join('')||'<p>当前时点尚无负面记录。</p>')
+ }
+ function render(){
+   if(!health)return;
+   const history=tab==='history';
+   $('reportDate').textContent=history?'本机汇总 · 最近 60 个交易日':
+     s.day+'　'+health.time+(historical?'　档案回放 · 按当前复盘名单重算':seek!=null?'　风控跟随最新行情':'　最新可用行情');
+   const list=history?RiskStats.history():[];
+   set('reportContent',history?'<p>当日收盘数据到达时，本页在浏览器保存汇总。回放不写入，个股明细不上传。</p>'+
+     (saved===false?'<p class="incomplete">本机存储不可用，本次未保存。</p>':'')+
+     (list.map(r=>'<details><summary>'+esc(r.day)+'　'+r.unique+' 条 · 5 分钟可核 '+r.windows[2].n+' 条</summary>'+summary(r)+'</details>').join('')||'<p>还没有收盘记录。</p>'):tab==='feed'?feed():stats())
+ }
+ function draw(now){
+   $('riskTools').hidden=!data;
+   if(!data)return;
+   const i=historical&&top<max?Three.index(times[top]):data.market.end;
+   health=check(now,i);
+   const banner=$('feedAlert');
+   banner.hidden=!health.delayed;
+   if(health.delayed)banner.textContent='报价停更 · '+health.late.slice(0,2).map(r=>r.name).join('、')+
+     (health.delayed>2?'等 '+health.delayed+' 只':'')+'　待核 ↗';
+   const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
+   el.classList.toggle('incomplete',!!(health.gaps||pending));
+   set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
+     (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
+     (pending?'<span>首板待核 '+pending+' 组</span>':''));
+   if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
+       s.day>Watch.day&&!data.stored){
+     data.stored=true;saved=RiskStats.save(report())
+   }
+   if($('riskReport').open&&tab!=='history')render()
+ }
+ function open(section){
+   tab=section;
+   for(const b of $('reportTabs').children)b.setAttribute('aria-pressed',b.dataset.report===tab);
+   render();
+   if(!$('riskReport').open)$('riskReport').showModal();
+   $('reportBody').scrollTop=0
+ }
+ function init(){
+   $('feedStatus').onclick=$('feedAlert').onclick=()=>open('feed');
+   $('reportOpen').onclick=()=>open('stats');
+   $('closeReport').onclick=()=>$('riskReport').close();
+   for(const b of $('reportTabs').children)b.onclick=()=>open(b.dataset.report)
+ }
+ return {update,draw,init}
+})();
+
+// The display cursor may lag the native 3s clock.
 // Concentration describes a roster, never an invented intraday trade.
 const RiskWatch=(()=>{
  const defaults={minutes:1,drop:1.5,cap:30,gap:1.5,wait:60},storeKey='theme-radar.risk-settings.v1';
@@ -9738,12 +10286,13 @@ const RiskWatch=(()=>{
    const state=r.states[i];
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
- const stamp=e=>[e.kind,e.theme,e.c,e.i].join('/');
- function compile(market,flows,plans,risks){
+ const stamp=e=>[e.kind,e.theme,e.c||e.focus,e.i].join('/');
+ function compile(market,flows,plans,risks,cycle){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
-   if(!market)return;
+   if(!market){RiskReport.update(null);return}
    const themes=ThemeRisk.compile(market,flows,config),positions=new Map(),membership=new Map();
+   const linked=RiskLink.scan(market,flows,cycle,themes,plans,risks);
    const future=PlanMonitor.nextHoldings,preview=!!future.length;
    const portfolio=preview?new Map(future.map(p=>[p.code,p])):plans;
    for(const [area,sets] of market.groups)for(const {code} of sets[3]){
@@ -9760,35 +10309,41 @@ const RiskWatch=(()=>{
      for(const e of result.events)list.push({...e,c:code,kind:tag,name:p.name,planLabel:p.planLabel,
        theme:risks.get(code)?.themes[0]||p.theme||'',source:e.reason})
    }
-   for(const e of themes.events){
-     const members=[...plans.values()].filter(p=>risks.get(p.code)?.themes.includes(e.theme));
+   const cycles=cycle.events.filter(e=>signalStyle(e.kind).risk);
+   for(const e of [...themes.events,...linked.events,...cycles]){
+     const members=linked.groups.get(e.theme)?.members||[];
      const held=members.filter(p=>p.planLabel);
      const label=held.length?'关联持仓':members.length?'关联计划':'';
-     const affected=held.length?held:members;
-     const related=label?label+' '+affected.slice(0,3).map(p=>p.name).join('、')+(affected.length>3?'等 '+affected.length+' 只':''):'';
-     const reason=e.reason+(related?' · '+related:'');
+     const affected=held.concat(members.filter(p=>!p.planLabel));
+     const related=label?(held.length&&held.length<members.length?'关联持仓及计划':label)+' '+
+       affected.slice(0,3).map(p=>p.name).join('、')+(affected.length>3?'等 '+affected.length+' 只':''):'';
+     const reason=(related?related+' · ':'')+e.reason;
      list.push({...e,name:e.theme,planLabel:label,reason,source:reason})
    }
-   const seen=new Set(),day=s.day,archive=!!historical;
+   const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
+   const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
+   if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
    for(const event of list){
-     const e={...event,type:'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
-     if(reviewMode||e.planLabel)log.push(e);
-     const key=stamp(event),age=Three.toSec(market.latest)-Three.toSec(event.time);
+     const e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
+     if(e.type==='cycle'){
+       if(e.planLabel)linkedCycles.push(e)
+     }else if(reviewMode||e.planLabel)log.push(e);
+     const key=stamp({...event,i:event.slot??event.i}),age=Three.toSec(market.latest)-Three.toSec(event.time);
      if(age<0||age>20)continue;
-     seen.add(key);
+     seen.set(key,Three.toSec(event.time));
      if(!ongoing||prior.seen.has(key)||(!reviewMode||seek!=null)&&!e.planLabel)continue;
-     const before=prior.times.get(e.c),time=s.lines[e.c]?.time;
-     if(e.time>prior.latest||e.c&&before&&time>before&&e.time>before&&time>=e.time)live.push(e)
+     if(RiskLink.fresh(e,market,prior,times))live.push(e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,
-     online:!!info.network,latest:market.latest,end:market.end,times:new Map([...plans.keys()].map(c=>[c,s.lines[c]?.time]))}
+   snapshot={themes,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+     online:!!info.network,latest:market.latest,end:market.end,times};
+   RiskReport.update({market,flows,cycle,risks,plans,log})
  }
  function extra(code,areas,i){
    if(!snapshot)return [];
@@ -9796,14 +10351,26 @@ const RiskWatch=(()=>{
    if(d)causes.push({id:'drawdown',rank:2,label:tag,since:d.since,reason:d.reason,unknown:d.unknown});
    if(!snapshot.preview)for(const g of snapshot.active)if(g.codes.includes(code))
      causes.push({id:'exposure/'+g.theme,rank:1,label:capTag,since:'持仓表',reason:g.reason,area:g.theme});
-   for(const area of areas)for(const r of snapshot.themes.groups.get(area)?.states[i]||[])
-     causes.push({id:r.kind+'/'+area,rank:2,label:r.kind,since:r.since,area,reason:r.reason,unknown:r.unknown});
+   for(const area of areas)for(const src of [snapshot.linked,snapshot.themes])
+     for(const r of src.groups.get(area)?.states[i]||[]){
+       if(r.kind==='核心急跌'&&r.focus===code)continue;
+       causes.push({id:r.kind+'/'+area,rank:r.kind==='风险传导'?3:2,label:r.kind,since:r.since,area,reason:r.reason,unknown:r.unknown})
+     }
    return causes
  }
  function point(i){
    return !snapshot?0:i===max?snapshot.end:Math.min(snapshot.end,Three.index(times[i]))
  }
  const forChart=(title,i)=>snapshot?.themes.groups.get(title)?.states[point(i)]||[];
+ const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
+ function transmission(code,i){
+   if(!snapshot)return;
+   for(const [theme,g] of snapshot.linked.groups){
+     if(!g.members.some(p=>p.code===code))continue;
+     const alarm=g.states[point(i)]?.find(x=>x.kind==='风险传导');
+     if(alarm)return {...alarm,theme}
+   }
+ }
  // Evaluate at the event's native slot even when the chart uses minutes.
  // The underlying first-board and floor checks remain independent.
  const showCycle=e=>e.kind!=='回流观察'||!snapshot?.themes.groups.get(e.theme)?.states[e.slot]?.length;
@@ -9846,7 +10413,7 @@ const RiskWatch=(()=>{
      return '<button type="button" data-check-link="'+id+'">'+esc(text)+' ↗</button>'
    };
    $('riskContext').textContent=snapshot.day+'　'+(historical?'档案回放 '+timeLabel(top):'行情截至 '+snapshot.latest)+
-     '　·　'+(current.length?'当前 '+current.length+' 项行情预警':'当前无回撤、分流或假修复预警');
+     '　·　'+(current.length?'当前 '+current.length+' 项行情预警':'暂无触发记录，缺数情况见行情完整度');
    function lines(kind){
      return current.filter(r=>r.kind===kind).map(r=>'<div class="raised">'+
        link(r.theme||'',r.c||r.focus,r.name||r.theme)+'　'+esc(r.since)+(r.unknown?' · 待核':'')+'<br>'+
@@ -9855,7 +10422,7 @@ const RiskWatch=(()=>{
    const blank='<span>当前未触发或可核样本不足</span>';
    set('dropEvidence',lines(tag)||(positions.size?blank:'<span>暂无执行日持仓</span>'));
    set('flowEvidence',lines(flowTag)||blank);
-   set('repairEvidence',lines(weakTag)||blank);
+   set('repairEvidence',lines(weakTag)+lines('孤立拉升')+lines('退潮加速')||blank);
    let summary=(preview?(Watch.holdingDay||'下一交易日')+' 待执行 · ':'')+(x.count?'仓位已核 '+x.known+'/'+x.count+' 只 · 已知合计 '+amount(x.total):'暂无持仓记录');
    if(x.invalid)summary+=' · 合计异常，请核对持仓表';
    if(x.unknown.length)summary+=' · 仓位待核 '+names(x.unknown,portfolio);
@@ -9909,7 +10476,8 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
    })
  }
- return {init,compile,draw,extra,forChart,showCycle,rail,get events(){return log},take(){const batch=live;live=[];return batch}}
+ return {init,compile,draw,extra,forChart,progress,transmission,showCycle,rail,get events(){return log},
+   get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();
 
 // A dated inventory of unresolved conditions, separate from notification
@@ -10008,27 +10576,28 @@ const Guard=(()=>{
 // A plan's clock is independent of chart granularity. On an intraday seek
 // the pinned guard still follows the live feed. Dated archives use the cursor.
 const GuardPanel=(()=>{
- let book=null,items=[],stale=new Set(),open=false,alerts=[];
+ let book=null,items=[],open=false,alerts=[];
  const source=p=>p.heldOnly?'持仓':p.planLabel?'持仓＋计划':'交易计划';
  function compile(native){
    const plans=PlanMonitor.guarded,prior=book;
    book=null;alerts=[];
-   let nativeCycle=cycle?.native,nativeFlows=flows;
+   let fullCycle=cycle,nativeFlows=flows;
    if(!native&&plans.size){
      // Never use the full-market pools as a substitute for a review theme.
      native=Three.compile(s,false,false,historical?historical.tape:TRADE_TAPE,Watch.groups(),planStocks);
      nativeFlows=Relay.compile(native,Three,plans,native.end);
-     nativeCycle=Cycle.compile(native,s,nativeFlows,Three,native.end).native
+     fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end)
    }
    if(!plans.size){
-     items=[];open=false;stale.clear();RiskWatch.compile(native,nativeFlows,plans,new Map());return
+     items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle);return
    }
+   const nativeCycle=fullCycle.native;
    const risks=native===compiled?PlanMonitor.risks:PlanRisk.compile(native,Three,[...plans.values()],nativeCycle);
-   RiskWatch.compile(native,nativeFlows,plans,risks);
+   RiskWatch.compile(native,nativeFlows,plans,risks,fullCycle);
    book=Guard.compile(native,s,plans,nativeCycle,risks);
    book.archived=!!historical;
    if(!prior||prior.day!==book.day||prior.archived!==book.archived){
-     stale.clear();open=false;PlanMonitor.reset()
+     open=false;PlanMonitor.reset()
    }
    if(!historical&&info.network)alerts=PlanMonitor.live(native,risks,Three)
  }
@@ -10055,8 +10624,10 @@ const GuardPanel=(()=>{
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
    const quote=late?(Number.isFinite(x.age)?'停更 '+x.age+' 秒':'等待本时段报价'):x.quoteMissing?'报价待核':pct(price);
+   const shown=new Set();
    const reasons=causes.map(a=>{
-     const area=a.area?'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　':'';
+     const area=!a.area?'':shown.has(a.area)?esc(a.area)+'　':'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　';
+     if(a.area)shown.add(a.area);
      return '<div><strong>'+esc(a.label)+'</strong><time>'+esc(a.since)+'</time>'+
        '<span>'+area+esc((a.unknown?'上次确认 · ':'')+a.reason)+'</span></div>'
    }).join('');
@@ -10082,6 +10653,7 @@ const GuardPanel=(()=>{
    $('guardRows').hidden=!open;
    el.hidden=!book&&!historical&&!reviewMode;
    RiskWatch.draw();
+   RiskReport.draw(now);
    if(!book){
      const next=historical?[]:PlanMonitor.upcoming();
      el.dataset.band=paused?'warn':'observe';
@@ -10095,20 +10667,12 @@ const GuardPanel=(()=>{
    items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra);
    const unresolved=items.filter(x=>x.rank),unknown=items.filter(x=>x.missing);
    const pins=items.filter(x=>x.rank||x.missing);
-   const late=items.filter(x=>x.stale),next=new Set(late.map(x=>x.plan.code));
+   const late=items.filter(x=>x.stale);
    $('guardMode').textContent=late.length?(late.length===items.length?'全部报价停更':'部分报价停更')+(seek!=null?' · 图表回看':''):mode;
    el.dataset.band=items[0]?.rank>=3?'severe':pins.length||paused?'warn':'observe';
    $('guardCount').textContent=[items.length+' 只',unresolved.length?unresolved.length+' 未解除':'',unknown.length?unknown.length+' 待核':''].filter(Boolean).join(' · ');
    set('guardPins',pins.map(chip).join('')||'<span>'+(paused?'行情待核':'未见持续风险信号')+'</span>');
    if(open)set('guardRows',items.map(detail).join(''));
-   // Never use request-start time or another security's quote as a heartbeat.
-   const lost=late.filter(x=>x.time&&!stale.has(x.plan.code));
-   stale=next;
-   if(today&&lost.length&&info.network){
-     const p=lost[0].plan;
-     presentAlerts([{kind:'报价停更',time:now.time,name:p.name+(lost.length>1?'等 '+lost.length+' 只':''),planLabel:'持仓风控',
-       type:'guard',reason:'最近报价 '+lost[0].time+' · 风险待核'}])
-   }
  }
  function init(){
    $('guardToggle').onclick=()=>{open=!open;draw()};
@@ -10131,8 +10695,9 @@ const GuardPanel=(()=>{
      pin=d.guardView;tab=ALL;on[3]=true;render();
      $('graph').scrollIntoView({block:'nearest'})
    });
-   setInterval(()=>{if(book&&!historical)draw()},1000);
-   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&book)draw()})
+   RiskReport.init();
+   setInterval(()=>{if((book||reviewMode)&&!historical)draw()},1000);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(book||reviewMode))draw()})
  }
  return {init,compile,place,draw,take}
 })();
@@ -10387,6 +10952,9 @@ const HotCore=(()=>{
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '风险传导':case '退潮加速':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
+   case '首板集体炸板':return {tone:'amber',rank:3,ms:9000,risk:'limit'};
+   case '孤立拉升':return {tone:'amber',rank:2,ms:6500,risk:'break'};
    case '持仓回撤':return {tone:'down',rank:2,ms:7500,risk:'drop'};
    case '持仓集中':case '疑似假修复':return {tone:'amber',rank:2,ms:7500,risk:'break'};
    case '疑似分流':return {tone:'amber',rank:2,ms:6500,risk:'slide'};
@@ -10684,6 +11252,7 @@ const RiskRail=(()=>{
      else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
    }
    for(const e of PlanMonitor.events)add(e);
+   if(reviewMode&&channel!=='theme')for(const e of RiskWatch.linkedCycles)add(e);
    for(const e of RiskWatch.events){
      if(channel==='theme'&&!e.c)add({...e,planLabel:''});
      else add(e)
@@ -10712,7 +11281,7 @@ const RiskRail=(()=>{
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
      '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
-     (e.type==='watch'?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
+     (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
      (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){
@@ -10837,6 +11406,20 @@ function presentAlerts(events,replay=false,manual=false){
  // A named holding/plan alarm already contains the theme rule. Do not
  // replay the same warning from a queue after the 12-second card expires.
  const covered=new Set(events.filter(e=>e.kind==='退潮预警'&&e.severity===4).map(e=>e.theme));
+ const elevated=new Set(events.filter(e=>e.kind==='风险传导').map(e=>e.theme));
+ events=events.filter(e=>!elevated.has(e.theme)||e.type!=='watch'||e.c||e.kind==='风险传导'||e.static);
+ // Keep per-theme evidence in the log. Coalesce simultaneous warnings on
+ // a shared core only for transient notices, preferring a linked holding.
+ const notices=new Map(),priority=e=>e.planLabel?.includes('持仓')?2:e.planLabel?1:0;
+ for(const e of events){
+   if(e.type!=='watch'||!e.focus)continue;
+   const id=[e.kind,e.focus,e.time].join('/');
+   const first=notices.get(id);
+   if(!first){notices.set(id,e);continue}
+   const winner=priority(e)>priority(first)?e:first;
+   notices.set(id,{...winner,name:first.name+' / '+e.name})
+ }
+ events=events.filter(e=>e.type!=='watch'||!e.focus).concat([...notices.values()]);
  events=events.filter(e=>e.type!=='cycle'||!covered.has(e.theme)&&!(e.kind==='核心跌停'&&critical.has(e.focus)));
  events=events.filter(e=>!hot.has(e.c)||e.kind==='退潮预警'||e.hot&&!critical.has(e.c));
  spotlight.show(events,replay);
@@ -10940,7 +11523,7 @@ function announce(){
      for(const e of cycle.events){
        const key=[e.theme,e.slot,e.kind].join('/');
        seen.add(key);
-       if(lastCycle&&!lastCycle.seen.has(key)&&e.time>=lastCycle.time&&e.time<=cycle.latest&&e.kind!=='后排首板'&&RiskWatch.showCycle(e))batch.push(e)
+       if(!signalStyle(e.kind).risk&&lastCycle&&!lastCycle.seen.has(key)&&e.time>=lastCycle.time&&e.time<=cycle.latest&&e.kind!=='后排首板'&&RiskWatch.showCycle(e))batch.push(e)
      }
      lastCycle={time:cycle.latest,seen}
    }
@@ -11334,6 +11917,10 @@ function help(){
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>行情完整度</b>　持仓、计划和题材核心按个股报价时间独立核查。超过 6 秒待核，满 15 秒提醒停更。实时补到的最近 20 秒内的关联风险只报一次。点右侧停更提示查看缺价名单。</p>'+
+   '<p><b>核心与后排</b>　核心异动后第 15、30 秒显示跟随情况。非弱势急涨后核心守住一半涨幅，跟涨不足且至少半数、至少两只后排持续走低 15 秒，在观察期末提示孤立拉升。核心急跌后一分钟内保留一半跌幅，至少半数且不少于两只后排同跌，提示退潮加速。后排变动按 0.4% 且至少 2 分核查。</p>'+
+   '<p><b>风险传导</b>　核心急跌、另一核心跌停、首板集体炸板、疑似分流或反弹背离中至少两项叠加，或出现退潮加速时，点名关联持仓与计划。急跌收复跌幅一半并维持 15 秒后解除该项观察。跌停修复和仓位纪律独立执行。</p>'+
+   '<p><b>风控复盘</b>　点击行情完整度旁的「风控复盘」核对预警后的 1、3、5 分钟最大回撤。当天收到收盘行情后按执行名单在本机保存最近 60 日汇总，页面关闭期间不采集。历史回放按当前名单重算，不能用于推断实盘命中率。</p>'+
    '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
    '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
@@ -11368,6 +11955,14 @@ document.addEventListener('click',e=>{
  if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
+ if(d.transmission){
+   const linked=RiskWatch.transmission(d.transmission,top);
+   if(linked){
+     if(linked.theme!==theme)choose(linked.theme);
+     pin=d.transmission;render();$('cycleBar').click()
+   }
+   return
+ }
  if(d.holding||d.holdingAlert)return PlanMonitor.select(d.holding||d.holdingAlert,!!d.holdingAlert,true);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);

@@ -689,6 +689,37 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #riskWatch .watchOn{background:#59311877;color:#ffdbb1}
 #riskWatch .watchOn b{color:#ffbd79}
 #riskWatch button:hover{background:#24414b;color:#fff}
+#riskTools:not([hidden]),#feedStatus,#reportOpen,#reportTabs,.reportLine{display:flex;align-items:center}
+#riskTools{gap:6px;border-top:1px solid var(--rim);padding:0 12px;font-size:12px}
+#feedStatus{flex:1;min-width:0;flex-wrap:wrap;gap:3px 15px;line-height:18px;padding:5px 0;color:#9cb5c6}
+#feedStatus b,#reportOpen,.followCheck{color:#83dcd5}
+#feedStatus strong,#feedStatus.incomplete b,#riskReport .incomplete,#riskReport .incomplete b{color:#ffbe73}
+#reportOpen{gap:4px;min-height:28px}
+#reportOpen svg{width:13px;height:13px}
+#reportOpen:hover,#feedStatus:hover{color:#fff}
+#riskReport{width:min(590px,96vw);font-size:13px}
+#reportTabs{gap:6px;padding:0 15px;border-bottom:1px solid var(--line)}
+#reportTabs button{flex:1;padding:8px 0;color:var(--sub);border-bottom:2px solid transparent}
+#reportTabs [aria-pressed=true]{color:var(--teal);border-bottom-color:var(--teal)}
+#reportBody{padding:12px 18px 20px;max-height:calc(85dvh - 94px);overflow:auto;line-height:1.65;color:var(--sub)}
+#reportDate,#reportBody p{font-size:12px;color:#9cb1c7;margin:4px 0 10px}
+#reportBody h3{margin:15px 0 5px;font-size:14px;color:var(--fg)}
+#reportContent details{padding:9px 0;border-top:1px solid var(--line)}
+#reportContent summary{color:#94dad6;cursor:pointer}
+.reportLine{gap:10px;justify-content:space-between;padding:6px 0;border-bottom:1px solid #213141;overflow-wrap:anywhere}
+.reportLine b{flex:none;color:#d9eaf4;font-weight:500}
+.reportGrid{display:grid;grid-template-columns:1fr .78fr 1fr 1fr;gap:7px 3px;text-align:right;border:1px solid #294154;border-radius:7px;background:#0d1823;padding:10px;margin-bottom:9px}
+.reportGrid b{color:#e2eff7;font-weight:600}
+.reportGrid>:nth-child(4n+1){text-align:left}
+@container guard (max-width:540px){
+ #riskTools{padding:0 8px;font-size:11px}
+ #feedStatus{gap:1px 8px}
+}
+@media(max-width:420px){
+ #reportBody{padding:9px 11px 15px;font-size:12px}
+ .reportGrid{padding:8px}
+}
+.heldStock.alarm button[data-transmission],.planStock.alarm button[data-transmission]{background:#ffab67;color:#301507;padding:1px 6px;border-radius:3px;font-weight:700}
 #riskSettings{width:min(665px,96vw);max-height:90dvh}
 #riskSettings .head{border-bottom:1px solid var(--line)}
 #riskSettings .head i{color:#ffbf76}
@@ -713,7 +744,7 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .riskActions{position:sticky;bottom:0;padding:10px 17px;background:#121e2b;border-top:1px solid var(--line);font-size:13px}
 #riskEdited{color:var(--muted);font-size:12px}
 #saveRiskSettings{background:var(--teal);color:#082222;font-weight:600;border-radius:6px;padding:7px 15px;margin-left:auto}
-#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
+#feedAlert,#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
 #riskList .riskEvidence{color:#c5d2df;display:block;font-size:12px;white-space:normal;margin-top:5px;overflow-wrap:anywhere}
 #riskList [data-kind="持仓回撤"] .num{color:#72efbf}
 #riskList :is([data-kind="疑似假修复"],[data-kind="疑似分流"]){--flag:#ffbf77;background:#29241f}

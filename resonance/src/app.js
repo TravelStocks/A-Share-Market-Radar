@@ -85,6 +85,20 @@ function presentAlerts(events,replay=false,manual=false){
  // A named holding/plan alarm already contains the theme rule. Do not
  // replay the same warning from a queue after the 12-second card expires.
  const covered=new Set(events.filter(e=>e.kind==='退潮预警'&&e.severity===4).map(e=>e.theme));
+ const elevated=new Set(events.filter(e=>e.kind==='风险传导').map(e=>e.theme));
+ events=events.filter(e=>!elevated.has(e.theme)||e.type!=='watch'||e.c||e.kind==='风险传导'||e.static);
+ // Keep per-theme evidence in the log. Coalesce simultaneous warnings on
+ // a shared core only for transient notices, preferring a linked holding.
+ const notices=new Map(),priority=e=>e.planLabel?.includes('持仓')?2:e.planLabel?1:0;
+ for(const e of events){
+   if(e.type!=='watch'||!e.focus)continue;
+   const id=[e.kind,e.focus,e.time].join('/');
+   const first=notices.get(id);
+   if(!first){notices.set(id,e);continue}
+   const winner=priority(e)>priority(first)?e:first;
+   notices.set(id,{...winner,name:first.name+' / '+e.name})
+ }
+ events=events.filter(e=>e.type!=='watch'||!e.focus).concat([...notices.values()]);
  events=events.filter(e=>e.type!=='cycle'||!covered.has(e.theme)&&!(e.kind==='核心跌停'&&critical.has(e.focus)));
  events=events.filter(e=>!hot.has(e.c)||e.kind==='退潮预警'||e.hot&&!critical.has(e.c));
  spotlight.show(events,replay);
@@ -188,7 +202,7 @@ function announce(){
      for(const e of cycle.events){
        const key=[e.theme,e.slot,e.kind].join('/');
        seen.add(key);
-       if(lastCycle&&!lastCycle.seen.has(key)&&e.time>=lastCycle.time&&e.time<=cycle.latest&&e.kind!=='后排首板'&&RiskWatch.showCycle(e))batch.push(e)
+       if(!signalStyle(e.kind).risk&&lastCycle&&!lastCycle.seen.has(key)&&e.time>=lastCycle.time&&e.time<=cycle.latest&&e.kind!=='后排首板'&&RiskWatch.showCycle(e))batch.push(e)
      }
      lastCycle={time:cycle.latest,seen}
    }
@@ -582,6 +596,10 @@ function help(){
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>行情完整度</b>　持仓、计划和题材核心按个股报价时间独立核查。超过 6 秒待核，满 15 秒提醒停更。实时补到的最近 20 秒内的关联风险只报一次。点右侧停更提示查看缺价名单。</p>'+
+   '<p><b>核心与后排</b>　核心异动后第 15、30 秒显示跟随情况。非弱势急涨后核心守住一半涨幅，跟涨不足且至少半数、至少两只后排持续走低 15 秒，在观察期末提示孤立拉升。核心急跌后一分钟内保留一半跌幅，至少半数且不少于两只后排同跌，提示退潮加速。后排变动按 0.4% 且至少 2 分核查。</p>'+
+   '<p><b>风险传导</b>　核心急跌、另一核心跌停、首板集体炸板、疑似分流或反弹背离中至少两项叠加，或出现退潮加速时，点名关联持仓与计划。急跌收复跌幅一半并维持 15 秒后解除该项观察。跌停修复和仓位纪律独立执行。</p>'+
+   '<p><b>风控复盘</b>　点击行情完整度旁的「风控复盘」核对预警后的 1、3、5 分钟最大回撤。当天收到收盘行情后按执行名单在本机保存最近 60 日汇总，页面关闭期间不采集。历史回放按当前名单重算，不能用于推断实盘命中率。</p>'+
    '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
    '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
@@ -616,6 +634,14 @@ document.addEventListener('click',e=>{
  if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
+ if(d.transmission){
+   const linked=RiskWatch.transmission(d.transmission,top);
+   if(linked){
+     if(linked.theme!==theme)choose(linked.theme);
+     pin=d.transmission;render();$('cycleBar').click()
+   }
+   return
+ }
  if(d.holding||d.holdingAlert)return PlanMonitor.select(d.holding||d.holdingAlert,!!d.holdingAlert,true);
  if(d.plan||d.planAlert)return PlanMonitor.select(d.plan||d.planAlert,!!d.planAlert);
  if(d.step)return changeStep(+d.step);

@@ -1,6 +1,9 @@
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '风险传导':case '退潮加速':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
+   case '首板集体炸板':return {tone:'amber',rank:3,ms:9000,risk:'limit'};
+   case '孤立拉升':return {tone:'amber',rank:2,ms:6500,risk:'break'};
    case '持仓回撤':return {tone:'down',rank:2,ms:7500,risk:'drop'};
    case '持仓集中':case '疑似假修复':return {tone:'amber',rank:2,ms:7500,risk:'break'};
    case '疑似分流':return {tone:'amber',rank:2,ms:6500,risk:'slide'};

@@ -85,6 +85,8 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.goto(base+'?date=2026-12-22');await tick(1200);
   await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
   const seek=async n=>$('#track').evaluate((el,k)=>{el.value=k;el.dispatchEvent(new Event('input',{bubbles:true}))},n);
+  await seek(17);assert.match(await read('#cycleBar'),/15 秒观察/);
+  await seek(22);assert.match(await read('#cycleBar'),/30 秒观察/);
   await seek(31);assert.equal(await $('#riskList [data-kind="疑似假修复"]').count(),0);
   await seek(32);
   const warning=$('#riskList [data-kind="疑似假修复"]').filter({hasText:'量子科技'}).first();
@@ -93,6 +95,25 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await click('#cycleBar');assert.match(await read('#cyclePressure'),/疑似假修复/);
   await click('#closeCycle');await click('[data-check="repair"]');await snap('#riskSettings','repair');
   assert.match(await read('#repairEvidence'),/后排/);
+  await click('#closeRiskSettings');await click('#reportOpen');
+  assert.match(await read('#reportDate'),/09:31:36/);
+  assert.match(await read('#reportContent'),/电科网安 · 疑似假修复\s*待满时/);
+  await click('#closeReport');await seek(132);await click('#reportOpen');
+  assert.match(await read('#reportContent'),/电科网安 · 疑似假修复\s*1.96%/);
+  await snap('#riskReport','stats');
+  for(const width of [1440,720,390,320]){
+    await p.setViewportSize({width,height:840});
+    for(const tab of ['feed','stats','history']){
+      await click('[data-report="'+tab+'"]');
+      const bad=await $('html,#riskReport,#reportBody,#reportContent,#feedStatus,#riskTools').evaluateAll(es=>
+        es.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.id));
+      assert.deepEqual(bad,[],width+'px '+tab);
+      if(width===390&&tab==='stats')await snap('#riskReport','stats-mobile')
+    }
+  }
+  assert.match(await read('#reportContent'),/还没有收盘记录/);
+  await click('#closeReport');await click('#feedStatus');
+  assert.match(await read('#reportContent'),/缺秒级报价/);
   assert.deepEqual(errors,[]);
   console.log('Four risk checks passed: position sizing, quote reversal, price divergence, failed rebound, settings, archive and mobile.')
  }finally{await browser.close()}

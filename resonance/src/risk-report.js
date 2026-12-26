@@ -1,0 +1,151 @@
+// Health follows the exchange timestamp, even while the chart is rewound.
+// Historical reports are cursor-bounded and never write the live ledger.
+const RiskReport=(()=>{
+ let data=null,health=null,stale=new Set(),key='',tab='feed',saved=null;
+ const waiting=new Map();
+ const unique=rows=>[...new Map(rows.map(r=>[r.code,r])).values()];
+ function update(input){
+   data=input;
+   if(!data){health=null;$('feedAlert').hidden=true;return}
+   const {market,plans,flows}=input;
+   const people=[...plans.values()];
+   data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
+     ['核心',unique([...flows.groups.values()].flatMap(g=>g.cores))]];
+   data.roster=unique([...data.pools.flatMap(x=>x[1]),...[...market.groups.values()].flatMap(g=>g[3])]);
+   const session=s.day+'/'+!!historical;
+   if(key!==session){key=session;stale.clear();waiting.clear();saved=null}
+ }
+ function check(now,i){
+   const {market,pools,cycle}=data;
+   const live=!historical&&s.day===now.day&&now.active;
+   const time=Three.hms(Math.min(Three.at(i),Three.toSec(market.latest)));
+   const status=new Map(),lost=[];
+   for(const r of data.roster){
+     const line=s.lines[r.code],row=market.byCode.get(r.code),age=live?Guard.quoteAge(now,s.day,line?.time):null;
+     if(age!==Infinity)waiting.delete(r.code);
+     else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
+     const delayed=age!=null&&age>=Guard.staleAfter&&
+       (age!==Infinity||Date.now()-waiting.get(r.code)>=Guard.staleAfter*1000);
+     const quoted=row?.p[i]>0&&(row.history&&row.bucket[i]>=(i>Three.mid?46800:34200)||row.quality[i]===2);
+     const usable=age!=null?age<=6&&line?.time&&!!row?.base:quoted;
+     const why=age===Infinity?'等待本时段报价':delayed?'停更 '+age+' 秒':
+       usable?'可核':age!=null?'延迟 '+age+' 秒':row?.p[i]>0?'缺秒级报价':'缺价';
+     status.set(r.code,{name:r.name,code:r.code,usable,delayed,why})
+   }
+   const buckets=pools.map(([label,list])=>{
+     const rows=list.map(p=>status.get(p.code));
+     for(const r of rows)if(r.delayed&&!stale.has(r.code)){
+       stale.add(r.code);lost.push({...r,label})
+     }
+     return {label,rows,good:rows.filter(r=>r.usable).length}
+   });
+   for(const c of stale)if(!status.get(c)?.delayed)stale.delete(c);
+   if(lost.length){
+     const first=lost[0],name=first.name+(lost.length>1?'等 '+lost.length+' 只':'');
+     presentAlerts([{kind:'报价停更',time:now.time,name,planLabel:first.label+'监测',type:'guard',
+       reason:first.why+' · 已有风险保留，点行情完整度核查'}])
+   }
+   const groups=[...cycle.groups].map(([title,g])=>{
+     const a=g.states[i],known=g.rear.length&&g.yesterday;
+     const board=!known?'无可核候选':a.firsts.length?'已触 '+a.firsts.length+' 只':
+       a.absent?'未见首板':time<'09:45:00'?'09:45 核查':'首板待核';
+     const pending=!known||!a.ready&&!a.firsts.length||a.quality.unknown.length>0;
+     return {title,board,pending,detail:a.covered+'/'+g.rear.length+' 后排可核',
+       missing:data.market.groups.get(title)[3].map(r=>status.get(r.code)).filter(r=>!r.usable)}
+   });
+   const late=unique(buckets.flatMap(b=>b.rows.filter(r=>r.delayed)));
+   return {buckets,groups,time,gaps:[...status.values()].filter(r=>!r.usable).length,
+     late,delayed:late.length}
+ }
+ function report(){
+   if(data.cached?.asof===health.time)return data.cached;
+   const {market,flows,cycle,risks,log}=data;
+   if(!data.events){
+     const moves=[];
+     for(const r of data.roster){
+       const row=market.byCode.get(r.code);
+       if(row)moves.push(...Velocity.scan(row,s.lines[r.code]||{},Three,market.end,market.latest).events)
+     }
+     const all=[...market.events,...moves,...flows.events,...cycle.events,...log,...[...risks.values()].flatMap(r=>r.events)];
+     const members=new Set(data.roster.map(r=>r.code));
+     data.events=all.filter(e=>signalStyle(e.kind).risk&&(!e.c||members.has(e.c)))
+   }
+   return data.cached=RiskStats.compile(market,data.events,{day:s.day,asof:health.time,missing:health.gaps})
+ }
+ const percent=v=>v==null?'—':v.toFixed(2)+'%';
+ const ratio=(n,d)=>d?n+'/'+d:'—';
+ const line=(label,val,alarm=false)=>'<div class="reportLine'+(alarm?' incomplete':'')+'"><span>'+esc(label)+'</span><b>'+esc(val)+'</b></div>';
+ function feed(){
+   return '<p>持仓、交易计划与核心按代码分别核对。交易中以个股报价为准，超过 6 秒待核，满 15 秒单独提醒。午休和非交易时段不报停更。</p>'+
+     health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
+       rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
+     '<h3>后排首板核查</h3><p>核对日内最高价用于判断是否触板。下方另列当前缺秒级报价的组内股票，含核心。</p>'+
+     health.groups.map(g=>line(g.title+' · '+g.detail,g.board,g.pending)+
+       (g.missing.length?'<p class="incomplete">秒级待核　'+esc(g.missing.map(r=>r.name).join('、'))+'</p>':'')).join('')+
+     '<p>已确认的风险在缺数时保留。分钟收盘价和图表延长线不能替代秒级数据。</p>'
+ }
+ function summary(r){
+   const lead=r.lead,fake=r.fake;
+   return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
+     '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
+     r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
+     line('急杀后再跌 ≥1%　命中 / 可核',ratio(lead.hits,lead.n))+
+     line('急杀预警平均提前量',lead.avg==null?'—':lead.avg.toFixed(1)+' 秒')+
+     line('疑似假修复后再跌 ≥1%',ratio(fake.hits,fake.n))+
+     line('60 秒内重复',r.duplicates+' 条')+
+     (r.repeatKinds.length?'<p>'+esc(r.repeatKinds.map(v=>v.kind+' '+v.count).join('　'))+'</p>':'')+
+     '<p>5 分钟窗口中，缺报价 '+r.missing+' 条，待满时 '+r.pending+' 条，交易时段不足 '+r.short+' 条。另有 '+r.unpriced+' 条未指定个股。截点缺秒级报价 '+r.gaps+' 只。</p>'
+ }
+ function stats(){
+   const r=report();
+   const label={missing:'缺数',pending:'待满时',short:'时段不足',unpriced:'无个股',duplicate:'重复'};
+   return summary(r)+'<p>复盘组及关联持仓、计划的负面信号，按数据重算。同股同类 60 秒内只计首条。回撤为窗口内从高点到随后低点的最大跌幅。再跌按预警价起算，限随后 5 分钟，平均用时只统计命中样本。</p>'+
+     '<h3>信号明细　·　5 分钟最大回撤</h3>'+
+     (r.rows.slice().reverse().map(x=>line(x.time+'　'+(x.name||x.theme)+' · '+x.kind,
+       label[x.windows[2].status]||percent(x.windows[2].drawdown))).join('')||'<p>当前时点尚无负面记录。</p>')
+ }
+ function render(){
+   if(!health)return;
+   const history=tab==='history';
+   $('reportDate').textContent=history?'本机汇总 · 最近 60 个交易日':
+     s.day+'　'+health.time+(historical?'　档案回放 · 按当前复盘名单重算':seek!=null?'　风控跟随最新行情':'　最新可用行情');
+   const list=history?RiskStats.history():[];
+   set('reportContent',history?'<p>当日收盘数据到达时，本页在浏览器保存汇总。回放不写入，个股明细不上传。</p>'+
+     (saved===false?'<p class="incomplete">本机存储不可用，本次未保存。</p>':'')+
+     (list.map(r=>'<details><summary>'+esc(r.day)+'　'+r.unique+' 条 · 5 分钟可核 '+r.windows[2].n+' 条</summary>'+summary(r)+'</details>').join('')||'<p>还没有收盘记录。</p>'):tab==='feed'?feed():stats())
+ }
+ function draw(now){
+   $('riskTools').hidden=!data;
+   if(!data)return;
+   const i=historical&&top<max?Three.index(times[top]):data.market.end;
+   health=check(now,i);
+   const banner=$('feedAlert');
+   banner.hidden=!health.delayed;
+   if(health.delayed)banner.textContent='报价停更 · '+health.late.slice(0,2).map(r=>r.name).join('、')+
+     (health.delayed>2?'等 '+health.delayed+' 只':'')+'　待核 ↗';
+   const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
+   el.classList.toggle('incomplete',!!(health.gaps||pending));
+   set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
+     (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
+     (pending?'<span>首板待核 '+pending+' 组</span>':''));
+   if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
+       s.day>Watch.day&&!data.stored){
+     data.stored=true;saved=RiskStats.save(report())
+   }
+   if($('riskReport').open&&tab!=='history')render()
+ }
+ function open(section){
+   tab=section;
+   for(const b of $('reportTabs').children)b.setAttribute('aria-pressed',b.dataset.report===tab);
+   render();
+   if(!$('riskReport').open)$('riskReport').showModal();
+   $('reportBody').scrollTop=0
+ }
+ function init(){
+   $('feedStatus').onclick=$('feedAlert').onclick=()=>open('feed');
+   $('reportOpen').onclick=()=>open('stats');
+   $('closeReport').onclick=()=>$('riskReport').close();
+   for(const b of $('reportTabs').children)b.onclick=()=>open(b.dataset.report)
+ }
+ return {update,draw,init}
+})();

@@ -1,0 +1,71 @@
+// Use the exchange clocks of the actual participants. A peer or a rear
+// constituent can complete a signal after the global market clock advances.
+const RiskLink=(()=>{
+ function fresh(e,market,prior,times){
+   if(e.time>prior.latest)return true;
+   const ids=e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
+     .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
+   const start=Three.at(Three.index(e.time,true))-2;
+   return ids.some(c=>{
+     const before=prior.times.get(c),after=times.get(c);
+     return before&&after&&after>before&&before<e.time&&Three.toSec(after)>=start
+   })
+ }
+ // A rapid fall is separate from the hard floor rule. Keep it until half
+ // the impulse has been regained for 15 observed seconds. Gaps reset the hold.
+ function scan(market,flows,cycle,themes,plans,risks){
+   const groups=new Map(),events=[];
+   for(const [title,flow] of flows.groups){
+     const members=[...plans.values()].filter(p=>risks.get(p.code)?.themes.includes(title));
+     if(!members.length)continue;
+     const starts=new Map(),falling=new Map(),states=[];
+     for(const e of flow.events)if(e.kind==='核心急跌')starts.set(Three.index(e.time,true),e);
+     let since='',wasSevere=false;
+     for(let i=0;i<=market.end;i++){
+       const t=Math.min(Three.at(i),Three.toSec(market.latest)),now=Three.hms(t);
+       const lead=starts.get(i);
+       if(lead){
+         const r=market.byCode.get(lead.c),price=r.p[i];
+         if(price>0)falling.set(lead.c,{r,lead,half:(price+price/(1+lead.rate/100))/2})
+       }
+       const causes=[];
+       for(const [c,f] of falling){
+         const {r,lead,half}=f;
+         const valid=r.p[i]>0&&(r.history&&r.bucket[i]>=(i>Three.mid?46800:34200)||r.quality[i]===2);
+         const at=r.history?t:r.bucket[i];
+         if(!valid||r.p[i]<half||at-f.last>6)f.start=null;
+         if(valid&&r.p[i]>=half){
+           f.start??=at;
+           if(at-f.start>=15){falling.delete(c);continue}
+         }
+         if(valid)f.last=at;
+         causes.push({kind:'核心急跌',focus:c,unknown:!valid,since:lead.time,
+           reason:r.name+' '+lead.span+' 秒 '+lead.rate.toFixed(2)+'%'+(f.start!=null?' · 回升待确认':'')})
+       }
+       const a=cycle.native.state(title,i),q=a.quality;
+       if(q?.warning)causes.push({kind:'首板集体炸板',since:q.since,reason:q.reason,unknown:!!q.unknown.length});
+       const pressure=themes.groups.get(title)?.states[i]||[];
+       const floors=a.checks.filter(c=>c.risk);
+       // Several simultaneous drops among leaders represent one type of
+       // evidence. A floor in a different leader supplies a second source.
+       const weak=causes.find(c=>c.kind==='核心急跌');
+       const floor=floors.find(c=>c.code!==weak?.focus)||(!weak&&floors[0]);
+       const evidence=[weak,floor&&{kind:'核心跌停',focus:floor.code,unknown:!floor.known,reason:floor.name+'跌停未修复'},
+         causes.find(c=>c.kind==='首板集体炸板'),...pressure].filter(Boolean);
+       const severe=evidence.length>=2||pressure.some(r=>r.kind==='退潮加速');
+       if(severe){
+         since=since||now;
+         const reason=evidence.map(r=>r.reason).join(' · ');
+         const signal={kind:'风险传导',focus:evidence.find(r=>r.focus)?.focus,reason,since,unknown:evidence.some(r=>r.unknown)};
+         causes.unshift(signal);
+         if(!wasSevere&&!signal.unknown&&a.level!==2)events.push({...signal,theme:title,i,time:now})
+       }else since='';
+       wasSevere=severe&&(wasSevere||!causes[0].unknown);
+       if(causes.length)states[i]=causes
+     }
+     groups.set(title,{states,members})
+   }
+   return {groups,events}
+ }
+ return {fresh,scan}
+})();

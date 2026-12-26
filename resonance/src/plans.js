@@ -88,7 +88,8 @@ const PlanMonitor=(()=>{
    const cards=holdings.map(p=>{
      const {code,name,theme:area,positionSize,nextStrategy}=p;
      const risk=holdingActive?risks.get(code):null;
-     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top],latest=risk?.events.findLast(e=>e.i<=top);
+     const linked=risk&&RiskWatch.transmission(code,top);
+     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top]||linked,latest=risk?.events.findLast(e=>e.i<=top);
      const v=risk?compiled.byCode.get(code)?.v[top]:null;
      const price=risk?(num(v)?pct(v):'缺价'):'待开盘';
      const status=unknown?'风险待核':warning?'严重警告':latest?'曾预警 '+latest.time.slice(0,5):'';
@@ -97,7 +98,7 @@ const PlanMonitor=(()=>{
        '<button data-holding="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(name+' '+code+' · '+(area||'持仓处理计划')+' · 点击定位分时')+'">'+
        '<strong>'+esc(name)+'</strong>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
        '<b class="num '+sign(v)+'">'+price+'</b></button>'+
-       '<div class="heldMeta">'+(latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
+       '<div class="heldMeta">'+(warning===linked&&linked?linkButton(code,linked):latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
        '<button data-holding-info="'+code+'" aria-expanded="'+(details===code)+'" aria-label="'+esc(name)+'处理策略" title="'+esc(note)+'"><span>'+esc(note)+'</span>'+icon('chev',14)+'</button></div></div>'
    }).join('');
    const selected=holdings.find(p=>p.code===details);
@@ -112,6 +113,10 @@ const PlanMonitor=(()=>{
        (notes?'<dl>'+notes+'</dl>':'<span>暂未填写处理策略</span>')+'</div>':''));
    if(offset&&$('heldList'))$('heldList').scrollLeft=offset
  }
+ function linkButton(code,signal){
+   return '<button data-transmission="'+code+'" title="'+esc(signal.theme+' · '+signal.reason)+'">'+
+     icon('warning',13)+(signal.unknown?'风险待核':'风险传导')+'</button>'
+ }
  function draw(){
    const pending=!historical&&s.day===Watch.day;
    drawHoldings(pending);
@@ -121,7 +126,8 @@ const PlanMonitor=(()=>{
    const date=rows[0].executionDay||(!pending?s.day:'');
    const cards=rows.map((p,index)=>{
      const {code,name,theme:area,type}=p,risk=applies(p.executionDay)?risks.get(code):null;
-     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top],latest=risk?.events.findLast(e=>e.i<=top);
+     const linked=risk&&RiskWatch.transmission(code,top);
+     const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top]||linked,latest=risk?.events.findLast(e=>e.i<=top);
      const val=risk?compiled.byCode.get(code)?.v[top]:null;
      const price=risk?(num(val)?pct(val):'缺价'):'待开盘';
      const label=type?.match(/^Plan\s*([A-Z0-9])$/i)?.[1]||String(index+1);
@@ -133,7 +139,7 @@ const PlanMonitor=(()=>{
        '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong>'+
        '<b class="num '+sign(val)+'">'+price+'</b></button>'+
        '<div class="planMeta"><span>'+esc(warning?.theme||area||code)+'</span>'+
-       (latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
+       (warning===linked&&linked?linkButton(code,linked):latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
         '<small>'+(area?code:'')+'</small>')+'</div></div>'
    }).join('');
    set('plans','<div class="planHeading">'+icon('focus',20)+'<h2>交易计划</h2><small>'+

@@ -1,0 +1,73 @@
+// Integration of the actual three-second signal engine and delivery queue.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const code=['model','relay','cycle','position-risk','theme-risk','risk-link','risk-watch','spotlight']
+ .map(f=>fs.readFileSync(path.join(__dirname,f+'.js'),'utf8')).join('\n');
+const rig=()=>new Function(code+`
+ let historical=null,seek=null,reviewMode=true,info={network:true},s,max,timeline=Three,times=Three.times;
+ const PlanMonitor={nextHoldings:[]},RiskReport={update(){}};
+ return {Three,RiskWatch,RiskLink,run(session,groups,plans,risks,past){
+   s=session;historical=past;
+   const m=Three.compile(s,false,false,null,groups,[...plans.values()]);
+   max=m.end;
+   const flows=Relay.compile(m,Three,plans);
+   const cycle=Cycle.compile(m,s,flows,Three,m.end);
+   RiskWatch.compile(m,flows,plans,risks,cycle);
+   return RiskWatch.take()
+ }}
+`)();
+const stocks=Array.from({length:6},(_,j)=>({name:'样本'+j,code:String(600000+j),core:j===0}));
+const groups=[{title:'甲',stocks:stocks.slice(0,5)}],held={...stocks[5],planLabel:'持仓处理计划',theme:'甲'};
+const plans=new Map([[held.code,held]]),risks=new Map([[held.code,{themes:['甲']}]]);
+function input(env,end,fn,past=false){
+ const lines={};
+ for(const [j,r] of stocks.entries()){
+   const frames3=Array.from({length:end+1},(_,i)=>fn(j,i));
+   const time=env.Three.times[frames3.findLastIndex(p=>p>0)];
+   lines[r.code]={time,base:10,up:11,down:9,frames3}
+ }
+ const asof=env.Three.times[end];
+ return env.run({lines,day:'2026-12-22',asof,stamp:asof.slice(0,5),up:[],down:[],yest:[]},groups,plans,risks,past)
+}
+{
+ const x=rig();
+ const price=(j,i)=>j?10:i<5?9.7:9.8;
+ const late=(j,i)=>!j&&i>=25?null:price(j,i);
+ assert.equal(input(x,24,price).length,0);
+ assert.equal(input(x,25,late).length,0);
+ const batch=input(x,25,price);
+ assert.deepEqual(batch.map(e=>[e.kind,e.time]),[['疑似假修复','09:31:15']]);
+ assert.match(batch[0].reason,/关联持仓 样本5/);
+ assert.equal(input(x,25,price).length,0);
+ assert.equal(input(x,26,price).length,0);
+ const y=rig();
+ input(y,25,late);
+ assert.equal(input(y,32,price).length,0,'too old to chime');
+ input(y,25,late,true);
+ assert.equal(input(y,25,price,true).length,0,'archives never chime on recompilation');
+ const z=rig();
+ input(z,24,price);
+ input(z,25,(j,i)=>j>=1&&j<=3&&i===25?null:price(j,i));
+ assert.equal(input(z,25,price)[0].kind,'疑似假修复','late rear quotes also complete evidence')
+}
+{
+ const x=rig(),price=(j,i)=>j===5?10.2:i<5||j>=3?10:i===8?null:i>=9?10:9.9;
+ input(x,4,price);
+ const events=input(x,5,price);
+ assert(events.some(e=>e.kind==='风险传导'&&e.planLabel==='关联持仓'));
+ assert.equal(x.RiskWatch.transmission(held.code,5).theme,'甲');
+ assert(x.RiskWatch.extra(held.code,['甲'],5).some(e=>e.rank===3&&e.label==='风险传导'));
+ assert.equal(input(x,8,price).length,0);
+ assert(x.RiskWatch.transmission(held.code,8).unknown,'a gap cannot clear a holding warning');
+ input(x,14,price);
+ assert(!x.RiskWatch.transmission(held.code,14));
+ assert(x.RiskWatch.transmission(held.code,6),'earlier evidence remains addressable')
+}
+{
+ const x=rig(),{fresh}=x.RiskLink;
+ const m={groups:new Map([['乙',[0,0,0,[{code:'P'}]]]])};
+ const e={theme:'甲',peer:'乙',time:'09:30:12'};
+ const prior={latest:'09:30:12',times:new Map([['P','09:30:09']])};
+ assert(fresh(e,m,prior,new Map([['P','09:30:12']])));
+ assert(!fresh(e,m,prior,new Map([['P','09:30:09'],['Q','09:30:12']])))
+}
+console.log('Delayed core, rear and peer alerts, deduplication, green holdings and recovery passed.');

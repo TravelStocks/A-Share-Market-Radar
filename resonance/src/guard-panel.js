@@ -1,27 +1,28 @@
 // A plan's clock is independent of chart granularity. On an intraday seek
 // the pinned guard still follows the live feed. Dated archives use the cursor.
 const GuardPanel=(()=>{
- let book=null,items=[],stale=new Set(),open=false,alerts=[];
+ let book=null,items=[],open=false,alerts=[];
  const source=p=>p.heldOnly?'持仓':p.planLabel?'持仓＋计划':'交易计划';
  function compile(native){
    const plans=PlanMonitor.guarded,prior=book;
    book=null;alerts=[];
-   let nativeCycle=cycle?.native,nativeFlows=flows;
+   let fullCycle=cycle,nativeFlows=flows;
    if(!native&&plans.size){
      // Never use the full-market pools as a substitute for a review theme.
      native=Three.compile(s,false,false,historical?historical.tape:TRADE_TAPE,Watch.groups(),planStocks);
      nativeFlows=Relay.compile(native,Three,plans,native.end);
-     nativeCycle=Cycle.compile(native,s,nativeFlows,Three,native.end).native
+     fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end)
    }
    if(!plans.size){
-     items=[];open=false;stale.clear();RiskWatch.compile(native,nativeFlows,plans,new Map());return
+     items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle);return
    }
+   const nativeCycle=fullCycle.native;
    const risks=native===compiled?PlanMonitor.risks:PlanRisk.compile(native,Three,[...plans.values()],nativeCycle);
-   RiskWatch.compile(native,nativeFlows,plans,risks);
+   RiskWatch.compile(native,nativeFlows,plans,risks,fullCycle);
    book=Guard.compile(native,s,plans,nativeCycle,risks);
    book.archived=!!historical;
    if(!prior||prior.day!==book.day||prior.archived!==book.archived){
-     stale.clear();open=false;PlanMonitor.reset()
+     open=false;PlanMonitor.reset()
    }
    if(!historical&&info.network)alerts=PlanMonitor.live(native,risks,Three)
  }
@@ -48,8 +49,10 @@ const GuardPanel=(()=>{
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
    const quote=late?(Number.isFinite(x.age)?'停更 '+x.age+' 秒':'等待本时段报价'):x.quoteMissing?'报价待核':pct(price);
+   const shown=new Set();
    const reasons=causes.map(a=>{
-     const area=a.area?'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　':'';
+     const area=!a.area?'':shown.has(a.area)?esc(a.area)+'　':'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　';
+     if(a.area)shown.add(a.area);
      return '<div><strong>'+esc(a.label)+'</strong><time>'+esc(a.since)+'</time>'+
        '<span>'+area+esc((a.unknown?'上次确认 · ':'')+a.reason)+'</span></div>'
    }).join('');
@@ -75,6 +78,7 @@ const GuardPanel=(()=>{
    $('guardRows').hidden=!open;
    el.hidden=!book&&!historical&&!reviewMode;
    RiskWatch.draw();
+   RiskReport.draw(now);
    if(!book){
      const next=historical?[]:PlanMonitor.upcoming();
      el.dataset.band=paused?'warn':'observe';
@@ -88,20 +92,12 @@ const GuardPanel=(()=>{
    items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra);
    const unresolved=items.filter(x=>x.rank),unknown=items.filter(x=>x.missing);
    const pins=items.filter(x=>x.rank||x.missing);
-   const late=items.filter(x=>x.stale),next=new Set(late.map(x=>x.plan.code));
+   const late=items.filter(x=>x.stale);
    $('guardMode').textContent=late.length?(late.length===items.length?'全部报价停更':'部分报价停更')+(seek!=null?' · 图表回看':''):mode;
    el.dataset.band=items[0]?.rank>=3?'severe':pins.length||paused?'warn':'observe';
    $('guardCount').textContent=[items.length+' 只',unresolved.length?unresolved.length+' 未解除':'',unknown.length?unknown.length+' 待核':''].filter(Boolean).join(' · ');
    set('guardPins',pins.map(chip).join('')||'<span>'+(paused?'行情待核':'未见持续风险信号')+'</span>');
    if(open)set('guardRows',items.map(detail).join(''));
-   // Never use request-start time or another security's quote as a heartbeat.
-   const lost=late.filter(x=>x.time&&!stale.has(x.plan.code));
-   stale=next;
-   if(today&&lost.length&&info.network){
-     const p=lost[0].plan;
-     presentAlerts([{kind:'报价停更',time:now.time,name:p.name+(lost.length>1?'等 '+lost.length+' 只':''),planLabel:'持仓风控',
-       type:'guard',reason:'最近报价 '+lost[0].time+' · 风险待核'}])
-   }
  }
  function init(){
    $('guardToggle').onclick=()=>{open=!open;draw()};
@@ -124,8 +120,9 @@ const GuardPanel=(()=>{
      pin=d.guardView;tab=ALL;on[3]=true;render();
      $('graph').scrollIntoView({block:'nearest'})
    });
-   setInterval(()=>{if(book&&!historical)draw()},1000);
-   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&book)draw()})
+   RiskReport.init();
+   setInterval(()=>{if((book||reviewMode)&&!historical)draw()},1000);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(book||reviewMode))draw()})
  }
  return {init,compile,place,draw,take}
 })();

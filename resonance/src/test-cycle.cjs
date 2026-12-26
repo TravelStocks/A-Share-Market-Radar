@@ -4,14 +4,14 @@ const {Three,Ten,Model,Relay,Cycle,PlanRisk}=new Function(['model','relay','cycl
 const day='2026-12-22',prevDay='2026-12-21',title='测试组',base=Three.index('09:44:00');
 const roster=['核心甲','后排乙','后排丙','昨天涨停'].map((name,i)=>({code:String(600000+i),name,core:i===0}));
 const yesterday=[{...roster[3],boards:1}];
-function run(prices,{end=70,begin=base,stocks=roster,yest=yesterday,known=true,dates={},clock=Three}={}){
+function run(prices,{end=70,begin=base,stocks=roster,yest=yesterday,known=true,dates={},clock=Three,asof}={}){
  const lines={},last=begin+end;
  for(const [j,r] of roster.entries()){
   const frames3=[];
   for(let i=0;i<=end;i++)frames3[begin+i]=prices(j,i);
   lines[r.code]={frames3,up:11,down:9,base:10,highFrom:known?Three.times[begin]:undefined,...dates[r.code]}
  }
- const s={day,prevDay,up:[],down:[],yest,lines,asof:Three.times[last],stamp:Three.times[last].slice(0,5)};
+ const s={day,prevDay,up:[],down:[],yest,lines,asof:asof||Three.times[last],stamp:(asof||Three.times[last]).slice(0,5)};
  const m=Three.compile(s,false,false,null,[{title,stocks}]);
  const cycle=Cycle.compile(m,s,Relay.compile(m,Three,new Map()),clock,clock.index(s.asof,true));
  return {m,cycle,events:cycle.events,state:i=>cycle.state(title,begin+i)}
@@ -39,6 +39,9 @@ const plain=()=>10;
  assert.equal(late.state(25).firsts.length,1);
  assert.equal(late.state(25).firsts[0].dated,false);
  assert(!late.state(25).absent);
+ assert(late.state(25).quality.allBroken);
+ assert(!late.state(25).quality.warning,'one open board cannot imply a collective break');
+ assert(!late.events.some(e=>e.kind==='后排首板'),'the observed high is not a current seal');
  assert.equal(run((j,i)=>j===3&&i===3?11:10).state(20).absent,true,'yesterday cannot be a new board')
 }
 {
@@ -52,12 +55,17 @@ const plain=()=>10;
  assert.equal(state(35).level,0);assert.equal(state(38).firsts.length,1);
  assert.equal(state(39).returning,false);assert(state(40).returning);
  assert.equal(events.filter(e=>e.kind==='题材退潮').length,1);
- assert.equal(events.at(-1).kind,'回流观察');
+ assert.equal(events.find(e=>e.slot===base+40).kind,'回流观察');
+ assert.equal(state(40).quality.sealRate,50);
+ assert.equal(state(40).quality.breakRate,50);
+ assert.equal(events.at(-1).kind,'首板集体炸板');
+ assert.equal(events.at(-1).slot,base+41);
+ assert(!state(41).returning);
  const faded=run((j,i)=>!j&&i>=39?9.01:prices(j,i));
  assert(!faded.state(40).returning);
  assert.equal(faded.state(40).label,'修复后回落');
  for(const clock of [Ten,Model])assert.deepEqual(run(prices,{clock}).events.map(e=>e.time),events.map(e=>e.time));
- for(const end of [4,5,11,20,31,32,35,40]){
+ for(const end of [4,5,11,20,31,32,35,40,41]){
    const short=run(prices,{end});
    assert.deepEqual(short.state(end),state(end));
    assert.deepEqual(short.events,events.filter(e=>e.slot<=base+end))
@@ -77,6 +85,98 @@ const plain=()=>10;
  assert(!noon.state(34).checks[0].repaired);assert(noon.state(35).checks[0].repaired);
  const same=run((j,i)=>i===8&&j?11:prices(j,i)===11?10:prices(j,i));
  assert.equal(same.state(47).relay,false,'simultaneous touches do not imply ongoing supply')
+}
+{
+ // The core recovers after both first boards failed. A later gap cannot
+ // clear the break alarm, and a genuine reseal can rearm it.
+ const prices=(j,i)=>{
+   if(!j)return i?9.10:9;
+   if(j===3||i<j+1)return 10;
+   if(i===j+1)return 11;
+   if(i>=5&&i<=8)return j===1?null:11;
+   if(i===26)return null;
+   return i>=25&&i<31?11:9.4
+ };
+ const {state,events}=run(prices);
+ assert.equal(state(3).quality.warning,false);
+ const q=state(4).quality;
+ assert.equal(q.since,'09:44:12');
+ assert(q.allBroken&&q.warning);
+ assert.equal(q.breakRate,100);
+ assert.equal(q.sealRate,0);
+ assert.deepEqual(q.broken.map(f=>f.name),['后排乙','后排丙']);
+ assert.match(q.reason,/后排乙、后排丙/);
+ assert.equal(state(5).quality.unknown[0].code,roster[1].code);
+ assert.equal(state(5).quality.resealed[0].code,roster[2].code);
+ assert.equal(state(5).quality.sealRate,100,'denominator includes only verified observations');
+ assert(state(5).quality.warning&&!state(5).quality.allBroken&&!state(5).relay);
+ assert.equal(state(5).quality.since,q.since);
+ assert.equal(state(20).level,1,'both breaks do not undo historical first boards at 09:45');
+ assert(!state(20).absent);
+ assert(state(21).checks[0].repaired);
+ assert.equal(state(21).label,'后排全炸');
+ assert.equal(state(21).level,0);
+ assert(!state(21).returning&&!state(21).relay);
+ assert.equal(state(25).quality.sealed.length,2);
+ assert.equal(state(25).quality.resealed.length,2);
+ assert(!state(25).quality.warning&&state(25).returning);
+ assert.equal(state(26).quality.sealRate,null);
+ assert.equal(state(26).quality.breakRate,null);
+ assert.equal(state(26).quality.unknown.length,2);
+ assert(!state(26).returning&&!state(26).relay);
+ assert.equal(state(26).label,'首板封板待核');
+ assert.deepEqual(events.filter(e=>e.kind==='回流观察').map(e=>e.slot-base),[25]);
+ const warnings=events.filter(e=>e.kind==='首板集体炸板');
+ assert.deepEqual(warnings.map(e=>e.slot-base),[4,31]);
+ assert.equal(warnings[0].severity,3);
+ for(const end of [2,3,4,5,9,20,21,25,26,27,31]){
+   const short=run(prices,{end});
+   assert.deepEqual(short.state(end),state(end));
+   assert.deepEqual(short.events,events.filter(e=>e.slot<=base+end))
+ }
+}
+{
+ const withGap=run((j,i)=>j===1&&i===20?null:j===1&&i>=2||j===2&&i>=3?11:10,{
+   dates:{600001:{p:{15:11},recentEdges:[['09:44:07',10.7]]}}
+ });
+ assert.equal(withGap.state(2).quality.resealed.length,0);
+ assert.equal(withGap.state(3).quality.resealed[0].name,'后排乙','intra-cell break is dated');
+ assert(!withGap.state(20).relay,'the minute-close price cannot certify a live seal');
+ assert.equal(withGap.state(20).quality.unknown.length,1);
+ assert(withGap.state(21).relay);
+ assert.equal(withGap.events.filter(e=>e.kind==='首板接力').length,1,'no extra alerts after a missing frame')
+}
+{
+ // Quotes inside the same right-closed cell can land a poll apart. A
+ // partial end bucket must neither pull the late name forward nor redetect
+ // the crossing when an unrelated quote moves the end of the day.
+ const dates={
+   600001:{delays3:{[base+4]:2,[base+6]:1}},
+   600002:{delays3:{[base+4]:1,[base+6]:2}}
+ };
+ const prices=(j,i)=>{
+   if(j===0||j===3||i<j+1)return 10;
+   if(i>=7&&i<=12)return null;
+   return i===4||i===5?10.5:11
+ };
+ const partial=asof=>run(prices,{dates,end:15,asof});
+ const early=partial('09:44:10'),late=partial('09:44:11'),full=partial('09:44:12');
+ const alerts=x=>x.events.filter(e=>e.kind==='首板集体炸板');
+ assert.equal(alerts(early).length,0);
+ assert.equal(early.state(4).quality.unknown.length,1);
+ assert.equal(alerts(late).length,1);
+ assert.equal(alerts(late)[0].time,'09:44:11');
+ assert.deepEqual(alerts(full),alerts(late));
+ const replay=partial('09:44:45');
+ assert.deepEqual(alerts(replay),alerts(late));
+ assert(replay.state(5).quality.warning);
+ assert.equal(replay.state(6).quality.resealed.length,2);
+ assert(!replay.state(6).quality.warning&&replay.state(6).relay);
+ assert.equal(replay.state(7).quality.unknown.length,2);
+ assert(!replay.state(7).relay&&!replay.state(7).quality.warning);
+ assert.equal(replay.state(7).quality.resealed.length,0);
+ assert.equal(replay.state(13).quality.resealed.length,2);
+ assert.deepEqual(partial('09:44:45').events,replay.events)
 }
 {
  const {session:s,tape}=JSON.parse(z.gunzipSync(fs.readFileSync(path.join(__dirname,'../history/2026-12-22.json.gz'))));

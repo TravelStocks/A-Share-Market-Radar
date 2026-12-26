@@ -45,6 +45,10 @@
      <button id="openRiskSettings" aria-haspopup="dialog" aria-controls="riskSettings"><i data-icon="edit"></i>风控设置</button>
     </div>
     <div id="riskWatch" aria-label="四项风险监测"></div>
+    <div id="riskTools" hidden>
+     <button id="feedStatus" aria-haspopup="dialog" aria-controls="riskReport"></button>
+     <button id="reportOpen" aria-haspopup="dialog" aria-controls="riskReport">风控复盘 <i data-icon="right"></i></button>
+    </div>
     <div id="guardRows" hidden></div>
    </section>
    <section id="mainchart" class="panel">
@@ -99,6 +103,7 @@
      <div id="riskChannels" role="group" aria-label="负面信号来源">
       <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
      </div>
+     <button id="feedAlert" hidden title="核查停更的持仓、计划及核心股"></button>
      <button id="exposureAlert" hidden title="查看持仓集中度明细"></button>
      <div id="riskList" aria-label="截至当前时刻的负面信号，按时间倒序"></div>
     </aside>
@@ -123,6 +128,11 @@
  </div>
 </main>
 </div>
+<dialog id="riskReport" aria-labelledby="reportTitle">
+ <div class="head"><h2 id="reportTitle"><i data-icon="pulse"></i>风控复盘</h2><button id="closeReport" class="tool" aria-label="关闭风控复盘"><i data-icon="close"></i></button></div>
+ <div id="reportTabs"><button data-report="feed">行情完整度</button><button data-report="stats">预警表现</button><button data-report="history">收盘记录</button></div>
+ <div id="reportBody"><div id="reportDate"></div><div id="reportContent"></div></div>
+</dialog>
 <dialog id="riskSettings" aria-labelledby="riskSettingsTitle">
  <form id="riskForm">
   <div class="head"><h2 id="riskSettingsTitle"><i data-icon="warning"></i>风控设置</h2><button id="closeRiskSettings" type="button" class="tool" aria-label="关闭风控设置"><i data-icon="close"></i></button></div>
@@ -172,7 +182,7 @@
   <div id="cycleDecision"></div>
   <div class="cycleEvidence"><section><h3>核心跌停与撬板</h3><div id="cycleChecks"></div></section>
    <section><h3>组内后排首板</h3><div id="cycleFirsts"></div></section></div>
-  <p class="cycleHint">只看本组。09:45 起核查当天是否出现过新首板，昨封晋级、重复回封都不计，炸板保留首次记录。至少两只后排股在不同时刻出现新首板才记接力。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+   <p class="cycleHint">09:45 起查组内是否出现过首板。昨封晋级、重复回封不计，炸板保留首次记录。封板率与炸板率按状态可核的首板计算，回封计入在封。至少两只炸开且占已触首板的一半时预警。接力需不同时间首板、仍有在封、无待核和集体炸板。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
   <div class="cycleHeading"><h3>总龙与补涨龙</h3><button class="tool" id="cycleManage">管理个股</button></div>
   <div id="cycleLeaders"></div>
   <div class="cycleFields">

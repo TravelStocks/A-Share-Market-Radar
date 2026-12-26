@@ -36,6 +36,11 @@ const CyclePanel=(()=>{
    if(active!==key())load();
    const g=cycle.groups.get(theme),st=cycle.state(theme,top),{level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
+   const progressNow=RiskWatch.progress(theme,top),q=st.quality;
+   const checkpoint=progressNow&&progressNow.stage&&progressNow.age<progressNow.wait?
+     '<span class="followCheck" title="'+esc(progressNow.reason)+'">'+esc(progressNow.name)+' · '+progressNow.stage+' 秒观察　'+
+       (progressNow.unknown?'跟随待核':'后排 '+progressNow.up+' 涨 / '+progressNow.down+' 跌 · 可比 '+progressNow.n+' 只')+
+       '　'+Math.max(0,progressNow.wait-progressNow.age)+' 秒后核查</span>':'';
    const {lead,other,note,exit}=leaders(g);
    const danger=checks.filter(c=>c.risk),fixed=checks.filter(c=>c.repaired);
    const current=danger.find(c=>c.sealed)||danger[0];
@@ -47,14 +52,20 @@ const CyclePanel=(()=>{
    const early=Three.toSec(timeLabel(top))<35100;
    const rear=firsts.length?firsts.length+' 只'+(st.relay?' · 接力':''):absent?'未见'+(ready?'':' · 待复核'):
      early?'09:45 核查':'待核';
-   const decision=level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':pressure.length?'修复待核':st.label;
+   const board=firsts.length?' · 在封 '+q.sealed.length+' / 炸开 '+q.broken.length+
+     (q.resealed.length?' · 回封 '+q.resealed.length:'')+(q.unknown.length?' · 待核 '+q.unknown.length:''):'';
+   const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
+   const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
+   const decision=level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
+     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length?'修复待核':
+     st.returning||!expanding?st.label:'题材扩散';
    const personal=choice.stage==='fall'?'退潮禁做':choice.stage==='range'?'反弹不追':choice.stage==='shock'?'不做套利':'';
    const reminder=exit?other.name+' · 三进四退出':personal;
    bar.dataset.level=level;
-   bar.classList.toggle('underReview',!!pressure.length);
+   bar.classList.toggle('underReview',!!pressure.length||q.allBroken||q.warning||!!q.unknown.length);
    set('cycleBar','<strong>'+icon(level?'warning':'pulse',15)+decision+'</strong>'+
      '<span class="'+(danger.length?'warn':'')+'">核心 <b>'+esc(core)+'</b></span>'+
-     '<span class="'+(absent?'warn':'')+'">后排首板 <b>'+rear+'</b></span>'+
+     '<span class="'+(absent||q.warning||q.allBroken?'warn':'')+'">后排首板 <b>'+rear+board+'</b></span>'+checkpoint+
      pressure.map(r=>'<span class="cycleReminder">'+r.kind+(r.peer?' → '+esc(r.peer):'')+(r.unknown?' · 待核':'')+'</span>').join('')+
      (reminder?'<span class="cycleReminder">'+esc(reminder)+'</span>':'')+'<small>题材纪律 '+icon('right',13)+'</small>');
    if(!dialog.open)return;
@@ -66,12 +77,16 @@ const CyclePanel=(()=>{
    set('cycleChecks',checks.map(c=>item(c.name,c.risk?(!c.known?'未修复 · 待报价':c.sealed?'跌停未撬':c.holding?'修复计时 '+c.elapsed+' / 60 秒':'撬板 · 未达 1 个百分点'):!c.known?'待核':c.repaired?(c.above?'已修复':'修复后回落'):'未见跌停',c.risk||c.repaired&&!c.above?'warn':'')).join('')||'请在管理个股中指定核心');
    const hint=!g.yesterday?'等待昨封名单':!g.rear.length?'没有可核实的新首板候选':
      '可核 '+st.covered+' / '+g.rear.length+' 只 · '+rear;
-   set('cycleFirsts',firsts.map(f=>item(f.name,(f.dated?'':'观测于 ')+f.time)).join('')||
+   const rate=n=>n==null?'—':Number(n.toFixed(1))+'%';
+   const label=f=>q.unknown.includes(f)?'待核':q.broken.includes(f)?'炸开':q.resealed.includes(f)?'已回封':'在封';
+   set('cycleFirsts',firsts.length?'<p>封板率 '+rate(q.sealRate)+'　炸板率 '+rate(q.breakRate)+'</p>'+
+     firsts.map(f=>item(f.name,(f.dated?'':'观测于 ')+f.time+' · '+label(f),q.sealed.includes(f)?'':'warn')).join(''):
      '<p>'+esc(hint)+'</p>'+(g.yesterday&&g.rear.length?'<p>'+esc(g.rear.map(r=>r.name).join('、'))+'</p>':''));
    set('cycleLeaders',item('总龙',lead?.name||'待指定')+item('补涨龙',other?.name||'待指定')+
      '<p class="'+(exit?'warn':'')+'">'+esc(note)+'</p>');
-   $('cyclePressure').hidden=!pressure.length;
-   set('cyclePressure',pressure.map(r=>'<div><b>'+r.kind+'　'+esc(r.since)+'</b>　'+esc(r.reason)+(r.unknown?' · 待核':'')+'</div>').join(''));
+   $('cyclePressure').hidden=!pressure.length&&!progressNow&&!q.warning;
+   set('cyclePressure',(q.warning?'<div>'+esc(q.reason)+'</div>':'')+(progressNow?'<div>'+esc(progressNow.reason)+'</div>':'')+
+     pressure.map(r=>'<div><b>'+r.kind+'　'+esc(r.since)+'</b>　'+esc(r.reason)+(r.unknown?' · 待核':'')+'</div>').join(''));
    $('cyclePersonal').textContent=pressure.length&&choice.stage!=='fall'&&choice.stage!=='range'?
      '价格联动仍有风险，先核对核心和后排。手动选择的题材阶段和分流判断保留。':explain(st);
    $('cycleSave').textContent=saved?'阶段和资金分流按交易日、题材保存在本浏览器。角色在「管理个股」设置，沿用至同名题材。':'存储不可用，本次修改仅在当前页面有效。'

@@ -1,4 +1,4 @@
-// Four independent checks. The display cursor may lag the native 3s clock.
+// The display cursor may lag the native 3s clock.
 // Concentration describes a roster, never an invented intraday trade.
 const RiskWatch=(()=>{
  const defaults={minutes:1,drop:1.5,cap:30,gap:1.5,wait:60},storeKey='theme-radar.risk-settings.v1';
@@ -13,12 +13,13 @@ const RiskWatch=(()=>{
    const state=r.states[i];
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
- const stamp=e=>[e.kind,e.theme,e.c,e.i].join('/');
- function compile(market,flows,plans,risks){
+ const stamp=e=>[e.kind,e.theme,e.c||e.focus,e.i].join('/');
+ function compile(market,flows,plans,risks,cycle){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
-   if(!market)return;
+   if(!market){RiskReport.update(null);return}
    const themes=ThemeRisk.compile(market,flows,config),positions=new Map(),membership=new Map();
+   const linked=RiskLink.scan(market,flows,cycle,themes,plans,risks);
    const future=PlanMonitor.nextHoldings,preview=!!future.length;
    const portfolio=preview?new Map(future.map(p=>[p.code,p])):plans;
    for(const [area,sets] of market.groups)for(const {code} of sets[3]){
@@ -35,35 +36,41 @@ const RiskWatch=(()=>{
      for(const e of result.events)list.push({...e,c:code,kind:tag,name:p.name,planLabel:p.planLabel,
        theme:risks.get(code)?.themes[0]||p.theme||'',source:e.reason})
    }
-   for(const e of themes.events){
-     const members=[...plans.values()].filter(p=>risks.get(p.code)?.themes.includes(e.theme));
+   const cycles=cycle.events.filter(e=>signalStyle(e.kind).risk);
+   for(const e of [...themes.events,...linked.events,...cycles]){
+     const members=linked.groups.get(e.theme)?.members||[];
      const held=members.filter(p=>p.planLabel);
      const label=held.length?'关联持仓':members.length?'关联计划':'';
-     const affected=held.length?held:members;
-     const related=label?label+' '+affected.slice(0,3).map(p=>p.name).join('、')+(affected.length>3?'等 '+affected.length+' 只':''):'';
-     const reason=e.reason+(related?' · '+related:'');
+     const affected=held.concat(members.filter(p=>!p.planLabel));
+     const related=label?(held.length&&held.length<members.length?'关联持仓及计划':label)+' '+
+       affected.slice(0,3).map(p=>p.name).join('、')+(affected.length>3?'等 '+affected.length+' 只':''):'';
+     const reason=(related?related+' · ':'')+e.reason;
      list.push({...e,name:e.theme,planLabel:label,reason,source:reason})
    }
-   const seen=new Set(),day=s.day,archive=!!historical;
+   const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
+   const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
+   if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
    for(const event of list){
-     const e={...event,type:'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
-     if(reviewMode||e.planLabel)log.push(e);
-     const key=stamp(event),age=Three.toSec(market.latest)-Three.toSec(event.time);
+     const e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
+     if(e.type==='cycle'){
+       if(e.planLabel)linkedCycles.push(e)
+     }else if(reviewMode||e.planLabel)log.push(e);
+     const key=stamp({...event,i:event.slot??event.i}),age=Three.toSec(market.latest)-Three.toSec(event.time);
      if(age<0||age>20)continue;
-     seen.add(key);
+     seen.set(key,Three.toSec(event.time));
      if(!ongoing||prior.seen.has(key)||(!reviewMode||seek!=null)&&!e.planLabel)continue;
-     const before=prior.times.get(e.c),time=s.lines[e.c]?.time;
-     if(e.time>prior.latest||e.c&&before&&time>before&&e.time>before&&time>=e.time)live.push(e)
+     if(RiskLink.fresh(e,market,prior,times))live.push(e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,
-     online:!!info.network,latest:market.latest,end:market.end,times:new Map([...plans.keys()].map(c=>[c,s.lines[c]?.time]))}
+   snapshot={themes,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+     online:!!info.network,latest:market.latest,end:market.end,times};
+   RiskReport.update({market,flows,cycle,risks,plans,log})
  }
  function extra(code,areas,i){
    if(!snapshot)return [];
@@ -71,14 +78,26 @@ const RiskWatch=(()=>{
    if(d)causes.push({id:'drawdown',rank:2,label:tag,since:d.since,reason:d.reason,unknown:d.unknown});
    if(!snapshot.preview)for(const g of snapshot.active)if(g.codes.includes(code))
      causes.push({id:'exposure/'+g.theme,rank:1,label:capTag,since:'持仓表',reason:g.reason,area:g.theme});
-   for(const area of areas)for(const r of snapshot.themes.groups.get(area)?.states[i]||[])
-     causes.push({id:r.kind+'/'+area,rank:2,label:r.kind,since:r.since,area,reason:r.reason,unknown:r.unknown});
+   for(const area of areas)for(const src of [snapshot.linked,snapshot.themes])
+     for(const r of src.groups.get(area)?.states[i]||[]){
+       if(r.kind==='核心急跌'&&r.focus===code)continue;
+       causes.push({id:r.kind+'/'+area,rank:r.kind==='风险传导'?3:2,label:r.kind,since:r.since,area,reason:r.reason,unknown:r.unknown})
+     }
    return causes
  }
  function point(i){
    return !snapshot?0:i===max?snapshot.end:Math.min(snapshot.end,Three.index(times[i]))
  }
  const forChart=(title,i)=>snapshot?.themes.groups.get(title)?.states[point(i)]||[];
+ const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
+ function transmission(code,i){
+   if(!snapshot)return;
+   for(const [theme,g] of snapshot.linked.groups){
+     if(!g.members.some(p=>p.code===code))continue;
+     const alarm=g.states[point(i)]?.find(x=>x.kind==='风险传导');
+     if(alarm)return {...alarm,theme}
+   }
+ }
  // Evaluate at the event's native slot even when the chart uses minutes.
  // The underlying first-board and floor checks remain independent.
  const showCycle=e=>e.kind!=='回流观察'||!snapshot?.themes.groups.get(e.theme)?.states[e.slot]?.length;
@@ -121,7 +140,7 @@ const RiskWatch=(()=>{
      return '<button type="button" data-check-link="'+id+'">'+esc(text)+' ↗</button>'
    };
    $('riskContext').textContent=snapshot.day+'　'+(historical?'档案回放 '+timeLabel(top):'行情截至 '+snapshot.latest)+
-     '　·　'+(current.length?'当前 '+current.length+' 项行情预警':'当前无回撤、分流或假修复预警');
+     '　·　'+(current.length?'当前 '+current.length+' 项行情预警':'暂无触发记录，缺数情况见行情完整度');
    function lines(kind){
      return current.filter(r=>r.kind===kind).map(r=>'<div class="raised">'+
        link(r.theme||'',r.c||r.focus,r.name||r.theme)+'　'+esc(r.since)+(r.unknown?' · 待核':'')+'<br>'+
@@ -130,7 +149,7 @@ const RiskWatch=(()=>{
    const blank='<span>当前未触发或可核样本不足</span>';
    set('dropEvidence',lines(tag)||(positions.size?blank:'<span>暂无执行日持仓</span>'));
    set('flowEvidence',lines(flowTag)||blank);
-   set('repairEvidence',lines(weakTag)||blank);
+   set('repairEvidence',lines(weakTag)+lines('孤立拉升')+lines('退潮加速')||blank);
    let summary=(preview?(Watch.holdingDay||'下一交易日')+' 待执行 · ':'')+(x.count?'仓位已核 '+x.known+'/'+x.count+' 只 · 已知合计 '+amount(x.total):'暂无持仓记录');
    if(x.invalid)summary+=' · 合计异常，请核对持仓表';
    if(x.unknown.length)summary+=' · 仓位待核 '+names(x.unknown,portfolio);
@@ -184,5 +203,6 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
    })
  }
- return {init,compile,draw,extra,forChart,showCycle,rail,get events(){return log},take(){const batch=live;live=[];return batch}}
+ return {init,compile,draw,extra,forChart,progress,transmission,showCycle,rail,get events(){return log},
+   get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();
