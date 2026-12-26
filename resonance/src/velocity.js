@@ -5,27 +5,29 @@ const Velocity=(()=>{
  const short=1,long=2,minTickMove=.02,epsilon=1e-9;
  const qualifies=(v,limit)=>v&&Math.abs(v.rate)+epsilon>=limit&&v.distance+epsilon>=minTickMove;
  function scan(row,line,clock,end,latest,first=0){
-   const rates=[],events=[],samples=[];
-   let start=0,lastTime=-Infinity,lastDirection=0,armed=true,previous=0;
+   const rates=[],events=[],samples=[],cursor={3:0,10:0,60:0};
+   let lastTime=-Infinity,lastDirection=0,armed=true;
    const cutoff=Ten.toSec(latest);
-   function observe(t,price){
+   // All observations arrive in time order. Each reference walks forward at
+   // most once through the day, even at 4,802 points per stock.
+   function measure(t,price,seconds,tolerance){
+     const target=t-seconds;
+     let k=cursor[seconds];
+     while(k+1<samples.length&&samples[k].t+samples[k+1].t<2*target)k++;
+     cursor[seconds]=k;
+     const ref=samples[k];
+     if(!ref||seconds===3&&!ref.native||Math.abs(target-ref.t)>tolerance)return null;
+     return {span:t-ref.t,rate:Ten.pct(price,ref.price),distance:Math.abs(price-ref.price),from:ref.price}
+   }
+   function observe(t,price,native,grid,slot){
      if(!(price>0)||t<34200||t>54000||t>cutoff||t>41400&&t<46800)return;
-     while(start<samples.length&&samples[start].t<t-65)start++;
-     const measure=(seconds,tolerance)=>{
-       let ref=null,error=tolerance+1;
-       for(let k=start;k<samples.length;k++){
-         const d=Math.abs(t-samples[k].t-seconds);
-         if(d<error){ref=samples[k];error=d}
-       }
-       if(!ref)return null;
-       return {span:t-ref.t,rate:Ten.pct(price,ref.price),distance:Math.abs(price-ref.price),from:ref.price}
-     };
-     const fast=measure(10,4),minute=measure(60,5);
-     if(t-(samples.at(-1)?.t??0)>65)armed=true;
-     const step=price-previous;
-     previous=price;samples.push({t,price});
-     const time=Ten.hms(t),i=Math.min(end,clock.index(time,true));
-     rates[i]={fast,minute,t};
+     const previous=samples[samples.length-1];
+     if(!previous||t-previous.t>65)armed=true;
+     const fast=measure(t,price,10,4),minute=measure(t,price,60,5);
+     const instant=native?measure(t,price,3,1):null;
+     samples.push({t,price,native});
+     const i=grid===clock?slot:Math.min(end,clock.index(Ten.hms(t),true));
+     rates[i]={instant,fast,minute,t};
      if(i<first)return;
      const move=qualifies(fast,short)?fast:qualifies(minute,long)?minute:null;
      if(!move){
@@ -34,34 +36,53 @@ const Velocity=(()=>{
      }
      const direction=Math.sign(move.rate);
      // Do not call a lingering one-minute gain a fresh rally just after a dump.
-     if(step*direction<=0)return;
+     if((price-previous.price)*direction<=0)return;
      if(direction===lastDirection&&(!armed||t-lastTime<60))return;
      lastTime=t;lastDirection=direction;armed=false;
      const {span,rate}=move;
-     events.push({i,time,type:'velocity',kind:direction<0?'快速下杀':'快速拉升',
+     events.push({i,time:Ten.hms(t),type:'velocity',kind:direction<0?'快速下杀':'快速拉升',
        name:row.name,c:row.code,change:Ten.pct(price,row.base),span,rate,
        source:span+' 秒涨速 '+(rate>0?'+':'')+rate.toFixed(2)+'% · '+move.from.toFixed(2)+' → '+price.toFixed(2)})
    }
    if(row.history){
      for(let i=0;i<=end;i++){
        if(i>clock.mid&&row.bucket?.[i]<46800)continue;
-       observe(clock.at(i),row.p[i])
+       observe(clock.at(i),row.p[i],clock.step===3,clock,i)
      }
    }else{
-     // Use timestamped frames in both display modes. A minute-only archive
-     // produces only minute returns. Ignore undated samples and auction prices.
+     // Sample on the source clock first. A 10-second or minute display may
+     // contain multiple real reversals. Only the displayed rate is aggregated.
      const tick=line.tick?.time?Ten.toSec(line.tick.time):-1;
-     for(let i=0,n=Ten.index(latest,true);i<=n;i++){
-       const close=Ten.at(i),offset=i<=Ten.mid?i:i-Ten.mid-1;
-       let t=close,price=null;
-       if(line.frames?.[i]>0){
-         t-=line.delays?.[i]||0;price=line.frames[i]
-       }else if(offset%6===0)price=line.p?.[(i<=Ten.mid?0:121)+offset/6];
-       if(tick>close-10&&tick<=close&&tick>=34200&&(!price||tick>=t)){
+     const grid=line.frames3?.length?Three:Ten;
+     const frames=grid===Three?line.frames3:line.frames,delays=grid===Three?line.delays3:line.delays;
+     const perMinute=60/grid.step;
+     // A browser upgrade can leave both kinds of samples in one session.
+     // Rebucket the legacy quotes by their true seconds, never by array index.
+     const legacy=[];
+     if(grid===Three&&line.frames)line.frames.forEach((price,j)=>{
+       if(!(price>0))return;
+       const t=Ten.at(j)-(line.delays?.[j]||0);
+       if(t<=cutoff)legacy[Three.index(Ten.hms(t),true)]={t,price}
+     });
+     for(let i=0,n=grid.index(latest,true);i<=n;i++){
+       const close=grid.at(i),offset=i<=grid.mid?i:i-grid.mid-1;
+       let t=close,price=frames?.[i],native=false;
+       if(price>0){
+         t-=delays?.[i]||0;native=grid===Three
+       }
+       const old=legacy[i];
+       if(old&&(!price||old.t>t)){t=old.t;price=old.price;native=false}
+       if(!price&&offset%perMinute===0)price=line.p?.[(i<=grid.mid?0:121)+offset/perMinute];
+       if(tick>close-grid.step&&tick<=close&&tick<=cutoff&&tick>=34200&&(!price||tick>=t)){
+         native=native&&tick===t;
          t=tick;price=line.tick.price
        }
-       if(price>0)observe(t,price)
+       if(price>0)observe(t,price,native,grid,i)
      }
+     // A last poll at 14:59:58 shares a slot with the official closing quote.
+     // Preserve the earlier observation, but finish the slot at its true close.
+     if(cutoff>=54000&&line.p?.[241]>0&&samples[samples.length-1]?.t!==54000)
+       observe(54000,line.p[241],false,grid,grid.last)
    }
    return {rates,events}
  }

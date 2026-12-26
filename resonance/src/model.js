@@ -1,6 +1,6 @@
 /* Keep the minute feed intact. Build a separate, right-closed trading clock for display. */
 function createModel(step=60){
-const fine=step===10,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
+const fine=step<60,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
 const pad=n=>String(n).padStart(2,'0');
 const hms=x=>pad(Math.floor(x/3600))+':'+pad(Math.floor(x/60)%60)+':'+pad(x%60);
 const toSec=t=>+t.slice(0,2)*3600+(+t.slice(3,5))*60+(+t.slice(6,8)||0);
@@ -59,9 +59,15 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(v>0)sample(times[fromMinute(i)],v,1,L.p?.[i]?'分钟价':'盘中采样')
      }
      if(fine){
-       for(let i=0;i<=end;i++){
-         const price=L.frames?.[i];
-         if(price>0)sample(hms(at(i)-(L.delays?.[i]||0)),price,2,'10 秒采样')
+       // The source grid and the selected chart need not match. Rebucket
+       // using the actual quote second, never the latest display interval.
+       for(const [source,frames,delays] of [[Ten,L.frames,L.delays],[Three,L.frames3,L.delays3]]){
+         if(!frames)continue;
+         const n=Math.min(source.index(latest,true),frames.length-1);
+         for(let i=0;i<=n;i++){
+           const price=frames[i];
+           if(price>0)sample(hms(source.at(i)-(delays?.[i]||0)),price,2,source.step+' 秒采样')
+         }
        }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
        for(const [t,v] of L.alertSamples||[])sample(t,v,2,'实时采样')
@@ -74,7 +80,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(p[i]!=null){prev=i;continue}
        // A verified full tape is stored as price changes. With a partial feed,
        // carry only a known prior price for up to 50s, never interpolate a future trade.
-       if(prev>=0&&(history||i-prev<perMinute&&!(prev<=mid&&i>mid))){
+       if(prev>=0&&(history||at(i)-bucket[prev]<=50&&!(prev<=mid&&i>mid))){
          p[i]=p[prev];quality[i]=history?4:3;bucket[i]=bucket[prev]
        }
      }
@@ -287,4 +293,4 @@ function stockInfo(market,code,i,latest){
 }
 return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo}
 }
-const Model=createModel(60),Ten=createModel(10);
+const Model=createModel(60),Ten=createModel(10),Three=createModel(3);

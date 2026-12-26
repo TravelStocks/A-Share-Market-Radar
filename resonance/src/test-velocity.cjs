@@ -1,14 +1,15 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const {Velocity,Ten,Model}=vm.runInNewContext(['model.js','velocity.js'].map(f=>fs.readFileSync(__dirname+'/'+f,'utf8')).join('\n')+'\n;({Velocity,Ten,Model})');
+const {Velocity,Three,Ten,Model}=vm.runInNewContext(['model.js','velocity.js'].map(f=>fs.readFileSync(__dirname+'/'+f,'utf8')).join('\n')+'\n;({Velocity,Three,Ten,Model})');
 const row={code:'600001',name:'示例',base:10};
-function frames(points,extra={}){
- const line={frames:[],delays:[],...extra};
+function frames(points,extra={},grid=Ten){
+ const prices=[],delays=[];
  for(const [t,p] of points){
-   const i=Ten.index(t,true);
-   line.frames[i]=p;line.delays[i]=Ten.at(i)-Ten.toSec(t)
+   const i=grid.index(t,true);
+   prices[i]=p;delays[i]=grid.at(i)-grid.toSec(t)
  }
- return line
+ return grid===Three?{...extra,frames3:prices,delays3:delays}:{...extra,frames:prices,delays}
 }
+const three=(points,extra)=>frames(points,extra,Three);
 const scan=(line,clock=Ten,last='15:00:00',first=0)=>Velocity.scan(row,line,clock,clock.index(last,true),last,first);
 const kinds=result=>Array.from(result.events,e=>e.kind);
 const rush=frames([['09:30:03',10.5],['09:30:13',10.29],['09:30:23',10.1],['09:30:34',10.3]]);
@@ -44,4 +45,46 @@ const lunch={...row,history:true,p:[],bucket:[]};
 lunch.p[720]=lunch.p[721]=10;lunch.bucket[720]=lunch.bucket[721]=41400;
 lunch.p[722]=9.5;lunch.bucket[722]=46808;
 assert.deepEqual(kinds(Velocity.scan(lunch,{},Ten,722,'13:00:10')),[],'afternoon tape waiting for first trade');
-console.log('Velocity thresholds, timing, reversal, session boundaries, stale data and tape passed.');
+// Three actual moves, two within one ten-second display bucket.
+const burst=three([['09:30:01',10],['09:30:04',10],['09:30:07',10],
+  ['09:30:10',10.12],['09:30:13',9.89],['09:30:16',10.13]],{tick:{time:'09:30:16',price:10.13}});
+for(const clock of [Three,Ten,Model]){
+ const result=scan(burst,clock,'09:30:16');
+ assert.deepEqual(kinds(result),['快速拉升','快速下杀','快速拉升']);
+ assert.deepEqual(Array.from(result.events,e=>e.time),['09:30:10','09:30:13','09:30:16']);
+ for(const e of result.events){
+   assert.equal(e.i,clock.index(e.time,true),'position by quote second, not slot end');
+   assert.equal(e.span,9,'ten-second window uses closest real sample')
+ }
+ const last=result.rates[clock.index('09:30:16',true)];
+ assert.equal(last.instant.span,3);
+ assert(Math.abs(last.instant.rate-(10.13/9.89-1)*100)<1e-9)
+}
+assert.deepEqual(kinds(scan(burst,Three,'09:30:12')),['快速拉升'],'future three-second sample hidden');
+const jitter=scan(three([['09:30:02',10],['09:30:04',10.5],['09:30:08',10.5],
+  ['09:30:12',10.5],['09:30:13',10.5],['09:30:18',10.5]]),Three);
+assert.deepEqual(Array.from(jitter.rates.slice(1),r=>r.instant?.span),[undefined,2,4,4,undefined,undefined]);
+assert.deepEqual(kinds(jitter),[],'the three-second column adds no new alert threshold');
+const gradual=three(Array.from({length:21},(_,i)=>[Three.times[i+1],10-i/100]));
+const slide=scan(gradual,Three);
+assert.deepEqual(kinds(slide),['快速下杀']);assert.equal(slide.events[0].span,60);
+assert.equal(slide.rates[21].minute.span,60);
+const afternoon=scan(three([['11:30:00',10],['13:00:01',9.5],['13:00:04',9.5]]),Three);
+assert.equal(afternoon.rates[Three.index('13:00:01',true)].instant,null);
+assert.equal(afternoon.rates[Three.index('13:00:04',true)].instant.span,3);
+assert.deepEqual(kinds(scan(three([['09:29:59',10],['09:30:09',10.5]]),Three)),[],'exclude auction');
+const old=frames([['09:30:09',10],['09:30:12',10.2]]);
+assert.equal(scan(old,Three).rates[4].instant,null,'no fake instant rate for adjacent legacy times');
+assert.equal(scan({p:[10,10.3]},Three).rates[20].instant,null,'no instant rate from minute close');
+const mixed=scan(three([['09:30:15',10.25],['09:30:18',10.1]],old),Three);
+assert.equal(mixed.rates[5].instant,null,'never invent a three-second return across an upgrade');
+assert.equal(mixed.rates[6].instant.span,3);
+assert.equal(mixed.rates[6].fast.span,9,'old quotes are still eligible for the existing ten-second metric');
+const tape3=Velocity.scan(tape,{},Three,3,'09:30:09');
+assert.equal(tape3.rates[1].instant.span,3);
+assert(Math.abs(tape3.rates[1].instant.rate-1.2)<1e-9);
+const close=three([['14:59:50',10],['14:59:58',10.01]],{p:{241:9.85}});
+assert.equal(scan(close,Three,'14:59:58').rates[Three.last].t,53998);
+assert.equal(scan(close,Three).rates[Three.last].t,54000);
+assert.equal(scan(close,Three).events[0].time,'15:00:00');
+console.log('Velocity 3s, legacy frames, cross-display reversals, thresholds, timing, session boundaries and tape passed.');

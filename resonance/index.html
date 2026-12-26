@@ -831,7 +831,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  .flash.fading{opacity:0}
 }
 /* Price velocity uses a separate scale from the daily return. */
-.members .rates>div{display:grid;grid-template-columns:repeat(2,70px);gap:4px;justify-content:end}
+.members .rates>div{display:grid;grid-auto-flow:column;grid-auto-columns:70px;gap:4px;justify-content:end}
 .members .rates button{text-align:right;padding-right:4px}
 .members .rates span{padding:3px 4px;border-radius:4px}
 .members .rates .fast{font-weight:750;background:#41222d}
@@ -840,9 +840,34 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  .members .point-change{display:none}
 }
 @container (max-width:810px){
- .members .rates>div{grid-template-columns:67px;gap:1px}
+ .members .rates>div{grid-auto-flow:row;grid-template-columns:67px;gap:1px}
  .members .rates button{min-height:21px;font-size:11px}
  .members .rates span{padding-block:1px;font-size:12px}
+}
+@container chartPane (max-width:760px){
+ .player{display:grid;grid-template-columns:28px 22px 66px 22px minmax(38px,1fr) auto auto;
+   height:auto;padding:6px 8px;gap:5px 3px}
+ #track{grid-column:5 / -1}
+ #granularity{grid-column:1 / 5;justify-self:start}
+ #granularity button{padding:5px 6px}
+ #zoomTime{grid-column:5;justify-self:start;padding:5px}
+ #resolution{grid-column:6;white-space:normal;font-size:11px}
+ #speed{grid-column:7}
+ #latest{grid-column:8}
+}
+@container chartPane (540px < width <= 760px){
+ .player{grid-template-columns:28px 22px 66px 22px auto minmax(0,1fr) auto auto}
+}
+@container chartPane (max-width:540px){
+ #granularity button,#zoomTime{padding-inline:5px}
+ #resolution{grid-row:3;grid-column:1 / -1;text-align:right}
+ #speed{grid-column:6}
+ #latest{grid-column:7}
+}
+@container chartPane (max-width:350px){
+ .player{padding-inline:4px;column-gap:2px;font-size:12px}
+ #speed{min-width:25px;padding:2px}
+ #granularity button,#zoomTime{font-size:11px;padding-inline:4px}
 }
 @container (max-width:645px){
  .members .open-col{display:none}
@@ -944,8 +969,8 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
      <button id="prevSlot" class="slot" aria-label="上一格" title="上一格" data-icon="right"></button>
      <b id="moment"></b>
      <button id="nextSlot" class="slot" aria-label="下一格" title="下一格" data-icon="right"></button>
-     <input type="range" min="0" max="1441" value="1441" step="1" id="track" aria-label="定位到交易时刻">
-     <div id="granularity" class="segments" aria-label="时间粒度"><button data-step="10">10 秒</button><button data-step="60">1 分钟</button></div>
+     <input type="range" min="0" max="4801" value="4801" step="1" id="track" aria-label="定位到交易时刻">
+     <div id="granularity" class="segments" aria-label="时间粒度"><button data-step="3">3 秒</button><button data-step="10">10 秒</button><button data-step="60">1 分钟</button></div>
      <button id="zoomTime" aria-pressed="false" title="放大查看当前时点之前的 15 个交易分钟">近 15 分</button>
      <span id="resolution" class="muted"></span>
      <button id="speed" title="每秒回放格数">5×</button><button id="latest" title="退出回放，跟随最新行情">回到最新</button>
@@ -6746,7 +6771,7 @@ const REVIEW_SEED={
 
 /* Keep the minute feed intact. Build a separate, right-closed trading clock for display. */
 function createModel(step=60){
-const fine=step===10,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
+const fine=step<60,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
 const pad=n=>String(n).padStart(2,'0');
 const hms=x=>pad(Math.floor(x/3600))+':'+pad(Math.floor(x/60)%60)+':'+pad(x%60);
 const toSec=t=>+t.slice(0,2)*3600+(+t.slice(3,5))*60+(+t.slice(6,8)||0);
@@ -6805,9 +6830,15 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(v>0)sample(times[fromMinute(i)],v,1,L.p?.[i]?'分钟价':'盘中采样')
      }
      if(fine){
-       for(let i=0;i<=end;i++){
-         const price=L.frames?.[i];
-         if(price>0)sample(hms(at(i)-(L.delays?.[i]||0)),price,2,'10 秒采样')
+       // The source grid and the selected chart need not match. Rebucket
+       // using the actual quote second, never the latest display interval.
+       for(const [source,frames,delays] of [[Ten,L.frames,L.delays],[Three,L.frames3,L.delays3]]){
+         if(!frames)continue;
+         const n=Math.min(source.index(latest,true),frames.length-1);
+         for(let i=0;i<=n;i++){
+           const price=frames[i];
+           if(price>0)sample(hms(source.at(i)-(delays?.[i]||0)),price,2,source.step+' 秒采样')
+         }
        }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
        for(const [t,v] of L.alertSamples||[])sample(t,v,2,'实时采样')
@@ -6820,7 +6851,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(p[i]!=null){prev=i;continue}
        // A verified full tape is stored as price changes. With a partial feed,
        // carry only a known prior price for up to 50s, never interpolate a future trade.
-       if(prev>=0&&(history||i-prev<perMinute&&!(prev<=mid&&i>mid))){
+       if(prev>=0&&(history||at(i)-bucket[prev]<=50&&!(prev<=mid&&i>mid))){
          p[i]=p[prev];quality[i]=history?4:3;bucket[i]=bucket[prev]
        }
      }
@@ -7033,7 +7064,7 @@ function stockInfo(market,code,i,latest){
 }
 return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo}
 }
-const Model=createModel(60),Ten=createModel(10);
+const Model=createModel(60),Ten=createModel(10),Three=createModel(3);
 
 // Price returns over actual elapsed seconds, independent of yesterday's close.
 // An archived tape is complete (unchanged prices are implicit). Live frames
@@ -7042,27 +7073,29 @@ const Velocity=(()=>{
  const short=1,long=2,minTickMove=.02,epsilon=1e-9;
  const qualifies=(v,limit)=>v&&Math.abs(v.rate)+epsilon>=limit&&v.distance+epsilon>=minTickMove;
  function scan(row,line,clock,end,latest,first=0){
-   const rates=[],events=[],samples=[];
-   let start=0,lastTime=-Infinity,lastDirection=0,armed=true,previous=0;
+   const rates=[],events=[],samples=[],cursor={3:0,10:0,60:0};
+   let lastTime=-Infinity,lastDirection=0,armed=true;
    const cutoff=Ten.toSec(latest);
-   function observe(t,price){
+   // All observations arrive in time order. Each reference walks forward at
+   // most once through the day, even at 4,802 points per stock.
+   function measure(t,price,seconds,tolerance){
+     const target=t-seconds;
+     let k=cursor[seconds];
+     while(k+1<samples.length&&samples[k].t+samples[k+1].t<2*target)k++;
+     cursor[seconds]=k;
+     const ref=samples[k];
+     if(!ref||seconds===3&&!ref.native||Math.abs(target-ref.t)>tolerance)return null;
+     return {span:t-ref.t,rate:Ten.pct(price,ref.price),distance:Math.abs(price-ref.price),from:ref.price}
+   }
+   function observe(t,price,native,grid,slot){
      if(!(price>0)||t<34200||t>54000||t>cutoff||t>41400&&t<46800)return;
-     while(start<samples.length&&samples[start].t<t-65)start++;
-     const measure=(seconds,tolerance)=>{
-       let ref=null,error=tolerance+1;
-       for(let k=start;k<samples.length;k++){
-         const d=Math.abs(t-samples[k].t-seconds);
-         if(d<error){ref=samples[k];error=d}
-       }
-       if(!ref)return null;
-       return {span:t-ref.t,rate:Ten.pct(price,ref.price),distance:Math.abs(price-ref.price),from:ref.price}
-     };
-     const fast=measure(10,4),minute=measure(60,5);
-     if(t-(samples.at(-1)?.t??0)>65)armed=true;
-     const step=price-previous;
-     previous=price;samples.push({t,price});
-     const time=Ten.hms(t),i=Math.min(end,clock.index(time,true));
-     rates[i]={fast,minute,t};
+     const previous=samples[samples.length-1];
+     if(!previous||t-previous.t>65)armed=true;
+     const fast=measure(t,price,10,4),minute=measure(t,price,60,5);
+     const instant=native?measure(t,price,3,1):null;
+     samples.push({t,price,native});
+     const i=grid===clock?slot:Math.min(end,clock.index(Ten.hms(t),true));
+     rates[i]={instant,fast,minute,t};
      if(i<first)return;
      const move=qualifies(fast,short)?fast:qualifies(minute,long)?minute:null;
      if(!move){
@@ -7071,34 +7104,53 @@ const Velocity=(()=>{
      }
      const direction=Math.sign(move.rate);
      // Do not call a lingering one-minute gain a fresh rally just after a dump.
-     if(step*direction<=0)return;
+     if((price-previous.price)*direction<=0)return;
      if(direction===lastDirection&&(!armed||t-lastTime<60))return;
      lastTime=t;lastDirection=direction;armed=false;
      const {span,rate}=move;
-     events.push({i,time,type:'velocity',kind:direction<0?'快速下杀':'快速拉升',
+     events.push({i,time:Ten.hms(t),type:'velocity',kind:direction<0?'快速下杀':'快速拉升',
        name:row.name,c:row.code,change:Ten.pct(price,row.base),span,rate,
        source:span+' 秒涨速 '+(rate>0?'+':'')+rate.toFixed(2)+'% · '+move.from.toFixed(2)+' → '+price.toFixed(2)})
    }
    if(row.history){
      for(let i=0;i<=end;i++){
        if(i>clock.mid&&row.bucket?.[i]<46800)continue;
-       observe(clock.at(i),row.p[i])
+       observe(clock.at(i),row.p[i],clock.step===3,clock,i)
      }
    }else{
-     // Use timestamped frames in both display modes. A minute-only archive
-     // produces only minute returns. Ignore undated samples and auction prices.
+     // Sample on the source clock first. A 10-second or minute display may
+     // contain multiple real reversals. Only the displayed rate is aggregated.
      const tick=line.tick?.time?Ten.toSec(line.tick.time):-1;
-     for(let i=0,n=Ten.index(latest,true);i<=n;i++){
-       const close=Ten.at(i),offset=i<=Ten.mid?i:i-Ten.mid-1;
-       let t=close,price=null;
-       if(line.frames?.[i]>0){
-         t-=line.delays?.[i]||0;price=line.frames[i]
-       }else if(offset%6===0)price=line.p?.[(i<=Ten.mid?0:121)+offset/6];
-       if(tick>close-10&&tick<=close&&tick>=34200&&(!price||tick>=t)){
+     const grid=line.frames3?.length?Three:Ten;
+     const frames=grid===Three?line.frames3:line.frames,delays=grid===Three?line.delays3:line.delays;
+     const perMinute=60/grid.step;
+     // A browser upgrade can leave both kinds of samples in one session.
+     // Rebucket the legacy quotes by their true seconds, never by array index.
+     const legacy=[];
+     if(grid===Three&&line.frames)line.frames.forEach((price,j)=>{
+       if(!(price>0))return;
+       const t=Ten.at(j)-(line.delays?.[j]||0);
+       if(t<=cutoff)legacy[Three.index(Ten.hms(t),true)]={t,price}
+     });
+     for(let i=0,n=grid.index(latest,true);i<=n;i++){
+       const close=grid.at(i),offset=i<=grid.mid?i:i-grid.mid-1;
+       let t=close,price=frames?.[i],native=false;
+       if(price>0){
+         t-=delays?.[i]||0;native=grid===Three
+       }
+       const old=legacy[i];
+       if(old&&(!price||old.t>t)){t=old.t;price=old.price;native=false}
+       if(!price&&offset%perMinute===0)price=line.p?.[(i<=grid.mid?0:121)+offset/perMinute];
+       if(tick>close-grid.step&&tick<=close&&tick<=cutoff&&tick>=34200&&(!price||tick>=t)){
+         native=native&&tick===t;
          t=tick;price=line.tick.price
        }
-       if(price>0)observe(t,price)
+       if(price>0)observe(t,price,native,grid,i)
      }
+     // A last poll at 14:59:58 shares a slot with the official closing quote.
+     // Preserve the earlier observation, but finish the slot at its true close.
+     if(cutoff>=54000&&line.p?.[241]>0&&samples[samples.length-1]?.t!==54000)
+       observe(54000,line.p[241],false,grid,grid.last)
    }
    return {rates,events}
  }
@@ -7148,7 +7200,8 @@ const localArchive=(()=>{
    return opening
  }
  const dayOK=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&new Date(d+'T00:00Z').toISOString().slice(0,10)===d;
- const hasFrames=l=>l.frames?.some(v=>v>0);
+ const hasThree=l=>l.frames3?.some(v=>v>0);
+ const hasFrames=l=>hasThree(l)||l.frames?.some(v=>v>0);
  const observed=s=>s.log?.length||Object.values(s.lines).some(l=>hasFrames(l)||l.alertSamples?.length||
    l.recentEdges?.length||l.samples&&Object.values(l.samples).some(v=>v>0));
  const time=s=>s.asof>s.stamp+':00'?s.asof:s.stamp+':00';
@@ -7170,11 +7223,15 @@ const localArchive=(()=>{
    const l={...a,...b,p:[...(b.p||[])]};
    a.p?.forEach((v,i)=>{if(v>0&&!l.p[i])l.p[i]=v});
    if(a.samples)l.samples={...a.samples,...b.samples};
-   if(a.frames){
-     l.frames=[...(b.frames||[])];l.delays=[...(b.delays||[])];
-     a.frames.forEach((v,i)=>{
-       if(v>0&&(!l.frames[i]||a.delays?.[i]<l.delays[i])){
-         l.frames[i]=v;l.delays[i]=a.delays?.[i]??0
+   // Keep each grid in its native slots. A smaller delay means a more
+   // recent observation, even when it came from the older tab.
+   for(const [prices,ages] of [['frames','delays'],['frames3','delays3']]){
+     if(!a[prices])continue;
+     l[prices]=(b[prices]||[]).slice();l[ages]=(b[ages]||[]).slice();
+     a[prices].forEach((v,i)=>{
+       const delay=a[ages]?.[i]??0;
+       if(v>0&&(!l[prices][i]||delay<(l[ages][i]??0))){
+         l[prices][i]=v;l[ages][i]=delay
        }
      })
    }
@@ -7211,9 +7268,16 @@ const localArchive=(()=>{
          if(s.day!==day)throw Error('交易日发生变化');
          const data=combine(request.result,s);
          const codes=new Set([...data.up,...data.down,...data.yest].map(r=>r.code));
-         const frames=[...codes].filter(c=>hasFrames(data.lines[c]||{})).length;
+         // Review-only names, holdings and popularity picks may be absent
+         // from all three public pools, but have their own sampled lines.
+         let frames=0,frames3=0;
+         for(const [code,line] of Object.entries(data.lines)){
+           codes.add(code);
+           if(hasThree(line)){frames3++;frames++}
+           else if(line.frames?.some(v=>v>0))frames++
+         }
          store.put(data);
-         tx.objectStore('catalog').put({day:data.day,stamp:data.stamp,total:codes.size,frames})
+         tx.objectStore('catalog').put({day:data.day,stamp:data.stamp,total:codes.size,frames,frames3})
        }catch{tx.abort()}
      }
    })
@@ -7249,7 +7313,7 @@ const localArchive=(()=>{
    }catch{return fallback}
  }
  return {
-   save,
+   save,mergeLine,
    async list(){return (await load('catalog',null,[])).reverse()},
    async read(day){return day?load('sessions',day,null):null}
  }
@@ -7261,27 +7325,61 @@ function marketStream(seed,show,info,signal){
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
  const pending=new Set(),lastFetch=new Map(),preferred=new Set(),tradeFetch=new Map();
  let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
+ const quoteInterval=Three.step*1000;
+ let quoteTimer=0,reading=null,quoteErrors=[],lastPoll=0,epoch=0;
  let watched=new Map();
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
-   if(tmp&&tmp.day>=seed.day&&tmp.day<=clock().day&&Array.isArray(tmp.up)&&tmp.lines&&tmp.stamp)s=tmp;
+   if(tmp&&tmp.day>=seed.day&&tmp.day<=clock().day&&Array.isArray(tmp.up)&&tmp.lines&&tmp.stamp){
+     for(const l of Object.values(tmp.lines))if(l.tail3){
+       const [offset,prices,delays]=l.tail3;
+       l.frames3=Array(offset).concat(prices);l.delays3=Array(offset).concat(delays);
+       delete l.tail3
+     }
+     s=tmp
+   }
  }catch{}
  function keepDay(){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
- keepDay();
  let paintJob;
- const schedule=()=>{if(!paintJob)paintJob=setTimeout(()=>{paintJob=0;show(s)},380)};
+ const schedule=()=>{if(!paused&&!paintJob)paintJob=setTimeout(()=>{paintJob=0;if(!paused)show(s)},160)};
+ // A full day can exceed localStorage quotas. The IndexedDB archive holds
+ // the full grid. Keep over two minutes in the synchronous startup cache
+ // to bridge the archive's one-minute checkpoints, including a hard reload.
+ function startupSnapshot(){
+   if(typeof localArchive==='undefined'||archiveError)return s;
+   const lines={};
+   for(const [c,line] of Object.entries(s.lines)){
+     if(!line.frames3){lines[c]=line;continue}
+     const {frames3,delays3,...rest}=line,start=Math.max(0,frames3.length-44);
+     lines[c]={...rest,tail3:[start,frames3.slice(start),delays3.slice(start)]}
+   }
+   return {...s,lines}
+ }
+ async function restoreFrames(current){
+   if(typeof localArchive==='undefined'||!Object.values(current.lines).some(l=>l.frames3?.length))return;
+   const old=await localArchive.read(current.day);
+   if(!old||s!==current||old.day!==s.day)return;
+   for(const [c,l] of Object.entries(current.lines)){
+     const prev=old.lines[c];
+     if(!prev?.frames3||!eq(prev.base,l.base))continue;
+     const merged=localArchive.mergeLine(prev,l);
+     l.frames3=merged.frames3;l.delays3=merged.delays3
+   }
+   schedule()
+ }
+ restoreFrames(s).then(keepDay);
  function save(){
    keepDay();
-   try{localStorage.setItem(key,JSON.stringify(s));storageFull=false}catch{storageFull=true}
+   try{localStorage.setItem(key,JSON.stringify(startupSnapshot()));storageFull=false}catch{storageFull=true}
  }
  function tickStatus(){
-   const notes=[...failures];
+   const notes=[...failures,...quoteErrors];
    if(storageFull)notes.push('浏览器缓存空间不足');
    if(archiveError)notes.push('本机历史保存失败，请检查存储权限或可用空间');
-   info({network,busy,failures:notes,quoteTime,progress,paused,checked:slow})
+   info({network,busy,failures:notes,quoteTime,progress,paused,checked:lastPoll||slow})
  }
  const marketCodes=()=>new Set([...s.up,...s.down,...s.yest].map(x=>x.code));
  const codes=()=>[...new Set([...marketCodes(),...watched.keys()])];
@@ -7335,14 +7433,14 @@ function marketStream(seed,show,info,signal){
    }
    return [...by.values()]
  }
- // One price per 10-second close. The delay identifies the actual quote time
+ // One price per 3-second close. The delay identifies the actual quote time
  // and prevents an older batch from overwriting a newer tick in the same slot.
  function sampleFrame(l,t,price){
-   if(t<='09:30:00'||t>'11:30:00'&&t<'13:00:00'||t>='15:00:00'||!(price>0))return;
-   const i=Ten.index(t,true),age=Ten.at(i)-Ten.toSec(t);
-   if(age<0||age>=10)return;
-   l.frames??=[];l.delays??=[];
-   if(l.frames[i]==null||l.delays[i]>=age){l.frames[i]=price;l.delays[i]=age}
+   if(t<'09:30:00'||t>'11:30:00'&&t<'13:00:00'||t>='15:00:00'||!(price>0))return;
+   const i=Three.index(t,true),age=Three.at(i)-Three.toSec(t);
+   if(age<0||age>=Three.step)return;
+   l.frames3??=[];l.delays3??=[];
+   if(l.frames3[i]==null||l.delays3[i]>=age){l.frames3[i]=price;l.delays3[i]=age}
    if(!s.asof||t>s.asof)s.asof=t
  }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
@@ -7360,7 +7458,7 @@ function marketStream(seed,show,info,signal){
        tradeFetch.set(day+c,Date.now());
        try{
          const trades=await Feeds.recent(c,day);
-         if(!wanted(c)||s!==current||trades.code!==c||trades.day!==day)continue;
+         if(paused||!wanted(c)||s!==current||trades.code!==c||trades.day!==day)continue;
          const edgeMap=new Map(l.recentEdges||[]);
          let previous;
          for(const [t,price] of trades.points){
@@ -7478,10 +7576,43 @@ function marketStream(seed,show,info,signal){
    progress++;
    Promise.all(Array.from({length:5},load)).finally(()=>{progress--;save();schedule();tickStatus()});
  }
- async function refresh(manual=false){
+ const boardState=()=>new Map([...s.up.map(r=>['0'+r.code,r.liveState??r.sealed]),...s.down.map(r=>['2'+r.code,r.liveState??!r.opened])]);
+ // Quote requests have their own clock. A slow pool, concept lookup or
+ // historical backfill must never stall sampling or create overlapping polls.
+ function pollQuotes(prior,automatic=false){
+   if(reading)return reading;
+   clearTimeout(quoteTimer);quoteTimer=0;
+   const current=s,id=epoch,list=codes(),begin=Date.now(),n=clock();
+   if(paused||!list.length||automatic&&(!n.active||n.day!==s.day))return;
+   const valid=()=>!paused&&id===epoch&&s===current;
+   lastPoll=begin;
+   reading=Promise.resolve().then(()=>Feeds.quotes(list,current.day)).then(q=>{
+     if(!valid())return;
+     putQuotes(q,prior);
+     const missing=[...watched.keys()].filter(c=>!q[c]&&list.includes(c)).length;
+     quoteErrors=[];
+     if(Object.keys(q).length<list.length)quoteErrors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
+     if(missing)quoteErrors.push('监测名单中 '+missing+' 只暂缺同日报价');
+     if(n.active&&n.day===s.day&&(!quoteTime||index(n.hm)-index(quoteTime)>2))quoteErrors.push('报价时间待核验');
+     if(automatic){save();schedule()}
+   }).catch(()=>{if(valid())quoteErrors=['同日报价暂缺']}).finally(()=>{
+     if(!valid())return;
+     reading=null;
+     const now=clock();
+     if(now.active&&s.day===now.day){
+       quoteTimer=setTimeout(()=>pollQuotes(network?boardState():null,true),Math.max(250,quoteInterval-(Date.now()-begin)))
+     }
+     if(automatic)tickStatus()
+   });
+   return reading
+ }
+ function cancelQuotes(){
+   epoch++;clearTimeout(quoteTimer);quoteTimer=0;reading=null;quoteErrors=[];lastPoll=0
+ }
+ async function refresh(manual=false,background=false){
    if(busy||paused)return;
    busy=true;clearTimeout(timer);tickStatus();
-   const n=clock(),begin=Date.now();let errors=[];
+   const n=clock(),begin=Date.now(),id=epoch;let errors=[];
    try{
      let p;
      try{
@@ -7489,12 +7620,14 @@ function marketStream(seed,show,info,signal){
        if(!p||p.day<s.day||p.day>n.day||!Array.isArray(p.up))throw Error('交易日异常');
        if(!p.up.length&&s.day===p.day&&s.up.length)errors.push('触板池为空，保留此前记录');
      }catch{p=null;errors.push('股池更新失败，保留上次记录')}
+     if(paused||epoch!==id)return;
      if(p&&p.day!==s.day){
+       cancelQuotes();
        s={day:p.day,prevDay:'',up:[],yest:[],down:[],lines:{},stamp:'',log:[]};
        quoteTime='';yTry=0;nextConceptCheck=0;network=false;
      }
      const fresh=s.day===n.day&&n.active;
-     const prior=network&&fresh?new Map([...s.up.map(r=>['0'+r.code,r.liveState??r.sealed]),...s.down.map(r=>['2'+r.code,r.liveState??!r.opened])]):null;
+     const prior=network&&fresh?boardState():null;
      const observed=fresh?clock().time:(p?.stamp||s.stamp||'15:00')+':00';
      if(p){
        errors.push(...p.warnings||[]);
@@ -7514,28 +7647,23 @@ function marketStream(seed,show,info,signal){
          s.yest=y.rows;s.prevDay=y.day;s.prevSource=y.source||'上一交易日涨停池';
          enrichYesterday();
          failures=failures.filter(f=>f!=='昨封池待核验');save();schedule();queueMinutes();
-         if(!busy&&!paused)refresh();
+         if(!busy&&!paused)refresh(false,true);
        }).catch(()=>{if(day===s.day){failures.push('昨封池请求失败');tickStatus()}})
      }
      if(!s.yest.length)errors.push('昨封池待核验');
      else enrichYesterday();
      if(p)schedule();
      const list=codes();
-     if(list.length&&(fresh||p||manual)){
-       try{
-         const q=await Feeds.quotes(list,s.day);
-         putQuotes(q,prior);
-         if(Object.keys(q).length<list.length)errors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
-         const missing=[...watched.keys()].filter(c=>!q[c]&&list.includes(c)).length;
-         if(missing)errors.push('监测名单中 '+missing+' 只暂缺同日报价');
-       }catch{errors.push('同日报价暂缺')}
-     }
+     const independent=background&&fresh&&(quoteTimer||reading);
+     const verifiedSince=independent?Date.now()-2*quoteInterval:begin;
+     if(!independent&&list.length&&(fresh||p||manual))await pollQuotes(prior);
+     if(paused)return;
      if(p){
        for(const [j,rows] of [[0,p.up],[2,p.down||[]]]){
          const set=new Map((j===0?s.up:s.down).map(r=>[r.code,r]));
          for(const row of rows){
            const r=set.get(row.code),l=s.lines[row.code];
-           if(fresh&&!(r.verifiedAt>=begin)){
+           if(fresh&&!(r.verifiedAt>=verifiedSince)){
              stateChange(r,j,j===0?row.sealed:true,observed,prior?.get(j+row.code));
            }
          }
@@ -7544,23 +7672,24 @@ function marketStream(seed,show,info,signal){
      if(p?.down){
        const inPool=new Set(p.down.map(r=>r.code));
        for(const r of s.down){
-         if(!inPool.has(r.code)&&!(r.verifiedAt>=begin)&&r.liveState!==false&&!r.opened)r.unknown=true;
+         if(!inPool.has(r.code)&&!(r.verifiedAt>=verifiedSince)&&r.liveState!==false&&!r.opened)r.unknown=true;
        }
        if(s.down.some(r=>r.unknown))errors.push('部分跌停状态待核');
      }
      if(s.day<n.day&&n.active)errors.push('尚未收到今日行情');
-     if(fresh&&(!quoteTime||index(n.hm)-index(quoteTime)>2))errors.push('报价时间待核验');
      if(watched.size||s.day!==seed.day||list.some(c=>!s.lines[c]?.p?.[0]))queueMinutes();
-     if(fresh){
-       const now=clock().time;
-       if(now>='09:30:00'&&now<='11:30:00'||now>='13:00:00'&&now<='15:00:00')s.asof=now;
-       repairFrames()
-     }
+     if(fresh)repairFrames();
      save();schedule();
    }catch(e){errors.push('部分数据异常，稍后重试');console.warn(e)}
    finally{
      busy=false;failures=[...new Set(errors.filter(f=>f!=='昨封池待核验'||!s.yest.length))];tickStatus();
-     if(!paused){const immediate=watchDirty;watchDirty=false;timer=setTimeout(()=>refresh(),immediate?0:clock().active?Math.max(3000,10000-(Date.now()-begin)):90000)}
+     if(!paused){
+       const immediate=watchDirty,now=clock(),t=Model.toSec(now.time);
+       watchDirty=false;
+       const idle=Math.min(90000,...[33900,46740].filter(x=>x>t).map(x=>(x-t)*1000));
+       const delay=now.active?Math.max(3000,10000-(Date.now()-begin)):idle;
+       timer=setTimeout(()=>refresh(false,!immediate),immediate?0:delay)
+     }
    }
  }
  return {get session(){return s},refresh,watch(rows){
@@ -7571,7 +7700,7 @@ function marketStream(seed,show,info,signal){
      if(started&&!paused){queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
    start(){started=true;paused=false;if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;show(s);tickStatus();refresh()},
-   stop(){paused=true;clearTimeout(timer);clearTimeout(paintJob);paintJob=0}}
+   stop(){paused=true;cancelQuotes();clearTimeout(timer);clearTimeout(paintJob);paintJob=0}}
 }
 
 function graphView(goto){
@@ -7712,7 +7841,7 @@ function graphView(goto){
   const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>(a.code===S.pin?-1:b.code===S.pin?1:Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y)));
   stocks.slice(0,w<550?3:6).forEach((r,k)=>{
     if(!k)mark(r.v[i],r.color);
-    const asof=timeline===Ten&&r.quality[i]===3?' · 沿用 '+Ten.hms(r.bucket[i]):'';
+    const asof=timeline.step<60&&r.quality[i]===3?' · 沿用 '+timeline.hms(r.bucket[i]):'';
     html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
   });
   const {a,b,c}=(S.stats[3]||S.stats[0]).same[i];
@@ -7821,7 +7950,7 @@ function graphView(goto){
         <p class="rh-p"><b>自选题材对照全市场　</b>点选全市场可切换观察范围。个股常跨多个概念，各题材组存在重叠，不可相加推算全市场总量。</p>
       </li>
       <li class="rh-item">
-        <p class="rh-p"><b>午间压缩与竞价对齐　</b>横轴由 <span class="rh-ac">09:30–11:30</span> 与 <span class="rh-ac">13:00–15:00</span>（10 秒视图 1,442 个时点，分钟视图 242 个时点）直接拼接，中间 90 分钟午休已压缩。09:25 集合竞价首末封并入 09:30 起点。</p>
+        <p class="rh-p"><b>午间压缩与竞价对齐　</b>横轴由 <span class="rh-ac">09:30–11:30</span> 与 <span class="rh-ac">13:00–15:00</span>（3 秒视图 4,802 个时点，10 秒视图 1,442 个时点，分钟视图 242 个时点）直接拼接，中间 90 分钟午休已压缩。09:25 集合竞价首末封并入 09:30 起点。</p>
       </li>
     </ul>
   </div>
@@ -7831,7 +7960,7 @@ function graphView(goto){
     <ul class="rh-list">
       <li class="rh-item rh-item-warn">
         <p class="rh-p"><b>按日期回看　</b>点击顶部交易日选择收盘档案或当前浏览器的本机记录。回看期间本页暂停采样，点「回到实时」恢复。收盘档案按日保留，可在其他设备上打开。本机记录仅存于当前浏览器，清除网站数据会删除它。</p>
-        <p class="rh-p"><b>采样覆盖范围　</b>优先使用成交明细，盘中约 10 秒轮询。仅有分钟价或采样不连续时，可能漏掉<span class="rh-ac">瞬时触板、秒炸板、秒回封与快速撬板</span>。状态结合涨跌停价和股池判断。</p>
+        <p class="rh-p"><b>采样覆盖范围　</b>优先使用成交明细，盘中约每 3 秒请求报价。仅有分钟价或采样不连续时，可能漏掉<span class="rh-ac">瞬时触板、秒炸板、秒回封与快速撬板</span>。状态结合涨跌停价和股池判断。</p>
       </li>
       <li class="rh-item rh-item-warn">
         <p class="rh-p"><b>回放按首次可见纳入 · 题材有事后信息　</b>回放时仅在个股<span class="rh-ac">首次可见时刻</span>起纳入组均线，尽量避免提前透视。但所属题材、主概念归组与涨停原因多取自收盘汇总或 F10 归类，包含事后信息，复盘时请留意。</p>
@@ -7892,13 +8021,19 @@ function startHistory(){
          throw Error('分笔数据校验失败')
      }
    }
-   const fine=local?Object.values(x.lines).filter(l=>l.frames?.some(v=>v>0)||l.recentEdges?.length||l.alertSamples?.length).length:
-     Object.keys(tape.stocks).length;
+   let fine=0,three=0;
+   if(local){
+     for(const l of Object.values(x.lines)){
+       if(l.frames3?.some(v=>v>0)){three++;fine++}
+       else if(l.frames?.some(v=>v>0)||l.recentEdges?.length||l.alertSamples?.length)fine++
+     }
+   }else fine=three=Object.keys(tape.stocks).length;
    const parts=[sourceName[source],local?'记录至 '+x.stamp:'分时 '+Object.keys(x.lines).length+'/'+codes.size+' 只',
      fine?(local?'盘中采样 ':'分笔 ')+fine+' 只':local?'盘中日志':'仅分钟线',
+     ...(three?[local?'3 秒采样 '+three+' 只':'可按 3 秒回放']:[]),
      x.prevDay&&x.yest.length?'昨封 '+x.yest.length+' 只':'缺昨封名单'];
    if(x.warnings?.length)parts.push('部分数据缺失');
-   return {session:x,tape,source,fine:fine||local,summary:parts.join(' · ')}
+   return {session:x,tape,source,fine:fine||local,three:three>0,summary:parts.join(' · ')}
  }
  function dayList(){
    return entries.filter(e=>e.source===historical?.source).map(e=>e.day)
@@ -7917,9 +8052,11 @@ function startHistory(){
      const local=e.source==='local',active=historical?.session.day===e.day&&historical?.source===e.source;
      const coverage=local?'至 '+e.stamp+' · 采样 '+e.frames+' 只':e.ten?'分笔 '+e.ten+'/'+e.total+' 只':'仅分钟线';
      const label=local?'本机采样':sourceName[e.source];
+     const detail=local?'监测 '+e.total+' 只'+(e.frames3?' · 3 秒采样 '+e.frames3+' 只':''):
+       '分钟 '+e.minutes+'/'+e.total+' 只 · '+(e.yest?'昨封 '+e.yest+' 只':'无昨封档案');
      return '<button data-day="'+esc(e.day)+'" data-source="'+e.source+'" aria-current="'+active+'">'+
        '<span><b>'+esc(e.day)+'</b><small>'+label+'</small></span><span>'+esc(coverage)+
-       '<small>'+esc(local?'监测 '+e.total+' 只':'分钟 '+e.minutes+'/'+e.total+' 只 · '+(e.yest?'昨封 '+e.yest+' 只':'无昨封档案'))+
+       '<small>'+esc(detail)+
        '</small></span>'+icon('right')+'</button>'
    }).join('');
    navigation()
@@ -9124,8 +9261,8 @@ const RiskRail=(()=>{
 
 'use strict';
 const $=id=>document.getElementById(id),{num,eq,mean}=Model;
-let timeline=Ten,{times,back,index,atLimit}=timeline,zoomTime=false;
-const timeLabel=i=>timeline===Ten&&i===max&&compiled?.latest<times[i]&&compiled.latest>='09:30:00'?compiled.latest:times[i];
+let timeline=Three,{times,back,index,atLimit}=timeline,zoomTime=false;
+const timeLabel=i=>timeline.step<60&&i===max&&compiled?.latest<times[i]&&compiled.latest>='09:30:00'?compiled.latest:times[i];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d=2)=>num(v)?(v>0.00001?'+':'')+(Math.abs(v)<.00001?0:v).toFixed(d):'—';
 const fmtPrice=v=>num(v)?v.toFixed(2):'—';
@@ -9170,7 +9307,7 @@ function spark(v,c,fill,key){
   (fill&&a.length===v.length&&a.length>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
   '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(fill?1.5:1.15)+'"/></svg>'
 }
-let s,compiled,lastDay='',info={},max=Ten.last,seek=null,top=Ten.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
+let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
 function highFirst(){
  sort='height';desc=true;
  document.querySelector('.tablewrap').scrollTop=0
@@ -9306,7 +9443,8 @@ function report(p){
  const session=current?(n.hm<'09:30'?'集合竞价':n.hm<'15:00'?'交易时段':'收盘核对'):day&&n.hm>'11:30'&&n.hm<'13:00'?'午间休市':s.stamp==='15:00'?'已收盘':'最近快照';
  $('state').textContent=seek!=null?'历史回放':err.length?'行情待核':!p.network?(p.busy?'正在同步':'本地快照'):session;
  $('state').className=err.length?'warn':current&&p.network&&seek==null?'live':'';
- $('asof').textContent=seek!=null?timeLabel(top):timeLabel(max)+(p.busy?' · 更新中':current&&p.network?' · 10 秒轮询':'');
+ $('asof').textContent=seek!=null?timeLabel(top):timeLabel(max)+(current&&p.network?' · 3 秒采样':p.busy?' · 更新中':'');
+ $('asof').title=p.quoteTime?'最新报价 '+p.quoteTime+' · 分时粒度不影响实时报价频率':'等待同日报价';
  $('refresh').disabled=!!p.busy;
  const msg=[...err];if(!day&&(n.active||reviewMode&&s.day<Watch.day)&&!msg.includes('尚未收到今日行情'))msg.unshift('当前为 '+s.day+' 历史快照');
  $('warning').textContent=msg.join('　·　');$('warning').hidden=!msg.length;
@@ -9320,10 +9458,11 @@ function rebuild(data){
 }
 function visible(r){return timeline.visible(r,top,max)}
 function changeStep(step){
- const next=step===10?Ten:Model;
+ const next=step===3?Three:step===10?Ten:Model;
  if(next===timeline)return;
  const time=seek==null?null:timeLabel(top);
  resetAlerts();stop();timeline=next;({times,back,index,atLimit}=next);
+ if(['rate3','delta10','delta'].includes(sort))highFirst();
  seek=time==null?null:index(time);rebuild(s)
 }
 function buttons(id,k,v){
@@ -9437,10 +9576,10 @@ function rowAt(source){
  let rates=history?.[top];
  // Polling can finish just after the right edge of a bucket. Keep a recent
  // measurement visible, without generating an event for an empty bucket.
- if(!rates&&!historical&&seek==null&&timeline===Ten&&history?.[top-1]&&
-    Ten.toSec(compiled.latest)-history[top-1].t<=10)rates=history[top-1];
+ if(!rates&&!historical&&seek==null&&timeline.step<60&&history?.[top-1]&&
+    timeline.toSec(compiled.latest)-history[top-1].t<=timeline.step)rates=history[top-1];
  return {...r,...facts,first:r.j===1?null:r.first,wasSealed:facts.attrs.includes('昨封板'),downNow,
-   rates,rate10:rates?.fast?.rate,rate60:rates?.minute?.rate,
+   rates,rate3:rates?.instant?.rate,rate10:rates?.fast?.rate,rate60:rates?.minute?.rate,
    area:globalPool(source.j)?'全市场':theme,latest:v,delta,delta10,status,badge,currentPrice:r.p[top]}
 }
 const attrStyles={'昨封板':'yday','今触板':'today','触跌停':'fall'};
@@ -9457,10 +9596,11 @@ function renderTable(groups){
  buttons('tabs','tab',tab);
  const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide'],['open',tab===1?'开盘溢价':'开盘','open-col'],['latest',tab===1?'当前溢价':'涨跌幅'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
  const deltaCol=timeline===Ten?['delta10','10 秒变动','point-change']:['delta','5 分变动','point-change'];
- cols.splice(-1,0,deltaCol);
+ const fastView=timeline===Three;
+ if(!fastView)cols.splice(-1,0,deltaCol);
  const sorter=(key,title)=>'<button class="'+(sort===key?'active':'')+'" data-sort="'+key+'">'+title+(sort===key?(desc?' ↓':' ↑'):'')+'</button>';
  set('th','<tr>'+cols.map(([key,title,cls])=>{
-    if(key==='rates')return '<th scope="col" class="rates" title="按区间起始价计算涨速，点击排序。高亮表示达到阈值，缺少可比报价时留空。"><div>'+sorter('rate10','10秒涨速')+sorter('rate60','1分涨速')+'</div></th>';
+    if(key==='rates')return '<th scope="col" class="rates" title="按区间起始价计算涨速，点击排序。10 秒或 1 分钟涨速达到阈值时高亮。"><div>'+(fastView?sorter('rate3','3秒涨速'):'')+sorter('rate10','10秒涨速')+sorter('rate60','1分涨速')+'</div></th>';
     const head=['line','attrs','status'].includes(key)?title:sorter(key,title);
     const ordered=sort===key;
     return '<th scope="col" class="'+(cls||'')+'"'+(ordered?' aria-sort="'+(desc?'descending':'ascending')+'"':'')+'>'+head+'</th>'
@@ -9486,15 +9626,16 @@ function renderTable(groups){
  });
  const pinned=tableRows.filter(r=>r.wasSealed).length;
  $('pinnedCount').textContent=tableRows.length?'跌停优先 · 昨封 '+pinned+' / '+tableRows.length:'';
- const quality=r=>timeline===Ten?['缺价','分钟价','10 秒采样','沿用 '+Ten.hms(r.bucket[top]),'同日成交明细'][r.quality[top]]:'分钟分时';
+ const quality=r=>timeline.step<60?['缺价','分钟价','采样 '+timeline.hms(r.bucket[top]),'沿用 '+timeline.hms(r.bucket[top]),'同日成交明细'][r.quality[top]]:'分钟分时';
  const cell=(x,cls='',v=pct(x))=>'<td class="num '+sign(x)+' '+cls+'">'+v+'</td>';
  const speedCell=(v,limit,t)=>'<span class="num '+sign(v?.rate)+(Velocity.qualifies(v,limit)?' fast':'')+'" title="'+
    (v?Ten.hms(t)+' · '+v.span+' 秒涨速 '+pct(v.rate):'暂无可比报价')+'">'+pct(v?.rate)+'</span>';
  const rateCell=r=>'<td class="rates"><div>'+
+   (fastView?speedCell(r.rates?.instant,Infinity,r.rates?.t):'')+
    speedCell(r.rates?.fast,Velocity.short,r.rates?.t)+speedCell(r.rates?.minute,Velocity.long,r.rates?.t)+'</div></td>';
  set('tb',tableRows.map(r=>'<tr data-code="'+r.code+'" class="'+(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':'')+'" title="'+esc(r.tags.join(' · '))+'&#10;'+quality(r)+' · 点击高亮分时">'+identityCells(r)+
- '<td class="sidehide">'+spark(r.v.slice(0,top+1),r.color,false)+'</td>'+cell(r.open,'open-col')+cell(r.latest)+rateCell(r)+cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]]))+
- (tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice):'<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline===Ten?8:5)||'—'))+'</td></tr>').join('')||'<tr><td colspan="'+cols.length+'"><div class="empty">该时点没有'+['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>')
+ '<td class="sidehide">'+spark(r.v.slice(0,top+1),r.color,false)+'</td>'+cell(r.open,'open-col')+cell(r.latest)+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
+ (tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice):'<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline.step<60?8:5)||'—'))+'</td></tr>').join('')||'<tr><td colspan="'+cols.length+'"><div class="empty">该时点没有'+['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>')
 }
 function renderEvents(groups){
  buttons('scope','scope',scope);
@@ -9599,7 +9740,7 @@ function run(){
 function help(){
  const lines=[...compiled.byCode.values()],n=lines.filter(l=>num(l.p?.[max])).length;
  const fresh=historical?'历史回放':info.network?'已连接':'本地快照';
- $('notes').innerHTML='<div class="note"><p><b>'+s.day+'　'+fresh+'</b>　分时至 '+timeLabel(max)+'，该时刻有报价 '+n+' / '+lines.length+' 家。短线侠板块时标 '+esc(s.poolStamp||'—')+'，腾讯报价最新时标 '+esc(info.quoteTime||'—')+'。</p><p>昨日封板取 '+esc(s.prevDay||'待确认')+'。'+esc(s.prevSource||'盘面雷达收盘存档 · 短线侠题材')+'。今日触板以短线侠为主，东方财富补充涨停、炸板和跌停池。第一个标签可能是行业或按强度排在首位的概念。标签不能说明涨跌原因。</p><p>默认每 10 秒一格，可切回 1 分钟。近 15 分放大当前时点之前的分时，左右按钮逐格查看。分笔来自当日成交明细，每格显示截至该时刻的最近成交价，开盘和收盘以行情快照为准。采样为实际报价，分钟为历史分钟价，沿用表示该格缺少新报价，最多保留前价 50 秒。没有报价时留空。点击三张指标卡切换均线，点击成分股高亮全天轨迹。默认合并显示三组个股，按股票代码去重。点「昨日涨停股」可单看昨封股的分时。用题材名旁的对照菜单，单独把昨封、跌停或两者切至全市场。按「/」查找，按 Esc 退出回放。</p><p>按股票代码合并昨、今已知题材。昨封股从开盘起保留，即使今天没有触板或暂无报价。实盘在题材信息到达后补入，回放可能包含后来才确认的归属。「今触板」与「触跌停」从首次可见时刻起标记，炸板或撬开后仍保留。</p><p>「状态」显示所看时刻的状态。当前跌停股优先排在最上方。撬开后保留「触跌停」属性，回到原组。其余昨封股按昨日收盘连板数降序，同板数时优先显示今天仍封板的股票。点击表头仅调整组内顺序。「昨」显示昨天的连板数。今天封板时另列「今」的高度，炸板后仅保留昨日高度。</p><p>三条粗线均按各时刻已入组且有报价的样本等权计算。细线展示已入组个股从开盘起的走势，圆点标记首次可见的价格。入组会改变均值。图下红绿柱表示今触板组近 5 个交易分钟的同涨、同跌占比。两端均有数据且起点已入组才纳入。</p><p>可比样本至少 3 家，至少三分之二同向且平均涨跌幅变化达到 ±0.50 个百分点，才记录同步走强或回落。表中「10 秒变动」或「5 分变动」单位为百分点，图下共振统计仍使用 5 个交易分钟。5 分钟内至少 3 家首次触板时标为「集中触板」。昨封样本不少于 3 家且报价完整，平均溢价转到零轴另一侧并持续至少 1 分钟时标记回正或转负。图上三角形标记这些信号，点击「共振」列表查看对应时点。</p><p>「盘中异动」默认同时显示题材共振和成分股播报。相对昨收严格超过 +5% 或低于 −5% 时记录一次，持续超线不刷屏，回到区间内再突破会再次记录。顶部数字是此刻超线的股票数。开盘或入组时已经超线也会记录。点击异动可定位该分钟并高亮股票。</p><p>涨停、炸板、回封、跌停、撬板和再跌停按可核验时刻逐次记录。秒级异动按所选粒度定位到包含该事件的格末。名单按代码合并，同一股票跨题材也能触发。股池仅有次数的炸板单列，轮询与分钟价可能遗漏瞬间变化。阈值用于观察，未做收益验证。</p><p>股池给出首封或末封的秒级时刻，分笔或分钟价可能更早记录触板，撬板指价格离开跌停价。全市统计受 ST 开关影响，仅覆盖股池与已跟踪个股。行情中断或网页关闭期间可能遗漏已撬板个股。</p></div>'+window.radarHelp();
+ $('notes').innerHTML='<div class="note"><p><b>'+s.day+'　'+fresh+'</b>　分时至 '+timeLabel(max)+'，该时刻有报价 '+n+' / '+lines.length+' 家。短线侠板块时标 '+esc(s.poolStamp||'—')+'，腾讯报价最新时标 '+esc(info.quoteTime||'—')+'。</p><p>昨日封板取 '+esc(s.prevDay||'待确认')+'。'+esc(s.prevSource||'盘面雷达收盘存档 · 短线侠题材')+'。今日触板以短线侠为主，东方财富补充涨停、炸板和跌停池。第一个标签可能是行业或按强度排在首位的概念。标签不能说明涨跌原因。</p><p>默认每 3 秒一格，可切到 10 秒或 1 分钟。近 15 分放大当前时点之前的分时，左右按钮逐格查看。分笔来自当日成交明细，每格显示截至该时刻的最近成交价，开盘和收盘以行情快照为准。采样为实际报价，分钟为历史分钟价，沿用表示该格缺少新报价，最多保留前价 50 秒。没有报价时留空。点击三张指标卡切换均线，点击成分股高亮全天轨迹。默认合并显示三组个股，按股票代码去重。点「昨日涨停股」可单看昨封股的分时。用题材名旁的对照菜单，单独把昨封、跌停或两者切至全市场。按「/」查找，按 Esc 退出回放。</p><p>按股票代码合并昨、今已知题材。昨封股从开盘起保留，即使今天没有触板或暂无报价。实盘在题材信息到达后补入，回放可能包含后来才确认的归属。「今触板」与「触跌停」从首次可见时刻起标记，炸板或撬开后仍保留。</p><p>「状态」显示所看时刻的状态。当前跌停股优先排在最上方。撬开后保留「触跌停」属性，回到原组。其余昨封股按昨日收盘连板数降序，同板数时优先显示今天仍封板的股票。点击表头仅调整组内顺序。「昨」显示昨天的连板数。今天封板时另列「今」的高度，炸板后仅保留昨日高度。</p><p>三条粗线均按各时刻已入组且有报价的样本等权计算。细线展示已入组个股从开盘起的走势，圆点标记首次可见的价格。入组会改变均值。图下红绿柱表示今触板组近 5 个交易分钟的同涨、同跌占比。两端均有数据且起点已入组才纳入。</p><p>可比样本至少 3 家，至少三分之二同向且平均涨跌幅变化达到 ±0.50 个百分点，才记录同步走强或回落。表中「10 秒变动」或「5 分变动」单位为百分点，图下共振统计仍使用 5 个交易分钟。5 分钟内至少 3 家首次触板时标为「集中触板」。昨封样本不少于 3 家且报价完整，平均溢价转到零轴另一侧并持续至少 1 分钟时标记回正或转负。图上三角形标记这些信号，点击「共振」列表查看对应时点。</p><p>「盘中异动」默认同时显示题材共振和成分股播报。相对昨收严格超过 +5% 或低于 −5% 时记录一次，持续超线不刷屏，回到区间内再突破会再次记录。顶部数字是此刻超线的股票数。开盘或入组时已经超线也会记录。点击异动可定位该分钟并高亮股票。</p><p>涨停、炸板、回封、跌停、撬板和再跌停按可核验时刻逐次记录。秒级异动按所选粒度定位到包含该事件的格末。名单按代码合并，同一股票跨题材也能触发。股池仅有次数的炸板单列，轮询与分钟价可能遗漏瞬间变化。阈值用于观察，未做收益验证。</p><p>股池给出首封或末封的秒级时刻，分笔或分钟价可能更早记录触板，撬板指价格离开跌停价。全市统计受 ST 开关影响，仅覆盖股池与已跟踪个股。行情中断或网页关闭期间可能遗漏已撬板个股。</p></div>'+window.radarHelp();
  if(reviewMode){
    $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
@@ -9609,6 +9750,7 @@ function help(){
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+
    '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
@@ -9622,8 +9764,8 @@ function help(){
 function download(){
  const area=globalPool(tab)?'全市场':theme;
  const rows=[['交易日','时刻','题材','股池','代码','名称','属性','连板标记','昨日连板数','当前在板连板数','昨收','开盘涨幅%','价格','涨跌幅%','近5分变化(百分点)','近10秒变化(百分点)','首见时刻','状态','标签'],...tableRows.map(r=>[s.day,timeLabel(top),r.area,tab===ALL?'全部成分股':names[tab],r.code,r.name,r.attrs.join(' / '),[r.prevLabel,r.nowLabel].filter(Boolean).join(' / '),r.yesterdayHeight,r.todayHeight,r.base,r.open?.toFixed(2),r.p[top],r.latest?.toFixed(2),r.delta?.toFixed(2),r.delta10?.toFixed(2),r.at,r.status,r.tags.join(' / ')])];
- rows[0].push('10秒涨速%','1分钟涨速%');
- tableRows.forEach((r,i)=>rows[i+1].push(r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
+ rows[0].push('3秒涨速%','10秒涨速%','1分钟涨速%');
+ tableRows.forEach((r,i)=>rows[i+1].push(r.rate3?.toFixed(2),r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
  const quote=v=>{let t=String(v??'');if(/^[=+@\t\r-]/.test(t)&&!Number.isFinite(+t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
  const blob=new Blob(['\ufeff'+rows.map(a=>a.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=s.day+'-'+timeLabel(top).replaceAll(':','')+'-'+area+'-'+names[tab]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
@@ -9703,19 +9845,22 @@ function viewArchive(record){
  $('backLive').hidden=$('archiveBar').hidden=!record;
  $('refresh').hidden=!!record;
  const fineButton=document.querySelector('[data-step="10"]');
+ const threeButton=document.querySelector('[data-step="3"]');
+ threeButton.disabled=!!record&&!record.three;
+ threeButton.title=threeButton.disabled?'当日无三秒样本或分笔明细':'按 3 秒回放';
  fineButton.disabled=!!record&&!record.fine;
  fineButton.title=fineButton.disabled?'当日仅有分钟分时':'按 10 秒回放';
  if(record){
-   const step=record.fine?Ten:Model;
+   const step=record.three?Three:record.fine?Ten:Model;
    timeline=step;({times,back,index,atLimit}=step);
    rebuild(record.session)
  }else{
-   timeline=Ten;({times,back,index,atLimit}=Ten);
+   timeline=Three;({times,back,index,atLimit}=Three);
    stream.start()
  }
 }
 HotCore.init();Watch.init();switchView(reviewMode,true);startHistory();
-document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>9000)stream.refresh()});
+document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});
 
 })();</script>
 </body></html>

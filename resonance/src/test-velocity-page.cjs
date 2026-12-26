@@ -25,9 +25,11 @@ const html=read('index.html'),hot=JSON.parse(read('hot/2026-12-22.json'));
     Object.defineProperty(window,'Feeds',{get:()=>feeds,set:()=>{}})
   },hot);
   const $=s=>p.locator(s),click=s=>$(s).click(),tick=t=>p.clock.runFor(t);
-  const move=async prices=>{await p.evaluate(v=>Object.assign(window.prices,v),prices);await tick(10000)};
+  const move=async prices=>{await p.evaluate(v=>Object.assign(window.prices,v),prices);await tick(3000)};
   const snap=async (el,name)=>{if(process.env.RADAR_SHOTS)await $(el).screenshot({path:path.join(process.env.RADAR_SHOTS,'velocity-'+name+'.png'),animations:'disabled'})};
-  await p.goto(base);await tick(1800);
+  await p.goto(base);await tick(8000);
+  assert.equal(await $('#granularity .active').getAttribute('data-step'),'3');
+  assert.match(await $('#asof').innerText(),/3 秒采样/);
   assert(!await $('#spotlight').isVisible(),'no backfill broadcast');
   await move({'002268':10.24,'002017':10.12,'002439':9.7});
   const dump='[data-kind="快速下杀"][data-stock="002268"]',up='[data-kind="快速拉升"][data-stock="002017"]';
@@ -35,6 +37,7 @@ const html=read('index.html'),hot=JSON.parse(read('hot/2026-12-22.json'));
   assert.equal(await $('#flashes '+up).count(),1);
   assert.equal(await $('[data-kind][data-stock="002439"]').count(),0,'unrelated theme excluded');
   assert.match(await $('#flashes '+dump).innerText(),/10 秒涨速[\s\S]*-1\.54%[\s\S]*当日 \+2\.40%/);
+  assert.equal(await $('#tb [data-code="002268"] .rates span').first().innerText(),'-1.54%');
   assert.equal(await $('#riskList '+dump).count(),1);
   assert.equal(await $('#riskList '+up).count(),0);
   assert.equal(await $('#tb [data-code="002268"] .rates .fast.neg').innerText(),'-1.54%');
@@ -54,12 +57,12 @@ const html=read('index.html'),hot=JSON.parse(read('hot/2026-12-22.json'));
     assert.equal(await $('#events [data-stock="'+code+'"]').count(),1,code+' tracked separately');
     assert.equal(await $('#tb [data-code="'+code+'"]').count(),0,'no changes to selected theme')
   }
-  await click('#clearFlash');await move({'002268':10.3});
+  await click('#clearFlash');await tick(6000);await move({'002268':10.3});
   assert.equal(await $('#flashes [data-kind="快速拉升"][data-stock="002268"]').count(),1,'immediate reversal');
   await click('#riskList '+dump);
   assert.match(await $('#pin').innerText(),/电科网安/);
   assert.match(await $('#spotlight').innerText(),/异动回放/);
-  assert.equal(await $('#moment').innerText(),'10:00:20');
+  assert.equal(await $('#moment').innerText(),'10:00:12');
   assert.equal(await $('#events [data-stock="000158"]').count(),0,'future events hidden');
   for(const width of [1610,1440,1280,1161,961,800,720,540,440,390,360,320]){
     await p.setViewportSize({width,height:910});

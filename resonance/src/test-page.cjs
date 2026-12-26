@@ -13,12 +13,14 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  const seekTo=i=>$('#track').evaluate((slider,v)=>{slider.value=String(v);slider.dispatchEvent(new Event('input',{bubbles:true}))},i);
  const step=async(seconds,time)=>{
    await $('#granularity [data-step="'+seconds+'"]').click();
-   assert.equal(await $('#track').getAttribute('max'),seconds===10?'1441':'241');
+   assert.equal(await $('#track').getAttribute('max'),seconds===3?'4801':seconds===10?'1441':'241');
    assert.equal(await text('#moment'),time);
  };
  await p.goto(url);await $('#state').filter({hasText:/已收盘|行情待核/}).waitFor({timeout:16000});
  console.log("browser",await text('header'),results,await text('#warning'),await text('#cards'));
- assert.equal(await $('#track').getAttribute('max'),'1441');
+ assert.equal(await $('#track').getAttribute('max'),'4801');
+ assert.equal(await $('#granularity .active').getAttribute('data-step'),'3');
+ assert.equal(await $('[data-sort="rate3"]').innerText(),'3秒涨速');
  assert.equal(await text('#moment'),'15:00:00');
  assert.match(await text('#cards'),/\+6.31%/);assert.match(await text('#cards'),/\+0.81%/);
  await p.screenshot({path:'final-full.png',fullPage:true});

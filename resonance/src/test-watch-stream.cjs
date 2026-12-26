@@ -14,7 +14,7 @@ const settle=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
  stream.watch([{name:'测试',code:'600001'}]);assert.equal(requests.length,0);
  stream.start();await settle();
  assert(requests.some(r=>r.includes('600001')));assert(minutes.includes('600001'));
- assert(seed.lines['600001'].frames.some(p=>p===10.2));assert(seed.lines['600001'].p.some(p=>p===10.1));
+ assert(seed.lines['600001'].frames3.some(p=>p===10.2));assert(seed.lines['600001'].p.some(p=>p===10.1));
  assert.equal(seed.up.length,0);assert.equal(seed.down.length,0);assert.equal(seed.yest.length,0);
  price=10.6;await stream.refresh();assert(signals.some(e=>e.c==='600001'&&e.kind==='涨超5%'));
  stream.watch([{name:'新增',code:'600002'}]);await settle();assert(requests.at(-1).includes('600002'));assert(!requests.at(-1).includes('600001'));assert(minutes.includes('600002'));

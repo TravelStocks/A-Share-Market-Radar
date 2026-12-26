@@ -43,13 +43,19 @@ function startHistory(){
          throw Error('分笔数据校验失败')
      }
    }
-   const fine=local?Object.values(x.lines).filter(l=>l.frames?.some(v=>v>0)||l.recentEdges?.length||l.alertSamples?.length).length:
-     Object.keys(tape.stocks).length;
+   let fine=0,three=0;
+   if(local){
+     for(const l of Object.values(x.lines)){
+       if(l.frames3?.some(v=>v>0)){three++;fine++}
+       else if(l.frames?.some(v=>v>0)||l.recentEdges?.length||l.alertSamples?.length)fine++
+     }
+   }else fine=three=Object.keys(tape.stocks).length;
    const parts=[sourceName[source],local?'记录至 '+x.stamp:'分时 '+Object.keys(x.lines).length+'/'+codes.size+' 只',
      fine?(local?'盘中采样 ':'分笔 ')+fine+' 只':local?'盘中日志':'仅分钟线',
+     ...(three?[local?'3 秒采样 '+three+' 只':'可按 3 秒回放']:[]),
      x.prevDay&&x.yest.length?'昨封 '+x.yest.length+' 只':'缺昨封名单'];
    if(x.warnings?.length)parts.push('部分数据缺失');
-   return {session:x,tape,source,fine:fine||local,summary:parts.join(' · ')}
+   return {session:x,tape,source,fine:fine||local,three:three>0,summary:parts.join(' · ')}
  }
  function dayList(){
    return entries.filter(e=>e.source===historical?.source).map(e=>e.day)
@@ -68,9 +74,11 @@ function startHistory(){
      const local=e.source==='local',active=historical?.session.day===e.day&&historical?.source===e.source;
      const coverage=local?'至 '+e.stamp+' · 采样 '+e.frames+' 只':e.ten?'分笔 '+e.ten+'/'+e.total+' 只':'仅分钟线';
      const label=local?'本机采样':sourceName[e.source];
+     const detail=local?'监测 '+e.total+' 只'+(e.frames3?' · 3 秒采样 '+e.frames3+' 只':''):
+       '分钟 '+e.minutes+'/'+e.total+' 只 · '+(e.yest?'昨封 '+e.yest+' 只':'无昨封档案');
      return '<button data-day="'+esc(e.day)+'" data-source="'+e.source+'" aria-current="'+active+'">'+
        '<span><b>'+esc(e.day)+'</b><small>'+label+'</small></span><span>'+esc(coverage)+
-       '<small>'+esc(local?'监测 '+e.total+' 只':'分钟 '+e.minutes+'/'+e.total+' 只 · '+(e.yest?'昨封 '+e.yest+' 只':'无昨封档案'))+
+       '<small>'+esc(detail)+
        '</small></span>'+icon('right')+'</button>'
    }).join('');
    navigation()

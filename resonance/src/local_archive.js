@@ -18,7 +18,8 @@ const localArchive=(()=>{
    return opening
  }
  const dayOK=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&new Date(d+'T00:00Z').toISOString().slice(0,10)===d;
- const hasFrames=l=>l.frames?.some(v=>v>0);
+ const hasThree=l=>l.frames3?.some(v=>v>0);
+ const hasFrames=l=>hasThree(l)||l.frames?.some(v=>v>0);
  const observed=s=>s.log?.length||Object.values(s.lines).some(l=>hasFrames(l)||l.alertSamples?.length||
    l.recentEdges?.length||l.samples&&Object.values(l.samples).some(v=>v>0));
  const time=s=>s.asof>s.stamp+':00'?s.asof:s.stamp+':00';
@@ -40,11 +41,15 @@ const localArchive=(()=>{
    const l={...a,...b,p:[...(b.p||[])]};
    a.p?.forEach((v,i)=>{if(v>0&&!l.p[i])l.p[i]=v});
    if(a.samples)l.samples={...a.samples,...b.samples};
-   if(a.frames){
-     l.frames=[...(b.frames||[])];l.delays=[...(b.delays||[])];
-     a.frames.forEach((v,i)=>{
-       if(v>0&&(!l.frames[i]||a.delays?.[i]<l.delays[i])){
-         l.frames[i]=v;l.delays[i]=a.delays?.[i]??0
+   // Keep each grid in its native slots. A smaller delay means a more
+   // recent observation, even when it came from the older tab.
+   for(const [prices,ages] of [['frames','delays'],['frames3','delays3']]){
+     if(!a[prices])continue;
+     l[prices]=(b[prices]||[]).slice();l[ages]=(b[ages]||[]).slice();
+     a[prices].forEach((v,i)=>{
+       const delay=a[ages]?.[i]??0;
+       if(v>0&&(!l[prices][i]||delay<(l[ages][i]??0))){
+         l[prices][i]=v;l[ages][i]=delay
        }
      })
    }
@@ -81,9 +86,16 @@ const localArchive=(()=>{
          if(s.day!==day)throw Error('交易日发生变化');
          const data=combine(request.result,s);
          const codes=new Set([...data.up,...data.down,...data.yest].map(r=>r.code));
-         const frames=[...codes].filter(c=>hasFrames(data.lines[c]||{})).length;
+         // Review-only names, holdings and popularity picks may be absent
+         // from all three public pools, but have their own sampled lines.
+         let frames=0,frames3=0;
+         for(const [code,line] of Object.entries(data.lines)){
+           codes.add(code);
+           if(hasThree(line)){frames3++;frames++}
+           else if(line.frames?.some(v=>v>0))frames++
+         }
          store.put(data);
-         tx.objectStore('catalog').put({day:data.day,stamp:data.stamp,total:codes.size,frames})
+         tx.objectStore('catalog').put({day:data.day,stamp:data.stamp,total:codes.size,frames,frames3})
        }catch{tx.abort()}
      }
    })
@@ -119,7 +131,7 @@ const localArchive=(()=>{
    }catch{return fallback}
  }
  return {
-   save,
+   save,mergeLine,
    async list(){return (await load('catalog',null,[])).reverse()},
    async read(day){return day?load('sessions',day,null):null}
  }

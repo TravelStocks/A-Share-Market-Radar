@@ -50,7 +50,7 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   assert.match(await $('#pin').innerText(),/国光电器/);
   const time=await $('#moment').innerText();
   const sec=t=>t.split(':').reduce((n,v)=>n*60+Number(v),0)*(t.length===5?60:1);
-  assert(sec(time)>=sec(eventTime)&&sec(time)-sec(eventTime)<10,'replay locates containing chart bucket');
+  assert(sec(time)>=sec(eventTime)&&sec(time)-sec(eventTime)<3,'replay locates containing 3s bucket');
   await p.waitForTimeout(400);
   const popup=await $('#spotlight').boundingBox(),workspace=await $('#mainchart').boundingBox();
   assert(popup.x>=0&&popup.x<=26&&popup.y>=0&&1000-popup.y-popup.height>=-1&&1000-popup.y-popup.height<=26,'risk popup is anchored bottom-left');

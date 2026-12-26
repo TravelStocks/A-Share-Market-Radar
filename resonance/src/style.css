@@ -825,7 +825,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  .flash.fading{opacity:0}
 }
 /* Price velocity uses a separate scale from the daily return. */
-.members .rates>div{display:grid;grid-template-columns:repeat(2,70px);gap:4px;justify-content:end}
+.members .rates>div{display:grid;grid-auto-flow:column;grid-auto-columns:70px;gap:4px;justify-content:end}
 .members .rates button{text-align:right;padding-right:4px}
 .members .rates span{padding:3px 4px;border-radius:4px}
 .members .rates .fast{font-weight:750;background:#41222d}
@@ -834,9 +834,34 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  .members .point-change{display:none}
 }
 @container (max-width:810px){
- .members .rates>div{grid-template-columns:67px;gap:1px}
+ .members .rates>div{grid-auto-flow:row;grid-template-columns:67px;gap:1px}
  .members .rates button{min-height:21px;font-size:11px}
  .members .rates span{padding-block:1px;font-size:12px}
+}
+@container chartPane (max-width:760px){
+ .player{display:grid;grid-template-columns:28px 22px 66px 22px minmax(38px,1fr) auto auto;
+   height:auto;padding:6px 8px;gap:5px 3px}
+ #track{grid-column:5 / -1}
+ #granularity{grid-column:1 / 5;justify-self:start}
+ #granularity button{padding:5px 6px}
+ #zoomTime{grid-column:5;justify-self:start;padding:5px}
+ #resolution{grid-column:6;white-space:normal;font-size:11px}
+ #speed{grid-column:7}
+ #latest{grid-column:8}
+}
+@container chartPane (540px < width <= 760px){
+ .player{grid-template-columns:28px 22px 66px 22px auto minmax(0,1fr) auto auto}
+}
+@container chartPane (max-width:540px){
+ #granularity button,#zoomTime{padding-inline:5px}
+ #resolution{grid-row:3;grid-column:1 / -1;text-align:right}
+ #speed{grid-column:6}
+ #latest{grid-column:7}
+}
+@container chartPane (max-width:350px){
+ .player{padding-inline:4px;column-gap:2px;font-size:12px}
+ #speed{min-width:25px;padding:2px}
+ #granularity button,#zoomTime{font-size:11px;padding-inline:4px}
 }
 @container (max-width:645px){
  .members .open-col{display:none}

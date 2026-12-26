@@ -136,7 +136,7 @@ function graphView(goto){
   const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>(a.code===S.pin?-1:b.code===S.pin?1:Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y)));
   stocks.slice(0,w<550?3:6).forEach((r,k)=>{
     if(!k)mark(r.v[i],r.color);
-    const asof=timeline===Ten&&r.quality[i]===3?' · 沿用 '+Ten.hms(r.bucket[i]):'';
+    const asof=timeline.step<60&&r.quality[i]===3?' · 沿用 '+timeline.hms(r.bucket[i]):'';
     html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
   });
   const {a,b,c}=(S.stats[3]||S.stats[0]).same[i];

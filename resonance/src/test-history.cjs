@@ -54,6 +54,9 @@ const server=createServer((req,res)=>{
     await page.goto(origin+'/?view=market&date='+next);
     await historical(next);
     await $('[data-theme="机器人"]').click();
+    assert.equal(await $('#track').getAttribute('max'),'4801');
+    await $('#track').press('Home');await $('#nextSlot').click();
+    assert.equal(await $('#moment').innerText(),'09:30:03');
     await $('[data-step="10"]').click();
     await $('#track').press('Home');
     const attrs=$('#tb tr[data-code="600376"] .stock-attr');
@@ -79,6 +82,7 @@ const server=createServer((req,res)=>{
     wrongDay=false;
     await switchDay(first);
     assert.equal(await $('[data-step="10"]').isDisabled(),true);
+    assert.equal(await $('[data-step="3"]').isDisabled(),true);
     assert.equal(await $('#track').getAttribute('max'),'241');
     await $('[data-theme="全市场"]').click();
     await $('[data-tab="0"]').click();
@@ -119,6 +123,7 @@ const server=createServer((req,res)=>{
     await $('#historyDialog button[data-source="local"]').click();
     await historical(next);
     assert.equal(await $('#track').getAttribute('max'),'6');
+    assert.equal(await $('[data-step="3"]').isDisabled(),true);
     await $('#track').press('Home');
     await $('#nextSlot').click();
     assert.match(await $('#tb').innerText(),/\+8\.00%/);
