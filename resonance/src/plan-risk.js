@@ -1,7 +1,7 @@
 /* Evaluate only observations available at each replay position. */
 const PlanRisk = (()=>{
  const num=Number.isFinite;
- function compile(market,clock,plans){
+ function compile(market,clock,plans,cycle){
   const out=new Map(),planned=new Set(plans.filter(p=>!p.heldOnly).map(p=>p.code));
   const groups=[...market.groups].filter(([,sets])=>Array.isArray(sets[3]));
   const sealed=(code,j,i)=>{
@@ -52,7 +52,7 @@ const PlanRisk = (()=>{
     const b=clock.breadth(prior.rows,i,market.end);
     return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
    };
-   let previous=null;
+   let previous=null,retreat=false;
    for(let i=0;i<=market.end;i++){
     // Model emits board transitions in observation order. An intra-bucket
     // touch belongs in the log even if the last quote has already recovered.
@@ -85,10 +85,22 @@ const PlanRisk = (()=>{
        reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}
      }
     }
-    if(best){
+    const red=cycle&&targets.find(t=>cycle.state(t.title,i)?.level===2);
+    if(red){
+     const reason=(best===own?'计划股自身跌停 · ':'')+cycle.state(red.title,i).reason+' · 整组禁做';
+     const alarm=note({severity:4,theme:red.title,reason},i);
+     states[i]=alarm;
+     if(touched){
+       for(let k=events.length-1;k>=0&&events[k].i===i;k--){
+         const e=events[k];
+         Object.assign(e,{...alarm,time:e.time,change:e.change})
+       }
+     }else if(!retreat)events.push(alarm)
+    }else if(best){
      states[i]=note(best,i);
      if(!touched&&best.severity>priorLevel)events.push(states[i]);
     }
+    retreat=!!red;
     if(!previous||best?.severity>=previous.severity||!unresolved(previous,i))previous=best;
    }
    out.set(plan.code,{events,states});

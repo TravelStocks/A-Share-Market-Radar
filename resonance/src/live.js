@@ -164,6 +164,15 @@ function marketStream(seed,show,info,signal){
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
      if(l.time&&l.time>q.time||!eq(l.base,q.prev))continue;
      l.open=q.open||l.open;l.up=q.up||l.up;l.down=q.down||l.down;l.time=q.time;
+     // A session extreme can verify an earlier touch, but never dates it.
+     // Keep the time at which that evidence was first available to this tab.
+     if(watched.has(c)){
+       if(q.high>=q.price&&q.high<=q.up+.0001&&q.up>0){
+         l.highFrom??=q.time;
+         if(eq(q.high,q.up))l.upSeenAt??=q.time
+       }
+       if(eq(q.low,q.down)&&q.low<=q.price)l.downSeenAt??=q.time
+     }
      sampleFrame(l,q.time,q.price);
      const i=index(q.time);
      // A quote at 10:00:45 is the current tick. Never rewrite the 10:00 historical price.

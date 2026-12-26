@@ -656,6 +656,63 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .chartWorkspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(311px,28%,396px);min-width:0}
 .chartPane{display:flex;flex-direction:column;min-width:0;container:chartPane / inline-size}
 .chartPane>*{flex-shrink:0}
+#cycleBar,#cycleDecision{--edge:#5bd7c7;--wash:#102a30}
+#cycleBar[data-level="1"],#cycleDecision[data-level="1"]{--edge:#ffc56e;--wash:#33271c}
+#cycleBar[data-level="2"],#cycleDecision[data-level="2"]{--edge:#ffa061;--wash:#48241b}
+#cycleBar:not([hidden]){display:flex;align-items:center;gap:7px 17px;flex-wrap:wrap;background:var(--wash);border:1px solid color-mix(in srgb,var(--edge) 32%,transparent);border-radius:6px;padding:8px 12px;margin:0 18px 9px;font-size:12px;color:var(--sub);line-height:1.45;text-align:left;white-space:normal}
+#cycleBar:hover{border-color:var(--edge)}
+#cycleBar strong,#cycleBar small,.cycleHeading,.cycleLine,#cycleDecision{display:flex;gap:6px;align-items:center}
+#cycleBar strong,#cycleDecision strong{font-size:14px;color:var(--edge)}
+#cycleBar[data-level="2"] strong{background:#ffab6f;color:#321c15;border-radius:4px;padding:2px 7px}
+#cycleBar small{margin-left:auto;color:#d5e3f0;font-size:12px}
+#cycleBar b{color:var(--fg);margin-left:4px}
+#cycleBar .warn b,#cycleBar .cycleReminder,#cycleDialog .warn,.cycleMark.c1{color:#ffc375}
+.cycleMark.c2{background:#ffae72;color:#331e0c;padding:1px 5px;border-radius:3px;font-weight:700}
+.cycleMark.c0{color:var(--teal)}
+#cycleDialog{width:min(670px,95vw)}
+#cycleTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cycleBody{padding:16px 20px 22px;font-size:13px;line-height:1.65;color:var(--sub)}
+#cycleDecision{flex-wrap:wrap;justify-content:space-between;padding:10px 12px;border-left:3px solid var(--edge);background:var(--wash);border-radius:3px}
+#cycleDecision div{width:100%;color:var(--fg)}
+#cycleDecision span{font:12px var(--mono)}
+.cycleEvidence,.cycleFields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.cycleEvidence section,#cycleLeaders{background:#131f2d;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.cycleBody h3{font-size:14px;margin:0;color:#eaf3fa}
+.cycleLine,.cycleHeading{justify-content:space-between}
+.cycleLine{padding-top:5px;gap:12px}
+.cycleLine b{font-weight:500;color:#dae8f5}
+.cycleLine span{text-align:right}
+.cycleBody p{margin:6px 0 0}
+.cycleBody .cycleHint{color:#97abc0;font-size:12px;margin-bottom:13px}
+.cycleHeading{margin-bottom:7px}
+.cycleFields select{display:block;color:var(--fg);margin-top:4px;width:100%;min-width:0;padding:8px 6px;background:#112535;border:1px solid #344958;border-radius:5px;font:inherit}
+.cycleFields label{min-width:0}
+#cyclePersonal,.cycleCase summary,.cycleHeading button{color:#66dacd}
+.cycleRules{padding-left:20px;margin:6px 0}
+.cycleRules li{margin:6px 0}
+.cycleRules b{color:#f4daa7}
+.cycleCase{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.cycleCase summary{cursor:pointer}
+.flash.cycleNotice .flashQuote{flex-wrap:wrap;gap:6px}
+.flash.cycleNotice .flashQuote b{font-size:19px}
+.flash.cycleNotice .flashValue{font-size:20px}
+#riskList :is([data-kind="后排无板"],[data-kind="核心跌停"]){--flag:#ffbd76;background:#30241c}
+#riskList :is([data-kind="后排无板"],[data-kind="核心跌停"],[data-kind="题材退潮"]) .num{color:var(--flag)!important;font:700 14px var(--font)}
+@container chartPane (max-width:830px){
+ #cycleBar:not([hidden]){margin:0 10px 7px;padding:6px 9px;gap:4px 10px}
+}
+@container chartPane (max-width:520px){
+ #cycleBar:not([hidden]){font-size:11px}
+ #cycleBar small{order:0}
+ #cycleBar span{order:1}
+ #cycleBar strong{font-size:13px}
+ #cycleBar:after{content:'';flex-basis:100%;height:0;order:0}
+}
+@media(max-width:540px){
+ .cycleBody{padding:12px}
+ .cycleEvidence,.cycleFields{grid-template-columns:1fr;gap:7px}
+ .cycleBody,.cycleBody select{font-size:12px}
+}
 #relay:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:35px;padding:4px 11px;margin:9px 18px 0;background:#142130;border-left:3px solid #7890a8;border-radius:3px;font-size:12px;color:#bdcee0}
 #relay[data-side="neg"]{background:#11322f;border-color:#54e5b6;color:#5decbe}
 #relay[data-side="pos"]{background:#2b202c;border-color:#e87984;color:#ff8b92}

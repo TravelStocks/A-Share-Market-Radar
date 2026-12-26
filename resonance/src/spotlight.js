@@ -1,6 +1,9 @@
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '题材退潮':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
+   case '核心跌停':case '后排无板':return {tone:'amber',rank:3,ms:9500,risk:'limit'};
+   case '核心修复':case '首板接力':case '后排首板':case '回流观察':return {tone:'up',rank:2,ms:3800};
    case '核心急涨':case '跟涨扩散':return {tone:'up',rank:2,ms:3200};
    case '核心急跌':return {tone:'down',rank:2,ms:6000,risk:'rush'};
    case '跟跌扩散':return {tone:'down',rank:2,ms:7500,risk:'rush'};
@@ -20,6 +23,7 @@ function signalStyle(kind){
  }
 }
 function signalValue(e){
+ if(e.type==='cycle')return e.rule;
  if(e.type==='relay')return e.followers?e.followers.length+' 只':pct(e.rate);
  if(e.type==='velocity')return pct(e.rate);
  if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
@@ -61,13 +65,14 @@ function createSpotlight(){
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
    const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
+   if(e.type==='cycle')el.classList.add('cycleNotice');
    el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',15)+'<b>'+heading+'</b><time>'+esc(e.time)+'</time></div>'+
      '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(e.type==='velocity'?e.span+' 秒涨速':x.area)+'</span></div>'+
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
      (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
      (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
-     (rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
+     (e.type==='cycle'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
    x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);
@@ -87,7 +92,7 @@ function createSpotlight(){
    if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
    const batch=new Map();
    for(const e of events){
-     const id=e.c||e.kind,style=signalStyle(e.kind);
+     const id=e.type==='cycle'?'cycle/'+e.theme:e.c||e.kind,style=signalStyle(e.kind);
      const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
@@ -96,7 +101,7 @@ function createSpotlight(){
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
-     const area=e.type==='relay'?e.theme:e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
+     const area=e.type==='cycle'?'题材纪律':e.type==='relay'?e.theme:e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
      batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;

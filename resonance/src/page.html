@@ -67,6 +67,7 @@
      </div>
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
+    <button id="cycleBar" hidden aria-haspopup="dialog" aria-label="题材纪律与退潮依据"></button>
     <div class="cards" id="cards"></div>
     <div id="relay" hidden aria-label="核心股与题材跟随"></div>
     <div class="subbar"><div class="subleft"><span id="breadth"></span><span id="strength"></span></div><button id="pin" hidden></button><div class="subright" id="coverage"></div></div>
@@ -100,7 +101,7 @@
     <section class="panel monitor">
      <div class="head"><h2><i data-icon="pulse"></i>盘中异动</h2><button id="largeAlerts" aria-pressed="true" aria-label="大字提醒"><i data-icon="focus"></i>大字<span>提醒</span></button><div id="moveCounts" title="当前成分股相对昨收的涨跌幅，按股票代码去重"></div></div>
      <div class="segments" id="scope" aria-label="异动类型">
-      <button data-scope="3">全部</button><button data-scope="5" title="仅看退潮预警、核心急跌、跟跌扩散、跌停、再跌停、快速下杀、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="6" title="当前题材、持仓、交易计划与情绪核心的快速下杀和拉升，约 10 秒 ±1% 或 1 分钟 ±2%">涨速</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
+      <button data-scope="3">全部</button><button data-scope="5" title="仅看题材退潮、后排无板、核心跌停、退潮预警、核心急跌、跟跌扩散、跌停、再跌停、快速下杀、炸板、跌超 5%、同步回落和溢价转负"><i data-icon="warning"></i>风险</button><button data-scope="6" title="当前题材、持仓、交易计划与情绪核心的快速下杀和拉升，约 10 秒 ±1% 或 1 分钟 ±2%">涨速</button><button data-scope="0" title="涨停、炸板、回封、跌停、撬板和再跌停">涨跌停</button><button data-scope="4" title="相对昨收涨超 5% 或跌超 5% 的逐次记录">±5%</button><button data-scope="2">共振</button><button data-scope="1">全市跌停</button>
      </div>
      <div id="ticker"></div>
      <details id="untimed" hidden><summary></summary><div></div></details>
@@ -117,11 +118,38 @@
   <div class="search"><i data-icon="search"></i><input id="stockQuery" type="search" placeholder="输入股票名称或 6 位代码" aria-label="搜索要添加的个股" autocomplete="off" autofocus></div>
   <div id="stockResults"></div>
   <div id="editInfo"><span id="editCount"></span><button id="resetStocks">恢复复盘名单</button></div>
-  <p class="coreHelp">核心股先提醒，跟随股只参与扩散统计。自动设置参考复盘角色和当日交易计划，不影响持仓和计划预警。</p>
+  <p class="coreHelp">总龙和补涨龙都按核心监测，每组各可手选一只。自动设置参考复盘角色和当日交易计划。仅跟随的股票也参与后排首板统计。</p>
   <div id="editStocks"></div>
   <div id="editRemoved"></div>
  </div>
  <div class="watchFoot"><span id="editStatus" role="status"></span><button id="doneWatch">完成</button></div>
+</dialog>
+<dialog id="cycleDialog" aria-labelledby="cycleTitle">
+ <div class="head"><h2 id="cycleTitle"></h2><button id="closeCycle" class="tool" aria-label="关闭题材纪律"><i data-icon="close"></i></button></div>
+ <div class="cycleBody">
+  <div id="cycleDecision"></div>
+  <div class="cycleEvidence"><section><h3>核心跌停与撬板</h3><div id="cycleChecks"></div></section>
+   <section><h3>组内后排首板</h3><div id="cycleFirsts"></div></section></div>
+  <p class="cycleHint">只看本组。09:45 起核查当天是否出现过新首板，昨封晋级、重复回封都不计，炸板保留首次记录。至少两只后排股在不同时刻出现新首板才记接力。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+  <div class="cycleHeading"><h3>总龙与补涨龙</h3><button class="tool" id="cycleManage">管理个股</button></div>
+  <div id="cycleLeaders"></div>
+  <div class="cycleFields">
+   <label>题材阶段<select id="cycleStage"><option value="">待判断</option><option value="rise">主升期</option><option value="shock">主升期 · 外力强制退潮</option><option value="range">高位震荡</option><option value="fall">退潮期</option></select></label>
+   <label>资金分流<select id="cycleRival"><option value="">待判断</option><option value="none">未见竞争题材</option><option value="yes">有竞争题材</option></select></label>
+  </div>
+  <p id="cyclePersonal"></p><p id="cycleSave" class="cycleHint"></p>
+  <h3>我的交易纪律</h3>
+  <ol class="cycleRules">
+   <li><b>先看风险。</b>核心跌停未修复、09:45 后组内未见后排首板，任一项成立，仓位降到两成以下。两项同时成立，按退潮处理，整个题材暂停参与。后排不同个股陆续出首板、核心撬板修复，再观察回流，重新核对环境、题材和个股。</li>
+   <li><b>分清主升受阻与高位震荡。</b>二波二阶段主升若受监管、澄清公告等意外冲击，且未见其他题材分流，可观察过度杀跌后的修复。已有持仓按预案处理，修复时复核退出机会。不预设必然反弹，不新增超跌套利。高位震荡若已转入出货下行，反弹不追。</li>
+   <li><b>总龙优先。</b>看谁先启动、打开高度、积累人气，高位抗跌，补涨出现时还能同步走强。先确认总龙是否稳住，再看补涨是否承接同一题材、是否有一字板助攻。有总龙机会，放弃补涨。</li>
+   <li><b>补涨只看二进三，三进四必须退出。</b>只在二进三打板窗口复核。到三进四当日，无论封板还是失败，按预案退出，不恋战。三板是本策略的持有边界，不保证溢价或能成交。</li>
+  </ol>
+  <details class="cycleCase"><summary>复盘案例与辨识线索</summary>
+   <p>量子科技案例中，把电科网安作为趋势总龙，观察海能达的补涨定位、东信和平与总龙能否同步走强。周二强制退潮后，周三看二六三的撬板与回撤，周四再看修复力度。这个案例用于复核持仓退出节奏，不据此新开套利仓。</p>
+   <p>机器人案例中，用粤宏远 A 与广东鸿图复核补涨关系。名称、地域、同音等联想只作为发现候选的线索，还要核实题材关联、启动顺序和资金承接。案例按个人复盘假设记录，不会据此自动指定角色。</p>
+  </details>
+ </div>
 </dialog>
 <dialog id="modal"><div class="head"><h2>数据与计算口径</h2><button id="closeHelp" class="tool" aria-label="关闭"><i data-icon="close"></i></button></div><div id="notes"></div></dialog>
 <dialog id="historyDialog" aria-labelledby="historyTitle">

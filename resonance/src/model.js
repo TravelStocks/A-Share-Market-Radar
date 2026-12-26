@@ -126,11 +126,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  if(watch)for(const {title,stocks} of (extra.length?[...watch,{title:null,stocks:extra}]:watch)){
    const sets=[[],[],[],[]];
    if(title!==null)groups.set(title,sets);
-   for(const {code,name,role,core} of stocks){
+   for(const {code,name,role,core,positionRole} of stocks){
      if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
      if(!memberships.has(code))memberships.set(code,[]);
      const rows=memberships.get(code);
-     const r={...byCode.get(code),tags:[title],role,core,j:3,first:0,at:'',how:'复盘题材'};
+     const r={...byCode.get(code),tags:[title],role,core,positionRole,j:3,first:0,at:'',how:'复盘题材'};
      rows[3]=r;sets[3].push(r);
      // A watched name can reach its limit before the public pools catch up.
      // Only a dated observation can place a touch on the replay timeline.

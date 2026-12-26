@@ -16,7 +16,7 @@ const Watch = (()=>{
  for(const e of [].concat(read(editKey)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
-   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&typeof b==='boolean'));
+   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&[true,false,'lead','catch'].includes(b)));
    edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c)),core})
  }
  const original=title=>source.groups.find(g=>g.title===title).stocks.filter(eligible);
@@ -25,13 +25,17 @@ const Watch = (()=>{
    const {add,hide,core}=changes(title);
    const rows=new Map(original(title).map(r=>[r.code,r]));
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
-   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>({...r,core:core[r.code]}))
+   return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>{
+     const role=core[r.code];
+     return {...r,core:typeof role==='string'?true:role,positionRole:typeof role==='string'?role:null}
+   })
  }
  const groups=()=>source.groups.map(({title})=>({title,stocks:members(title)}));
  function edit(title,action,stock){
    const e=changes(title);
    if(action==='reset')edits.delete(e.id);
    else if(action==='core'){
+     if(typeof stock.core==='string')for(const c of Object.keys(e.core))if(e.core[c]===stock.core)delete e.core[c];
      if(stock.core==null)delete e.core[stock.code];else e.core[stock.code]=stock.core;
      if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
    }else{
@@ -90,12 +94,14 @@ const Watch = (()=>{
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
      if(q&&!title.toLowerCase().includes(q)&&!match)continue;
      const relay=flows.state(title,top);
+     const state=cycle.state(title,top);
+     const warning=state.level===2?'退潮 · 禁做':state.level?'仓位＜2成':state.returning?'回流观察':'';
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+state.level:match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
@@ -107,7 +113,8 @@ const Watch = (()=>{
    function coreSetting(r){
      const auto=Relay.isCore({...r,core:undefined},PlanMonitor.current);
      return '<select data-core="'+r.code+'" aria-label="'+esc(r.name)+'核心设置" class="'+(r.core??auto?'isCore':'')+'">'+
-       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.core===true?'selected':'')+'>设为核心</option>'+
+       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.core===true&&!r.positionRole?'selected':'')+'>设为核心</option>'+
+       '<option value="lead" '+(r.positionRole==='lead'?'selected':'')+'>总龙</option><option value="catch" '+(r.positionRole==='catch'?'selected':'')+'>补涨龙</option>'+
        '<option value="no" '+(r.core===false?'selected':'')+'>仅作跟随</option></select>'
    }
    const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small>'+(action==='remove'?coreSetting(r):'')+'<button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
@@ -155,7 +162,8 @@ const Watch = (()=>{
    };
    $('editStocks').onchange=e=>{
      const r=members(theme).find(x=>x.code===e.target.dataset.core);
-     if(r)change('core',{...r,core:e.target.value?e.target.value==='yes':undefined})
+     const value=e.target.value;
+     if(r)change('core',{...r,core:value==='yes'?true:value==='no'?false:value||undefined})
    };
    dialog.addEventListener('click',e=>{
      const button=e.target.closest('button[data-edit]');

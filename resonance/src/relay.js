@@ -7,7 +7,7 @@ const Relay=(()=>{
    const role=r.role||'';
    return plans.has(r.code)&&!plans.get(r.code).heldOnly||
      !/旧|前轮|过气|后排|非核心/.test(role)&&
-     /核心|总龙|龙头|中军|情绪候选|前排|领涨|空间龙|^(高度|身位|高位|连板|情绪)$/.test(role)
+     /核心|总龙|龙头|补涨龙|中军|情绪候选|前排|领涨|空间龙|^(高度|身位|高位|连板|情绪)$/.test(role)
  }
  // Complete tapes record changes only. A real-time endpoint must instead
  // have a timestamped observation, never a minute bar extended by the chart.

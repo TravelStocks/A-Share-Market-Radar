@@ -10,7 +10,7 @@ const PlanMonitor=(()=>{
    return [...new Map([...plans,...holdings].map(p=>[p.code,p])).values()]
  }
  const applies=day=>day?day===s.day:s.prevDay===Watch.day;
- function compile(){
+ function compile(prepare){
    // Two independent lists can refer to the same security, with different
    // execution dates. Resolve dates first, then monitor each code once.
    current=new Map(plans.filter(p=>applies(p.executionDay)).map(p=>[p.code,p]));
@@ -20,7 +20,8 @@ const PlanMonitor=(()=>{
      current.set(p.code,{...p,otherTheme:trade?.theme,heldOnly:!trade,
        planLabel:trade?'持仓及交易计划':'持仓处理计划'})
    }
-   risks=PlanRisk.compile(compiled,timeline,[...current.values()]);
+   const cycle=prepare?.(current);
+   risks=PlanRisk.compile(compiled,timeline,[...current.values()],cycle);
    events=[...risks.values()].flatMap(r=>r.events).sort((a,b)=>a.i-b.i)
  }
  function live(){
