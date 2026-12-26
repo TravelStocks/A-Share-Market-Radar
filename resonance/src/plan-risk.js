@@ -4,18 +4,21 @@ const PlanRisk = (()=>{
  function compile(market,clock,plans,cycle){
   const out=new Map(),planned=new Set(plans.filter(p=>!p.heldOnly).map(p=>p.code));
   const groups=[...market.groups].filter(([,sets])=>Array.isArray(sets[3]));
+  // Carry prices for drawing only. In a theme alarm, both legs must
+  // have evidence no older than the two-poll tolerance used for breadth.
+  const expired=(row,i)=>row.quality?.[i]===3&&clock.at(i)-row.bucket[i]>6;
   const sealed=(code,j,i)=>{
    const row=market.memberships.get(code)?.[j];
    if(!row||row.first>i)return false;
-   if(i===market.end&&row.unknown)return null;
+   if(expired(row,i)||i===market.end&&row.unknown)return null;
    if(i===market.end&&typeof row.liveState==='boolean')return row.liveState;
    return num(row.p[i])&&row.limit>0?clock.eq(row.p[i],row.limit):null
   };
   // Use the same two-poll tolerance as the whole theme for both endpoints.
-  const usable=(row,i)=>num(row.v[i])&&(row.quality?.[i]!==3||clock.at(i)-row.bucket[i]<=6);
+  const usable=(row,i)=>num(row.v[i])&&!expired(row,i);
   const delta=(row,i)=>{const k=clock.back(i);return k>=0&&usable(row,i)&&usable(row,k)?row.v[i]-row.v[k]:null};
   const weak=(row,i)=>{
-   if(!num(row.v[i]))return null;
+   if(!usable(row,i))return null;
    const up=market.memberships.get(row.code)?.[0],change=delta(row,i);
    if(clock.band(row.v[i])===-1||change!=null&&change<=-.5+1e-9||
     up&&up.first<=i&&num(up.p[i])&&up.limit>0&&up.p[i]<up.limit-.0001)return true;
@@ -30,7 +33,7 @@ const PlanRisk = (()=>{
      const rows=sets[3],cores=cycle?.groups?.get(title)?.cores;
      const front=cores?[...cores]:rows.filter(r=>r.core??(planned.has(r.code)||/核心|总龙|龙头|情绪候选|中军|前排/.test(r.role||'')));
      if(stock&&!front.some(r=>r.code===plan.code))front.push(stock);
-     return {title,rows,front}
+     return {title,rows,front,previous:null,red:false}
    });
    const own={severity:3,theme:plan.theme||relevant[0]?.[0]||'计划股',reason:'计划股自身跌停'};
    const board=new Map();
@@ -47,64 +50,70 @@ const PlanRisk = (()=>{
    });
    // Unknown evidence is separate from a current alarm or a verified recovery.
    const unresolved=(prior,i)=>{
-    if(prior===own)return sealed(plan.code,2,i)==null;
     if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
     const b=clock.breadth(prior.rows,i,market.end);
     return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
    };
-   let previous=null,retreat='';
-   for(let i=0;i<=market.end;i++){
-    // Model emits board transitions in observation order. An intra-bucket
-    // touch belongs in the log even if the last quote has already recovered.
-    const priorLevel=previous?.severity||0;
-    let touched=false;
-    for(const e of board.get(i)||[]){
-     if(e.kind==='撬板'){
-      if(previous===own)previous=null;
-      continue
-     }
-     if(previous!==own||e.kind==='再跌停')events.push(note(own,i,e));
-     previous=own;touched=true
-    }
-    let best=sealed(plan.code,2,i)?own:null;
-    for(const {title,rows,front} of targets){
-     if(best?.severity>=2)break;
+   function detect({title,rows,front},i){
      const floors=rows.filter(r=>sealed(r.code,2,i));
-     const leader=front.find(f=>weak(f,i)&&floors.some(r=>r.code!==f.code));
+     const leader=floors.length&&front.find(f=>weak(f,i)&&floors.some(r=>r.code!==f.code));
      if(leader){
-      const other=floors.find(r=>r.code!==leader.code);
-      best={severity:2,theme:title,leader,floor:other,
-       reason:leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停'};
-      continue
+       const other=floors.find(r=>r.code!==leader.code);
+       return {severity:2,theme:title,leader,floor:other,
+         reason:leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停'}
      }
      const breadth=clock.breadth(rows,i,market.end);
-     if(!best&&breadth.flag==='同步回落'){
-      const falling=front.find(f=>delta(f,i)!=null&&delta(f,i)<=-.5+1e-9&&
+     if(breadth.flag!=='同步回落')return null;
+     const falling=front.find(f=>delta(f,i)!=null&&delta(f,i)<=-.5+1e-9&&
        rows.some(r=>r.code!==f.code&&delta(r,i)!=null&&delta(r,i)<-.0001));
-      if(falling)best={severity:1,theme:title,rows,leader:falling,
-       reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}
-     }
-    }
-    const red=cycle&&targets.find(t=>cycle.state(t.title,i)?.level===2);
-    if(red){
-     const reason=(best===own?'计划股自身跌停 · ':'')+cycle.state(red.title,i).reason+' · 整组禁做';
-     const alarm=note({severity:4,theme:red.title,reason},i);
-     states[i]=alarm;
-     if(touched){
-       for(let k=events.length-1;k>=0&&events[k].i===i;k--){
-         const e=events[k];
-         Object.assign(e,{...alarm,time:e.time,change:e.change})
-       }
-     }else if(red.title!==retreat)events.push(alarm)
-    }else if(best){
-     states[i]=note(best,i);
-     if(!touched&&best.severity>priorLevel)events.push(states[i]);
-    }
-    retreat=red?.title||'';
-    if(!previous||best?.severity>=previous.severity||!unresolved(previous,i))previous=best;
-    if(previous&&previous.severity>(states[i]?.severity||0))pending[i]=previous
+     return falling?{severity:1,theme:title,rows,leader:falling,
+       reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}:null
    }
-   out.set(plan.code,{events,states,pending,themes:targets.map(t=>t.title)});
+   // Keep the headline for compact cards, but evaluate each theme even
+   // when the stock itself or a different theme is already in distress.
+   let ownRisk=false;
+   const related=[];
+   for(let i=0;i<=market.end;i++){
+     const hits=[],fresh=[];
+     for(const e of board.get(i)||[]){
+       if(e.kind==='撬板'){ownRisk=false;continue}
+       if(!ownRisk||e.kind==='再跌停')hits.push(e);
+       ownRisk=true
+     }
+     const status=sealed(plan.code,2,i);
+     const firstSeal=status&&!ownRisk;
+     if(status!=null)ownRisk=status;
+     let best=status?own:null,uncertain=ownRisk&&!status?own:null;
+     for(const t of targets){
+       const active=detect(t,i),prev=t.previous,priorLevel=prev?.severity||0;
+       const waiting=prev&&priorLevel>(active?.severity||0)&&unresolved(prev,i);
+       if(!waiting)t.previous=active;
+       if(waiting&&priorLevel>(uncertain?.severity||0))uncertain=prev;
+       const alarm=waiting?prev:active;
+       if(alarm){
+         (related[i]??=[]).push({theme:t.title,severity:alarm.severity,reason:alarm.reason,unknown:!!waiting})
+       }
+       const rule=cycle?.state(t.title,i);
+       const red=rule?.level===2;
+       const current=red?{theme:t.title,severity:4,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:active;
+       if(current){
+         if(current.severity>(best?.severity||0))best=current;
+         if(!t.red&&(red||current.severity>priorLevel))fresh.push(current)
+       }
+       t.red=red
+     }
+     if(best)states[i]=note(best,i);
+     if(uncertain&&uncertain.severity>(best?.severity||0))pending[i]=uncertain;
+     // Preserve all real touches within this grid cell. A higher-level rule
+     // can annotate the touch without duplicating the same stock's alarm.
+     const red=best?.severity===4;
+     for(const hit of hits)events.push(note(red?{...best,reason:(status?'':'计划股自身触及跌停 · ')+best.reason}:own,i,hit));
+     if(firstSeal&&!hits.length&&!red)events.push(states[i]);
+     if(!hits.length)for(const alarm of fresh.sort((a,b)=>a.severity-b.severity)){
+       if(alarm.severity>=3||!status&&!red)events.push(note(alarm,i))
+     }
+   }
+   out.set(plan.code,{events,states,pending,related,themes:targets.map(t=>t.title)});
   }
   return out;
  }

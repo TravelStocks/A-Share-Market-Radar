@@ -18,25 +18,15 @@ const GuardPanel=(()=>{
    const risks=native===compiled?PlanMonitor.risks:PlanRisk.compile(native,Three,[...plans.values()],nativeCycle);
    book=Guard.compile(native,s,plans,nativeCycle,risks);
    book.archived=!!historical;
-   book.latestEvents=new Set();
-   for(const {events} of risks.values())for(const e of events){
-     if(e.i===book.end)book.latestEvents.add([e.c,e.kind,e.theme,e.severity,e.time].join('/'))
+   if(!prior||prior.day!==book.day||prior.archived!==book.archived){
+     stale.clear();open=false;PlanMonitor.reset()
    }
-   if(!prior||prior.day!==book.day||prior.archived!==book.archived){stale.clear();open=false;return}
-   if(historical||!info.network||book.latest<=prior.latest)return;
-   // Cover plan alarms even when the user is inspecting the market or
-   // looking back on today's chart. Regular live alerts go through announce.
-   if(!reviewMode||seek!=null)for(const {events} of risks.values())for(const e of events){
-     if(prior.latestEvents.has([e.c,e.kind,e.theme,e.severity,e.time].join('/')))continue;
-     const time=e.time>book.latest&&e.i===book.end?book.latest:e.time;
-     if(time>prior.latest&&time<=book.latest&&Three.toSec(book.latest)-Three.toSec(time)<=15)alerts.push({...e,time})
-   }
+   if(!historical&&info.network)alerts=PlanMonitor.live(native,risks,Three)
  }
- function extra(){
-   const now=Model.clock(),batch=alerts;
+ function take(){
+   const batch=alerts;
    alerts=[];
-   if(!historical&&now.active&&s.day===now.day&&batch.length)
-     presentAlerts(batch.filter(e=>Math.abs(Three.toSec(now.time)-Three.toSec(e.time))<=20))
+   return batch
  }
  function place(big){
    if(big)$('mainchart').prepend($('guard'));else $('mainchart').before($('guard'))
@@ -44,15 +34,23 @@ const GuardPanel=(()=>{
  function chip(x){
    const a=x.causes[0],p=x.plan;
    const status=x.quoteMissing?'行情待核':'题材待核';
-   return '<button data-guard-pin="'+p.code+'" data-rank="'+x.rank+'" title="'+esc(p.name+' · '+(a?.reason||x.checks[0]||status))+'">'+
+   const rule=x.causes.find(c=>c.id.startsWith('cycle/'));
+   const areas=[...new Set(x.causes.map(c=>c.area).filter(Boolean))];
+   const title=[p.name,...areas,a?.reason||x.checks[0]||status].join(' · ');
+   return '<button data-guard-pin="'+p.code+'" data-rank="'+x.rank+'" title="'+esc(title)+'">'+
      '<small>'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
+     (rule&&rule!==a?'<em>'+esc(rule.label)+'</em>':'')+
+     (areas.length>1?'<small class="guardAreas">'+areas.length+' 个题材</small>':'')+
      (x.missing&&a?'<em>待核</em>':'')+'</button>'
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
    const quote=late?(Number.isFinite(x.age)?'停更 '+x.age+' 秒':'等待本时段报价'):x.quoteMissing?'报价待核':pct(price);
-   const reasons=causes.map(a=>'<div><strong>'+esc(a.label)+'</strong><time>'+esc(a.since)+'</time>'+
-     '<span>'+esc((a.area?a.area+' · ':'')+(a.unknown?'上次确认 · ':'')+a.reason)+'</span></div>').join('');
+   const reasons=causes.map(a=>{
+     const area=a.area?'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　':'';
+     return '<div><strong>'+esc(a.label)+'</strong><time>'+esc(a.since)+'</time>'+
+       '<span>'+area+esc((a.unknown?'上次确认 · ':'')+a.reason)+'</span></div>'
+   }).join('');
    const note=x.unlinked?'未匹配复盘题材，仅监测个股':!causes.length&&!missing?'未见持续风险信号':'';
    return '<article data-guard-row="'+p.code+'" data-rank="'+x.rank+'">'+
      '<div class="guardWho"><small>'+source(p)+'</small><b>'+esc(p.name)+'</b><span>'+p.code+'</span></div>'+
@@ -117,7 +115,7 @@ const GuardPanel=(()=>{
      if(!x)return;
      open=false;
      if(!reviewMode)switchView(true);
-     const area=x.causes.find(a=>a.area)?.area||x.plan.theme;
+     const area=d.guardArea||x.causes.find(a=>a.area)?.area||x.plan.theme;
      if(area&&area!==theme&&compiled.groups.has(area))choose(area);
      stop();if(!historical)seek=null;
      pin=d.guardView;tab=ALL;on[3]=true;render();
@@ -126,5 +124,5 @@ const GuardPanel=(()=>{
    setInterval(()=>{if(book&&!historical)draw()},1000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&book)draw()})
  }
- return {init,compile,place,draw,extra}
+ return {init,compile,place,draw,take}
 })();

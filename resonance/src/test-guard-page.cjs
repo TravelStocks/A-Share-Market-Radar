@@ -17,7 +17,8 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   });
   await p.addInitScript(()=>{
    const day='2026-12-22',time=()=>new Date(Date.now()+28800000).toISOString().slice(11,19);
-   window.prices={};window.freeze={};
+   window.prices={};window.freeze={};window.delays={};
+   const quoteTime=c=>new Date(Date.now()+28800000-(delays[c]||0)).toISOString().slice(11,19);
    localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([
     {stock:'贵州茅台',stopLoss:'低于演示价 <img src=x>'},{stock:'海能达',theme:'量子科技'}]));
    localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([
@@ -25,7 +26,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
     {stock:'电科网安',theme:'网络安全',entryDay:'12/22'}]));
    const feeds={pools:async()=>({day,stamp:time().slice(0,5),up:[],down:[]}),
     yesterday:async()=>({day:'2026-12-21',rows:[{code:'002583',name:'海能达',boards:3}]}),
-    quotes:async codes=>window.halt?new Promise(()=>{}):Object.fromEntries(codes.filter(c=>!freeze[c]).map(c=>[c,{price:prices[c]??10,prev:10,open:10,up:11,down:9,high:Math.max(10,prices[c]||10),low:Math.min(10,prices[c]||10),time:time()}])),
+    quotes:async codes=>window.halt?new Promise(()=>{}):Object.fromEntries(codes.filter(c=>!freeze[c]).map(c=>[c,{price:prices[c]??10,prev:10,open:10,up:11,down:9,high:Math.max(10,prices[c]||10),low:Math.min(10,prices[c]||10),time:quoteTime(c)}])),
     minute:async code=>({day,code,prev:10,points:[['09:30',10],['09:34',10]]})};
    Object.defineProperty(window,'Feeds',{get:()=>feeds,set:()=>{}})
   });
@@ -70,6 +71,11 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   assert.equal(await $(pin).count(),0);
   await move({'002268':9});await tick(800);
   assert.match(await guard(),/未解除/);await click('#guardToggle');
+  assert.match(await read('[data-guard-pin="002583"]'),/2 个题材/);
+  await click('[data-guard-view="002583"][data-guard-area="网络安全"]');
+  assert.equal(await read('#subject'),'网络安全');
+  assert.match(await read('#pin'),/海能达/);
+  await click('#guardToggle');
   await snap('.desk','desk');
   await click('#expand');assert(await $('#mainchart #guard').isVisible());await click('#expand');
   for(const width of [1610,1350,1000,961,768,520,390,320]){
@@ -82,6 +88,21 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   }
   await p.setViewportSize({width:1610,height:930});
   await click('#largeAlerts');
+  const heldFlash='#flashes [data-stock="600519"]';
+  await click('[data-theme="机器人"]');
+  await move({'600519':9.4});
+  assert.match(await read(heldFlash),/跌超5%[\s\S]*持仓处理计划/);
+  await click('#clearFlash');await move({'600519':11});await move({'600519':10.9});
+  assert.match(await read(heldFlash),/炸板[\s\S]*持仓处理计划/);
+  await click('#marketView');await tick(3600);
+  await click('#prevSlot');
+  await p.evaluate(()=>{delays['600519']=4000});await tick(9000);
+  await move({'600519':9});
+  assert.match(await read(heldFlash),/严重警告[\s\S]*持仓处理计划/);
+  await click('#clearFlash');await tick(5000);
+  assert.equal(await $(heldFlash).count(),0,'no repeat when late quote catches up');
+  await p.evaluate(()=>{delays['600519']=0});await tick(4000);
+  await click('#guardLatest');await click('#reviewView');await tick(1500);
   await p.evaluate(()=>{window.halt=true});await tick(16100);
   assert.match(await guard(),/全部报价停更/);
   assert.match(await read('#spotlight'),/报价停更/);

@@ -152,10 +152,19 @@ function freshMoves(){
    return prev&&e.time>prev.time&&e.time===next?.time&&(next.price-prev.price)*e.rate>0
  }))
 }
-function notify(e){if(seek==null&&!historical)pendingNotices.push(e)}
+function notify(e){
+ if(historical)return;
+ const event=PlanMonitor.tag(e);
+ if(seek==null||event.planLabel)pendingNotices.push(event)
+}
 function announce(){
- const batch=pendingNotices.splice(0),now=Model.clock();
- if(historical||seek!=null||s.day!==now.day||!now.active){signalStart=lastQuotes=lastCycle=null;PlanMonitor.reset();HotCore.reset();return}
+ const batch=pendingNotices.splice(0),now=Model.clock(),plans=GuardPanel.take();
+ if(historical||s.day!==now.day||!now.active){signalStart=lastQuotes=lastCycle=null;PlanMonitor.reset();HotCore.reset();return}
+ batch.push(...plans);
+ if(seek!=null){
+   signalStart=lastQuotes=lastCycle=null;HotCore.reset();
+   for(let i=batch.length-1;i>=0;i--)if(!batch[i].planLabel)batch.splice(i,1)
+ }
  // Only a new live sample can produce a fresh resonance alert. Rebuilding
  // the chart, hydrating an archive or changing themes must not replay the day.
  if(signalStart!=null&&info.network){
@@ -163,11 +172,10 @@ function announce(){
      batch.push({...e,time:timeLabel(e.i)})
    }
  }
- if(info.network){
+ if(info.network&&seek==null){
    signalStart=max;
    batch.push(...freshMoves());
    if(reviewMode){
-     batch.push(...PlanMonitor.live());
      const seen=new Set();
      for(const e of cycle.events){
        const key=[e.theme,e.slot,e.kind].join('/');
@@ -184,10 +192,10 @@ function announce(){
  for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
  for(const e of batch){
    const market=e.type!=='relay'&&!e.hot&&!e.planLabel&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
-   if(!e.hot&&e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
+   if(!e.planLabel&&!e.hot&&e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
    const age=Model.toSec(now.time)-Model.toSec(e.time);
-   if(age<0||age>(e.type==='velocity'||e.type==='relay'?20:60))continue;
-   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'||e.type==='cycle'?e.theme:''].join('/');
+   if(age<0||age>(e.planLabel||e.type==='velocity'||e.type==='relay'?20:60))continue;
+   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'||e.type==='cycle'||e.kind==='退潮预警'?e.theme:''].join('/');
    if(sent.has(id))continue;
    sent.set(id,Date.now());
    const line=s.lines[e.c];
@@ -233,7 +241,7 @@ function rebuild(data){
  GuardPanel.compile(native);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
- cache=null;render();announce();GuardPanel.extra()
+ cache=null;render();announce()
 }
 function visible(r){return timeline.visible(r,top,max)}
 function changeStep(step){
@@ -564,7 +572,7 @@ function help(){
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
-   '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
+   '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+

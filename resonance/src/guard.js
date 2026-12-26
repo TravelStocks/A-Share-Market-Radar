@@ -44,9 +44,8 @@ const Guard=(()=>{
          floor.holding?'已离开跌停 1 个百分点，修复还需 '+(60-floor.elapsed)+' 秒':'日内曾触跌停，尚未确认修复';
        add('floor',4,floor.sealed?'自身跌停':'跌停未修复',reason,null,!floor.known,hit)
      }
-     const pending=risk.pending?.[i],alarm=pending||risk.states[i];
-     if(alarm&&alarm.severity<=2){
-       add('plan/'+alarm.theme+'/'+alarm.severity,3,'退潮预警',alarm.reason,alarm.theme,!!pending)
+     for(const alarm of risk.related[i]||[]){
+       add('plan/'+alarm.theme+'/'+alarm.severity,3,'退潮预警',alarm.reason,alarm.theme,alarm.unknown)
      }
      for(const area of risk.themes){
        const a=cycle.state(area,i);

@@ -50,6 +50,25 @@ function build(lines,stocks=[lead,other],plans=[stock]){
  assert.equal(inactive.at(1).rank,0)
 }
 {
+ const b={code:'600004',name:'另一后排',core:false},a={...stock,otherTheme:'组二'};
+ const s={day,prevDay:'2026-12-21',stamp:'09:31',up:[],down:[],yest:[],lines:{}};
+ for(const [code,fn] of Object.entries({600001:i=>9.4,600002:i=>i>=1&&i<10?9:10,
+   600003:i=>i===3?9:10.5,600004:i=>i<2||i>16?10:i<4?9:null})){
+   s.lines[code]={base:10,up:11,down:9,frames3:Array.from({length:21},(_,i)=>fn(i))}
+ }
+ const titles=[{title:'组一',stocks:[lead,other]},{title:'组二',stocks:[lead,b]}];
+ const plans=new Map([[a.code,a]]),m=Three.compile(s,false,false,null,titles,[a]);
+ const cycle=Cycle.compile(m,s,Relay.compile(m,Three,plans),Three,m.end);
+ const book=Guard.compile(m,s,plans,cycle,PlanRisk.compile(m,Three,[a],cycle));
+ const at=i=>Guard.at(book,i,null,s.lines)[0],themes=i=>at(i).causes.filter(x=>x.area);
+ assert.equal(at(3).causes[0].id,'floor');
+ assert.deepEqual(themes(3).map(x=>x.area),['组一','组二']);
+ assert.equal(themes(12).length,1);
+ assert.equal(themes(12)[0].area,'组二');assert(themes(12)[0].unknown);
+ assert.equal(themes(12)[0].since,'09:30:06');
+ assert.equal(themes(17).length,0);
+}
+{
  const {at}=build({600001:i=>i<4||i>20?10:null,600002:()=>10,600003:()=>10});
  assert.equal(at(10).rank,0);
  assert(at(10).missing&&!at(10).quoteMissing);
@@ -64,4 +83,19 @@ function build(lines,stocks=[lead,other],plans=[stock]){
  assert(list[0].stale&&!list[1].stale);
  assert(!Guard.at(book,60,null,{})[0].stale)
 }
-console.log('Persistent plan guard, isolated freshness, role overrides, threshold recovery, reseal and replay passed.');
+{
+ // Freeze membership at the 12/21 review, never today's online roster.
+ const review=require('./review-seed.json');
+ const {session:s,tape}=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(__dirname,'../history/2026-12-22.json.gz'))));
+ const groups=review.groups.map(g=>({...g,stocks:g.stocks.filter(p=>!/^(30|68)/.test(p.code))}));
+ const plans=new Map(review.plans.map(p=>[p.code,p])),m=Three.compile(s,false,false,tape,groups,review.plans);
+ const cycle=Cycle.compile(m,s,Relay.compile(m,Three,plans),Three,m.end);
+ const book=Guard.compile(m,s,plans,cycle,PlanRisk.compile(m,Three,review.plans,cycle));
+ const check=time=>Guard.at(book,Three.index(time),null,s.lines).find(r=>r.plan.code==='002583').causes;
+ assert.deepEqual(check('09:35:00').map(x=>x.area).sort(),['网络安全','量子科技']);
+ const later=check('09:45:00');
+ assert(!later.some(x=>x.area==='网络安全'));
+ assert(later.some(x=>x.area==='量子科技'&&x.label==='仓位＜2成'));
+ assert(later.some(x=>x.id==='broken'))
+}
+console.log('Persistent plan guard, isolated freshness, role overrides, multi-theme replay and recovery passed.');

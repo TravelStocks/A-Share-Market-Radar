@@ -39,7 +39,11 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   await click('#largeAlerts');
   for(const key of ['theme','plan','hot']){
    await channel(key);assert(await rows.count()>0,key+' has dated risk history');
-   if(key==='plan')assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>k==='退潮预警'||k==='快速下杀'));
+   if(key==='plan'){
+     const kinds=await rows.evaluateAll(es=>es.map(e=>e.dataset.kind));
+     assert(kinds.every(k=>['退潮预警','快速下杀','炸板','跌超5%'].includes(k)));
+     assert(kinds.includes('炸板'));
+   }
    if(key==='hot')assert((await rows.allTextContents()).some(t=>roster.stocks.some(s=>t.includes(s.name))))
   }
   const row=rows.filter({hasText:'跌停'}).filter({hasText:'国光电器'}).first();

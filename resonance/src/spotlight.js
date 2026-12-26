@@ -57,7 +57,15 @@ function createSpotlight(){
    document.body.style.setProperty('--notice-height',box.offsetHeight?box.offsetHeight+24+'px':'0px')
  }).observe(box);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
- const weight=x=>x.risk?({critical:8,limit:7,drop:6,rush:5.5}[x.risk]||5):x.rank;
+ // Rank the danger first. Within a level, do not let a long queue of
+ // equally severe theme alerts push a position past the waiting timeout.
+ const weight=x=>{
+   const danger=x.risk?({critical:8,limit:7,drop:6,rush:5.5}[x.risk]||5):x.rank;
+   if(!x.risk)return danger;
+   const role=x.e.planLabel?.includes('持仓')?3:x.e.planLabel?2:x.e.hot?1:0;
+   const score=danger+role/10;
+   return x.replay?3+score/5:score
+ };
  const order=(a,b)=>weight(b)-weight(a)||b.at-a.at;
  function mount(x){
    const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
@@ -97,13 +105,13 @@ function createSpotlight(){
      const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
-     if(previous&&((previous.rank===4&&style.rank<4)||
+     if(previous&&!(previous.replay&&!replay&&style.risk)&&((previous.rank===4&&style.rank<4)||
         (['velocity','relay'].includes(e.type)&&(previous.rank>=3||previous.e.kind==='深水'))||
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
         previous.e.kind===e.kind&&previous.e.time===e.time))continue;
      const area=e.type==='cycle'?'题材纪律':e.type==='relay'?e.theme:e.planLabel||(e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
-     batch.set(id,{e,id,...style,area,at:Date.now(),label:replay?'异动回放':'盘中异动'})
+     batch.set(id,{e,id,...style,area,replay,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
    if(!batch.size)return;
    for(const a of active)if(batch.has(a.id))remove(a);

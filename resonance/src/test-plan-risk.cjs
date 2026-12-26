@@ -11,6 +11,35 @@ function market(a,b,foreign=false){
 }
 function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan.code)}
 {
+ // One security, two ladders. The first ladder recovers while the other
+ // one goes dark. The second warning must survive, with its own start time.
+ const a=row(plan.code,[1,-6,-6,-6,-6,-6,-6,-6,-6,-6]),
+       b=row('000002',[0,-10,-10,-10,0,0,-10,0,0,0]),
+       c=row('000003',[0,0,-10,null,null,null,-10,-9,-10,-10]);
+ const m=market(a,b);
+ m.groups.set('乙题材',[[],[],[],[a,c]]);
+ for(const r of [b,c])m.memberships.set(r.code,[null,null,{...r,j:2,limit:9,first:1}]);
+ const r=run(m,Three);
+ assert.deepEqual(Array.from(r.events,e=>[e.i,e.theme]),[[1,'甲题材'],[2,'乙题材'],[6,'甲题材'],[8,'乙题材']]);
+ assert.deepEqual(Array.from(r.related[2],e=>e.theme),['甲题材','乙题材']);
+ assert.equal(r.pending[4].theme,'乙题材');
+ assert.equal(r.related[4][0].unknown,true);
+ assert.equal(r.states[7],null);
+ assert.equal(r.pending[7],undefined);
+}
+{
+ // An old chart price cannot supply either side of a new cross-stock alarm.
+ for(const lag of [0,1]){
+   const a=row(plan.code,[1,1,1,1,-6]),b=row('000002',[0,0,0,0,-10]);
+   const r=[a,b][lag];r.v.fill(r.v[4],1);r.p.fill(r.p[4],1);
+   r.quality=[2,2,3,3,3];r.bucket=Array(5).fill(Three.at(1));
+   const m=market(a,b);m.memberships.set(b.code,[null,null,{...b,j:2,limit:9,first:1}]);
+   assert.equal(run(m,Three).events.length,0);
+   r.quality[4]=2;
+   assert.equal(run(m,Three).events.length,1)
+ }
+}
+{
  const a=row('000001',[1,1,1,1,1,0,0,0,0,0,0,0]),b=row('000002',[0,0,0,0,0,-10,-10,-10,-10,0,0,0]);
  const m=market(a,b);m.memberships.set(b.code,[null,null,{...b,j:2,limit:9,first:5}]);
  const result=run(m);
@@ -113,4 +142,28 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
    snapshot(3);assert.equal(PlanMonitor.live().length,0)
  }
 }
-console.log('Plan and holding risk, missing quotes, confirmed recovery and intrabucket live alerts passed.');
+{
+ // A plan quote can arrive behind another security or without advancing
+ // the market timestamp. Late historical imports must remain silent.
+ const day='2026-12-22',clock=Three;
+ function sample(stamp,time,value){
+   const s={day,stamp:'09:34',asof:stamp,up:[],down:[],yest:[],lines:{
+     [plan.code]:{time,base:10,down:9,tick:{time,price:value}}}};
+   const m=clock.compile(s,false,false,null,[],[plan]);
+   Object.assign(scope,{s});
+   return PlanMonitor.live(m,PlanRisk.compile(m,clock,[plan]),clock)
+ }
+ for(const stamp of ['09:34:05','09:34:08']){
+   PlanMonitor.reset();
+   assert.equal(sample('09:34:05','09:33:57',10).length,0);
+   const update=sample(stamp,'09:34:04',9);
+   assert.deepEqual(Array.from(update,e=>e.time),['09:34:04']);
+   assert.equal(sample(stamp,'09:34:04',9).length,0)
+ }
+ PlanMonitor.reset();sample('09:34:05','09:33:57',10);
+ assert.equal(sample('09:34:08','09:33:12',9).length,0);
+ PlanMonitor.reset();sample('09:34:05','09:34:05',10);
+ assert.equal(sample('09:34:05','09:34:05',9).length,1);
+ assert.equal(sample('09:34:05','09:34:05',9).length,0)
+}
+console.log('Plan and holding risk, independent themes, delayed quotes, recovery and intrabucket alerts passed.');

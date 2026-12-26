@@ -34,26 +34,48 @@ const PlanMonitor=(()=>{
    risks=PlanRisk.compile(compiled,timeline,[...current.values()],cycle);
    events=[...risks.values()].flatMap(r=>r.events).sort((a,b)=>a.i-b.i)
  }
- function live(){
-   const previous=lastLive;
-   const levels=new Map([...risks].map(([code,r])=>[code,r.states[max]?.severity||r.pending?.[max]?.severity||0]));
-   const continuing=previous&&previous.day===s.day&&previous.step===timeline.step&&max>=previous.i;
-   // Remember events, not just closing severity. A touch and release can
-   // arrive together or in separate updates of the same chart bucket.
-   const seen=new Set(),fresh=[];
-   for(const [code,r] of risks){
+ // Always called on the 3-second roster in the page. Match the timestamp
+ // of a late security to its own last quote, not the fastest market clock.
+ function live(market=compiled,source=risks,clock=timeline){
+   const previous=lastLive,end=market.end,latest=market.latest;
+   const continuing=previous&&previous.day===s.day&&previous.step===clock.step&&latest>=previous.latest;
+   const seen=new Set(),fresh=[],quotes=new Map();
+   for(const code of market.byCode.keys()){
+     const line=s.lines[code];
+     if(line?.time)quotes.set(code,{time:line.time,price:line.tick?.price})
+   }
+   const ageLimit=20;
+   for(const [code,r] of source){
      for(const e of r.events){
-       if(e.i<max-1)continue;
+       if(clock.toSec(latest)-clock.toSec(e.time)>ageLimit)continue;
        const key=[code,e.i,e.severity,e.theme,e.boardKind?e.time:''].join('/');
        seen.add(key);
-       if(!continuing||e.i<previous.i||previous.seen.has(key))continue;
-       if(!e.boardKind&&(e!==r.events.at(-1)||levels.get(code)<(e.severity||1)||
-         levels.get(code)<=(previous.levels.get(code)||0)&&e.severity!==4))continue;
-       fresh.push({...e,time:e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:timeLabel(e.i)})
+       if(!continuing||previous.seen.has(key))continue;
+       const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
+         e.i===end&&e.time>latest?latest:e.time;
+       if(time<=previous.latest){
+         const members=e.boardKind?[code]:[code,...(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code)];
+         const advanced=members.some(c=>{
+           const last=previous.quotes.get(c),now=quotes.get(c);
+           if(!last||!now)return false;
+           // A manual refresh and an automatic poll can share a quoted
+           // second. Accept the second price only for a newly observed hit.
+           if(e.boardKind&&now.time===last.time&&now.time===time)
+             return now.price!==last.price&&clock.eq(now.price,s.lines[c]?.down);
+           return now.time>last.time&&now.time>=(e.boardKind?time:clock.hms(clock.at(e.i)-clock.step+1))&&last.time<time
+         });
+         if(!advanced)continue
+       }
+       fresh.push({...e,time})
      }
    }
-   lastLive={day:s.day,step:timeline.step,i:max,levels,seen};
+   lastLive={day:s.day,step:clock.step,latest,seen,quotes};
    return fresh
+ }
+ function tag(e){
+   const p=guarded.get(e.c);
+   if(!p||!['炸板','跌超5%'].includes(e.kind))return e;
+   return {...e,planLabel:p.planLabel||'交易计划',theme:p.theme||p.otherTheme}
  }
  function drawHoldings(pending){
    const pane=$('holdings');
@@ -133,7 +155,7 @@ const PlanMonitor=(()=>{
    if(e&&pin)presentAlerts([e],replay||!!historical||seek!=null||!Model.clock().active,true);
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
- return {roster,compile,live,render:draw,select,upcoming,has:code=>risks.has(code),get current(){return current},
+ return {roster,compile,live,tag,render:draw,select,upcoming,has:code=>risks.has(code),get current(){return current},
    get guarded(){return guarded},get risks(){return risks},
    toggleDetails(code){details=details===code?'':code;drawHoldings(!historical&&s.day===Watch.day)},
    get events(){return events},reset(){lastLive=null}}

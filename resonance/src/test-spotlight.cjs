@@ -183,6 +183,22 @@ const base='https://radar.test/resonance/';
    assert.equal(await $('[data-holding]').count(),0);
    assert.equal(await $('[data-plan]').count(),1);
    await changePlan([]);await tick(1000);assert(!await $('#plans').isVisible());
+   // The held name is deliberately subscribed last. It must not spend
+   // two whole card lifetimes behind equally urgent trade plans.
+   const trades=['600036','601398','601288','000001','600030','600000'];
+   await changePlan(trades.map(stock=>({stock,entryDay:'12/22'})));
+   await changeHoldings([{stock:'贵州茅台'}]);await tick(3500);
+   assert.equal(await $('[data-plan]').count(),6);
+   const atFloor=Object.fromEntries(trades.map(c=>[c,9]));
+   await fresh({...atFloor,'600519':9});
+   assert.equal(await $('#flashes article').first().getAttribute('data-stock'),'600519');
+   assert.match(await $('#flashes article').first().innerText(),/持仓处理计划/);
+   assert.equal(await $('#guardPins button').count(),7);
+   await click('#clearFlash');await fresh({});
+   await tick(3200);await fresh(atFloor);
+   assert.equal(await $('#flashes [data-kind="退潮预警"]').count(),3);
+   await fresh({...atFloor,'600519':9});
+   assert.equal(await $('#flashes article').first().getAttribute('data-stock'),'600519');
    assert.deepEqual(errors,[]);
    console.log('Spotlight: live priority, independent timers, same-stock reversals, theme isolation, stale data, settings, mobile and replay passed.');
  }finally{await b.close()}

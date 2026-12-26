@@ -668,12 +668,13 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #guardToggle:disabled svg:last-child{display:none}
 #guardCount{font-size:12px;font-weight:500}
 #guardPins{min-width:0;flex:1;flex-wrap:wrap;max-height:75px;overflow:auto;gap:4px}
-#guardPins button{font-size:13px;color:#e8eff8;padding:3px 8px;border-radius:5px;background:#0d1723bb;max-width:100%}
+#guardPins button{font-size:13px;color:#e8eff8;padding:3px 8px;border-radius:5px;background:#0d1723bb;max-width:100%;flex-wrap:wrap;row-gap:2px}
 #guardPins button:hover,#guardToggle:hover{color:white;filter:brightness(1.18)}
 #guardPins b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 #guardPins em,#guardPins strong,.guardWhy strong,.guardQuote .lag{font-style:normal;color:#ffda8e}
 #guardPins [data-rank="5"] strong,#guardPins [data-rank="4"] strong,#guardPins [data-rank="3"] strong{color:#ff986a}
 #guardPins small,.guardWho small{font-size:11px;color:#c4cddd}
+#guardPins .guardAreas{border-left:1px solid #6a6872;padding-left:6px;color:#ffd580}
 #guardMode{font-size:12px;color:#bcc8d8;white-space:nowrap}
 #guardLatest{font-size:12px;color:#63dbd0;border-bottom:1px dotted}
 #guardRows{overflow:auto;max-height:min(32vh,300px);border-top:1px solid var(--rim);background:#111d2b;border-radius:0 0 8px 8px}
@@ -685,6 +686,8 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .guardWho span,.guardQuote time,.guardWhy time{font:12px var(--mono);color:#92a8bf}
 .guardWhy{min-width:0;overflow-wrap:anywhere;display:grid;gap:4px}
 .guardWhy strong{flex:none}
+.guardWhy button{color:#7cdad4;font-size:inherit;white-space:normal;text-align:left}
+.guardWhy button:hover,.guardWhy button:focus-visible{text-decoration:underline}
 .guardWhy p{margin:0}
 .guardQuote{text-align:right;display:grid;gap:2px}
 .guardQuote b{font-size:13px}
