@@ -42,7 +42,9 @@
      <button id="guardToggle" aria-expanded="false" aria-controls="guardRows"><i data-icon="warning"></i><strong>持仓风控</strong><span id="guardCount"></span><i data-icon="chev"></i></button>
      <div id="guardPins"></div>
      <span id="guardMode"></span><button id="guardLatest" hidden>回到实时</button>
+     <button id="openRiskSettings" aria-haspopup="dialog" aria-controls="riskSettings"><i data-icon="edit"></i>风控设置</button>
     </div>
+    <div id="riskWatch" aria-label="四项风险监测"></div>
     <div id="guardRows" hidden></div>
    </section>
    <section id="mainchart" class="panel">
@@ -97,6 +99,7 @@
      <div id="riskChannels" role="group" aria-label="负面信号来源">
       <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
      </div>
+     <button id="exposureAlert" hidden title="查看持仓集中度明细"></button>
      <div id="riskList" aria-label="截至当前时刻的负面信号，按时间倒序"></div>
     </aside>
     </div>
@@ -120,6 +123,37 @@
  </div>
 </main>
 </div>
+<dialog id="riskSettings" aria-labelledby="riskSettingsTitle">
+ <form id="riskForm">
+  <div class="head"><h2 id="riskSettingsTitle"><i data-icon="warning"></i>风控设置</h2><button id="closeRiskSettings" type="button" class="tool" aria-label="关闭风控设置"><i data-icon="close"></i></button></div>
+  <div class="riskConfig">
+   <div id="riskContext"></div>
+   <section data-config="drawdown">
+    <div><h3>持仓回撤</h3><label><input id="riskMinutes" type="number" min="1" max="15" step="1" required aria-label="回撤窗口分钟数"> 分钟内</label>
+    <label>回撤 <input id="riskDrop" type="number" min="0.1" max="30" step="0.1" required aria-label="持仓回撤百分比"> %</label></div>
+    <p>以连续采样或分笔中的日内高点为准，回撤收窄至提醒线的一半解除。午休或断流会打断计时。这里显示股价变化，不代表账户盈亏。</p>
+    <div id="dropEvidence" class="watchEvidence"></div>
+   </section>
+   <section data-config="exposure">
+    <div><h3>持仓集中度</h3><label>同题材合计 <input id="riskCap" type="number" min="1" max="100" step="1" required aria-label="集中度占账户百分比"> %</label></div>
+    <p>同一题材至少两只持仓，按账户仓位相加。同一股票在组内只算一次，跨题材会分别计入。仓位可填 15% 或一成半。</p>
+    <div id="capEvidence" class="watchEvidence"></div>
+   </section>
+   <section data-config="diversion">
+    <div><h3>题材资金分流</h3><label>强弱差 <input id="riskGap" type="number" min="0.1" max="30" step="0.1" required aria-label="强弱差百分点"> 个百分点</label></div>
+    <p>比较近 5 分钟走势。剔除重叠股后，两组仍分别同步回落和走强，差值达标持续 15 秒才提示。缓解 30 秒解除。只反映价格强弱，无法确认资金流向。</p>
+    <div id="flowEvidence" class="watchEvidence"></div>
+   </section>
+   <section data-config="repair">
+    <div><h3>疑似假修复</h3><label>核心急涨后观察 <input id="riskWait" type="number" min="15" max="180" step="1" required aria-label="假修复观察秒数"> 秒</label></div>
+    <p>急涨前核心跌幅达到 2% 或题材同步回落，才核查修复。核心回吐过半或跟涨不足时提示。核心守住一半，后排至少 2 只且不少于 1/3 跟涨，持续 15 秒解除。跟涨须达到 0.4% 和 2 分钱。</p>
+    <div id="repairEvidence" class="watchEvidence"></div>
+   </section>
+   <p class="riskFootnote">只监测复盘题材。新提醒不改变核心跌停、后排无首板对应的仓位纪律。参数仅保存在本浏览器，保存后按新设置重新计算当日记录。</p>
+  </div>
+  <div class="riskActions"><button id="riskDefaults" type="button">恢复默认值</button><span id="riskEdited" role="status"></span><button id="saveRiskSettings" type="submit">保存设置</button></div>
+ </form>
+</dialog>
 <dialog id="watchEditor" aria-labelledby="watchTitle">
  <div class="head"><h2 id="watchTitle"></h2><button id="closeWatch" class="tool" aria-label="关闭个股管理"><i data-icon="close"></i></button></div>
  <div class="watchBody">
@@ -146,6 +180,7 @@
    <label>资金分流<select id="cycleRival"><option value="">待判断</option><option value="none">未见竞争题材</option><option value="yes">有竞争题材</option></select></label>
   </div>
   <p id="cyclePersonal"></p><p id="cycleSave" class="cycleHint"></p>
+  <div id="cyclePressure" hidden></div>
   <h3>我的交易纪律</h3>
   <ol class="cycleRules">
    <li><b>先看风险。</b>核心跌停未修复、09:45 后组内未见后排首板，任一项成立，仓位降到两成以下。两项同时成立，按退潮处理，整个题材暂停参与。后排不同个股陆续出首板、核心撬板修复，再观察回流，重新核对环境、题材和个股。</li>

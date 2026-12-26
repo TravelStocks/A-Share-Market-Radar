@@ -8,12 +8,12 @@ const RiskRail=(()=>{
  const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
  const label=e=>group(e)==='plan'?[e.planLabel||'交易计划',e.theme].filter(Boolean).join(' · '):
    e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':e.type==='cycle'?e.reason:e.type==='relay'?e.theme:theme;
- const key=e=>[e.c||e.kind,family(e)==='drop'?'深水':e.kind,Model.seconds(e.time),e.followers||e.type==='cycle'||e.kind==='退潮预警'?e.theme:''].join('/');
+ const key=e=>[e.c||e.kind,e.type==='watch'?e.kind:family(e)==='drop'?'深水':e.kind,Model.seconds(e.time),e.followers||e.type==='cycle'||e.type==='watch'||e.kind==='退潮预警'?e.theme:''].join('/');
  function remember(events){
    // Keep a received quote even if a later update replaces the latest price in
    // this bucket. Only the active theme, plans and the top 30 may contribute.
    for(const e of events){
-     if(!family(e)||e.type==='cycle')continue;
+     if(!family(e)||e.type==='cycle'||e.type==='watch')continue;
      const area=group(e)==='theme'&&e.type!=='relay'?theme:'';
      const record={...e,area,review:reviewMode};
      observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
@@ -48,6 +48,10 @@ const RiskRail=(()=>{
      else if(!reviewMode&&e.j===2&&family(e)==='limit')add({...e,market:true})
    }
    for(const e of PlanMonitor.events)add(e);
+   for(const e of RiskWatch.events){
+     if(channel==='theme'&&!e.c)add({...e,planLabel:''});
+     else add(e)
+   }
    for(const e of HotCore.events)add(e);
    for(const e of cache.velocity.events){
      if(e.inTheme&&channel==='theme')add({...e,hot:false,planLabel:null});
@@ -65,19 +69,21 @@ const RiskRail=(()=>{
    source=cache;lastCount=-1
  }
  function item(e,id){
-   const risk=family(e),area=e.themes?.join(' / ')||label(e),value=signalValue(e);
+   const risk=family(e),area=e.type==='watch'?(e.planLabel||'复盘题材'):e.themes?.join(' / ')||label(e),value=signalValue(e);
    const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'">'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
      '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
+     (e.type==='watch'?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
      (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){
    if(!s||!cache)return;
    if(day!==s.day){day=s.day;observed.clear()}
    if(!reviewMode&&channel==='plan')channel='all';
+   RiskWatch.rail(channel);
    const next=[day,theme,reviewMode,historical?.source,channel].join('/');
    for(const btn of $('riskChannels').children){
      btn.hidden=btn.dataset.channel==='plan'&&!reviewMode;
@@ -99,7 +105,7 @@ const RiskRail=(()=>{
    if(!e)return;
    if(group(e)==='plan'&&!reviewMode)switchView(true);
    if(e.market&&theme!=='全市场')choose('全市场');
-   else if((group(e)==='plan'||e.type==='relay'||e.type==='cycle')&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
+   else if((group(e)==='plan'||e.type==='relay'||e.type==='cycle'||e.type==='watch')&&theme!==e.theme&&compiled.groups.has(e.theme))choose(e.theme);
    pin=e.c||e.focus||'';tab=ALL;
    if(!e.hot)on[e.c?e.j??(reviewMode?3:0):signalLayer(e)]=true;
    jump(e.i);presentAlerts([e],true,true);

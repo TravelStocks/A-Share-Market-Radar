@@ -677,6 +677,49 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #guardPins .guardAreas{border-left:1px solid #6a6872;padding-left:6px;color:#ffd580}
 #guardMode{font-size:12px;color:#bcc8d8;white-space:nowrap}
 #guardLatest{font-size:12px;color:#63dbd0;border-bottom:1px dotted}
+#openRiskSettings{color:#90e1d8;border:1px solid #46706f;border-radius:5px;display:flex;gap:5px;align-items:center;padding:4px 8px;font-size:12px;flex:none}
+#openRiskSettings svg{width:14px;height:14px}
+#openRiskSettings:hover{background:#205052;color:white}
+#riskWatch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--rim);background:#0b172280;border-radius:0 0 8px 8px}
+#riskWatch button{padding:5px 12px;display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;line-height:1.5;color:#b8c7d7}
+#riskWatch button+button{border-left:1px solid #37435199}
+#riskWatch button:first-child{border-bottom-left-radius:8px}
+#riskWatch button:last-child{border-bottom-right-radius:8px}
+#riskWatch b{font-weight:600;color:#97abc0;overflow:hidden;text-overflow:ellipsis}
+#riskWatch .watchOn{background:#59311877;color:#ffdbb1}
+#riskWatch .watchOn b{color:#ffbd79}
+#riskWatch button:hover{background:#24414b;color:#fff}
+#riskSettings{width:min(665px,96vw);max-height:90dvh}
+#riskSettings .head{border-bottom:1px solid var(--line)}
+#riskSettings .head i{color:#ffbf76}
+.riskConfig{padding:12px 17px;color:var(--sub);font-size:13px;line-height:1.6}
+#riskContext{font-size:12px;color:#94b4cd;margin:0 2px 9px}
+.riskConfig section{border:1px solid #26394b;background:#111f2b;border-radius:8px;padding:11px 13px;margin-bottom:9px;scroll-margin:58px}
+.riskConfig section.chosen{border-color:#428b88;background:#13272f}
+.riskConfig section>div:first-child,.riskActions{display:flex;align-items:center;gap:7px 12px;flex-wrap:wrap}
+.riskConfig h3{color:#e8f0fa;font-size:15px;margin-right:auto}
+.riskConfig label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.riskConfig input{width:67px;background:#0c1620;border:1px solid #36526b;color:#8ae3d6;border-radius:5px;font:600 14px var(--mono);padding:5px 3px 5px 7px}
+.riskConfig p{margin:7px 0;color:#b1c4d6}
+.riskConfig .riskFootnote{font-size:12px;margin:0 2px;color:var(--muted)}
+.watchEvidence{font-size:12px;color:#94a9bd;overflow-wrap:anywhere}
+.watchEvidence>div{border-top:1px solid #273948;padding:6px 0 2px}
+.watchEvidence .raised,#cyclePressure{color:#ffcc92}
+.watchEvidence button{color:#6fddcd;font-size:13px;white-space:normal}
+.watchEvidence button:hover{text-decoration:underline}
+.watchEvidence .capLine{display:grid;gap:7px;grid-template-columns:minmax(60px,1fr) 2fr auto;align-items:center}
+.watchEvidence .capLine strong{color:#ccdedf}
+.watchEvidence .capLine.raised strong{color:#ffad70}
+.riskActions{position:sticky;bottom:0;padding:10px 17px;background:#121e2b;border-top:1px solid var(--line);font-size:13px}
+#riskEdited{color:var(--muted);font-size:12px}
+#saveRiskSettings{background:var(--teal);color:#082222;font-weight:600;border-radius:6px;padding:7px 15px;margin-left:auto}
+#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
+#riskList .riskEvidence{color:#c5d2df;display:block;font-size:12px;white-space:normal;margin-top:5px;overflow-wrap:anywhere}
+#riskList [data-kind="持仓回撤"] .num{color:#72efbf}
+#riskList :is([data-kind="疑似假修复"],[data-kind="疑似分流"]){--flag:#ffbf77;background:#29241f}
+#cycleBar.underReview[data-level="0"],#cyclePressure{background:#322619;border-color:#6f5231}
+#cycleBar.underReview[data-level="0"] strong{color:#ffbe75}
+#cyclePressure{font-size:13px;line-height:1.6;border-radius:6px;padding:9px 12px;margin:9px 0}
 #guardRows{overflow:auto;max-height:min(32vh,300px);border-top:1px solid var(--rim);background:#111d2b;border-radius:0 0 8px 8px}
 #guardRows article{padding:8px 12px;display:grid;grid-template-columns:160px minmax(0,1fr) 106px auto;align-items:center;gap:12px;border-bottom:1px solid #26374a}
 #guardRows article:focus-within{background:#1a2e3e}
@@ -702,6 +745,10 @@ body.big #guard{margin:0;border-radius:0}
  .guardWhy{grid-row:2;grid-column:1/-1}
 }
 @container guard (max-width:520px){
+ #riskWatch{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #riskWatch button{padding:4px 8px;font-size:11px}
+ #riskWatch button:nth-child(n+3){border-top:1px solid #37435199}
+ #openRiskSettings{margin-left:auto;padding:3px 5px;font-size:11px}
  #guardToggle{gap:4px}
  #guardCount,#guardMode,#guardLatest{font-size:11px}
  #guardPins button{font-size:12px;gap:6px}
@@ -709,6 +756,16 @@ body.big #guard{margin:0;border-radius:0}
  .guardWho span{display:none}
  .guardWhy>div{flex-wrap:wrap;gap:3px 8px}
  .guardWhy span{width:100%}
+}
+@media(max-width:510px){
+ .riskConfig{padding:9px;font-size:12px}
+ .riskConfig section{padding:10px}
+ .riskConfig h3{font-size:14px}
+ .riskConfig section:first-of-type h3{width:100%}
+ .riskConfig input{width:54px;font-size:13px}
+ .riskActions{padding:9px;gap:6px}
+ .riskConfig .capLine{grid-template-columns:1fr auto}
+ .riskConfig .capLine span{grid-area:2/1/3/-1}
 }
 #cycleBar,#cycleDecision{--edge:#5bd7c7;--wash:#102a30}
 #cycleBar[data-level="1"],#cycleDecision[data-level="1"]{--edge:#ffc56e;--wash:#33271c}

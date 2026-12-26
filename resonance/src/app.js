@@ -9,7 +9,7 @@ const pct=(v,d=2)=>num(v)?fmt(v,d)+'%':'—',sign=v=>v>.0001?'pos':v<-.0001?'neg
 const tones=['#ff956e','#87afff','#43d5ac','#f3ce73'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
 const ALL=3,initialParams=new URLSearchParams(location.search);
 let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,planStocks=[];
-const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&(e.type==='cycle'||e.type==='relay'||e.kind.startsWith('同步'))?3:0;
+const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&(e.type==='cycle'||e.type==='watch'||e.type==='relay'||e.kind.startsWith('同步'))?3:0;
 const palette=['#f3d174','#ca91fc','#4fcbdc','#f584ae','#97beff','#afa4ff','#e4a16b','#94d6b5','#ee8392','#6ec1ff','#dfe8ff','#c9c875','#ec9eda','#87c8c7','#e3bda6'];
 const paths={
  briefcase:'M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M2 12q10 4 20 0M12 13v3',
@@ -55,6 +55,14 @@ const plot=graphView(i=>jump(i));
 const spotlight=createSpotlight();
 const alertSound=createAlertSound();
 function presentAlerts(events,replay=false,manual=false){
+ // A high-to-low drawdown, a sharp fall and a limit hit can all start
+ // on the same observation. Keep the original event and show both metrics.
+ const drops=new Map(events.filter(e=>e.kind==='持仓回撤').map(e=>[e.c,e]));
+ if(drops.size){
+   const same=new Set(events.filter(e=>e.kind!=='持仓回撤'&&e.c&&e.type!=='relay'&&signalStyle(e.kind).risk).map(e=>e.c));
+   events=events.filter(e=>e.kind!=='持仓回撤'||!same.has(e.c)).map(e=>
+     same.has(e.c)&&drops.has(e.c)?{...e,drawdown:drops.get(e.c).drop,planLabel:e.planLabel||drops.get(e.c).planLabel}:e)
+ }
  // Keep the strongest existing stock alert. One core may belong to several
  // ladders, but must not create several simultaneous cards or chimes.
  const other=new Set(events.filter(e=>e.type!=='relay'&&e.type!=='velocity').map(e=>e.c));
@@ -160,7 +168,7 @@ function notify(e){
 function announce(){
  const batch=pendingNotices.splice(0),now=Model.clock(),plans=GuardPanel.take();
  if(historical||s.day!==now.day||!now.active){signalStart=lastQuotes=lastCycle=null;PlanMonitor.reset();HotCore.reset();return}
- batch.push(...plans);
+ batch.push(...plans,...RiskWatch.take());
  if(seek!=null){
    signalStart=lastQuotes=lastCycle=null;HotCore.reset();
    for(let i=batch.length-1;i>=0;i--)if(!batch[i].planLabel)batch.splice(i,1)
@@ -180,7 +188,7 @@ function announce(){
      for(const e of cycle.events){
        const key=[e.theme,e.slot,e.kind].join('/');
        seen.add(key);
-       if(lastCycle&&!lastCycle.seen.has(key)&&e.time>=lastCycle.time&&e.time<=cycle.latest&&e.kind!=='后排首板')batch.push(e)
+       if(lastCycle&&!lastCycle.seen.has(key)&&e.time>=lastCycle.time&&e.time<=cycle.latest&&e.kind!=='后排首板'&&RiskWatch.showCycle(e))batch.push(e)
      }
      lastCycle={time:cycle.latest,seen}
    }
@@ -195,7 +203,7 @@ function announce(){
    if(!e.planLabel&&!e.hot&&e.c&&(!compiled.byCode.has(e.c)||market&&(reviewMode||e.j!==2)))continue;
    const age=Model.toSec(now.time)-Model.toSec(e.time);
    if(age<0||age>(e.planLabel||e.type==='velocity'||e.type==='relay'?20:60))continue;
-   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'||e.type==='cycle'||e.kind==='退潮预警'?e.theme:''].join('/');
+   const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'||e.type==='cycle'||e.type==='watch'||e.kind==='退潮预警'?e.theme:''].join('/');
    if(sent.has(id))continue;
    sent.set(id,Date.now());
    const line=s.lines[e.c];
@@ -283,7 +291,7 @@ function calculate(){
  const stats=sets.map(rs=>timeline.stat(rs,max));
  const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus);
  const signals=timeline.signals(sets,stats,max);
- if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events);
+ if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
  cache={sets,stats,velocity,signals};if(!historical)stream.prefer(sets.flat())
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
@@ -470,6 +478,7 @@ function renderEvents(groups){
  }
  if(reviewMode&&(scope===2||scope===3||riskOnly)){
    events.push(...PlanMonitor.events.filter(e=>e.i<=top&&e.theme===theme))
+   events.push(...RiskWatch.events.filter(e=>e.i<=top&&(e.theme===theme||e.c&&starts.has(e.c))))
  }
  const breaks=new Map();
  if(scope!==2&&scope!==6)for(const e of compiled.events){
@@ -503,7 +512,7 @@ function renderEvents(groups){
  set('events',allEvents.map((e,i)=>{
    const {tone:cls,rank,risk}=signalStyle(e.kind);
    const marker=risk?icon(risk==='break'||risk==='critical'?'warning':risk,15):'';
-   const change=e.type==='cycle'?e.rule:num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
+   const change=e.type==='watch'?signalValue(e):e.type==='cycle'?e.rule:num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
    const title=(e.c?e.name+' '+e.c+' · ':'')+e.source+' · 点击定位到 '+times[e.i];
    if(e.type==='relay'){
      const sub=e.followers?e.followers.map(f=>f.name).join('、'):'观察后续 60 秒';
@@ -549,6 +558,7 @@ function replayAlerts(){
  const batch=allEvents.filter(e=>e.i===top).reverse();
  if(scope!==6)for(const e of cache.velocity.events)if(!e.inTheme&&e.i===top)batch.push(e);
  for(const e of PlanMonitor.events)if(e.i===top&&!batch.includes(e))batch.push(e);
+ for(const e of RiskWatch.events)if(e.i===top&&!batch.includes(e))batch.push(e);
  batch.push(...HotCore.at(top));
  if(batch.length)presentAlerts(batch.map(e=>({...e,market:scope===1})),true)
 }
@@ -572,6 +582,7 @@ function help(){
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
    '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
@@ -683,5 +694,5 @@ function viewArchive(record){
    stream.start()
  }
 }
-HotCore.init();Watch.init();CyclePanel.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();CyclePanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});

@@ -74,14 +74,17 @@ const Guard=(()=>{
    }
    return {rows,day:s.day,end:market.end,latest:market.latest}
  }
- function at(book,i,now,lines){
+ function at(book,i,now,lines,extra){
    const items=book.rows.map(({plan,states,themes})=>{
-     const state=states[i],{causes}=state,held=!!plan.planLabel;
+     const state=states[i],held=!!plan.planLabel;
+     // Existing floor, discipline and deep-water warnings keep precedence
+     // over supplementary warnings of the same rank.
+     const causes=extra?state.causes.concat(extra(plan.code,themes,i)).sort((a,b)=>b.rank-a.rank):state.causes;
      const time=now?lines[plan.code]?.time:state.lastQuote;
      const age=now?quoteAge(now,book.day,time):null;
      const stale=age!=null&&age>=staleAfter;
      const quoteMissing=stale||state.missing,missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
-     return {...state,plan,held,stale,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
+     return {...state,causes,plan,held,stale,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }

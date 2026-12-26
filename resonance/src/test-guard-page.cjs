@@ -68,6 +68,8 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   assert.equal(await read('#subject'),'量子科技');
   assert.match(await read('#pin'),/贵州茅台/);assert.equal(await $('#guardRows').isVisible(),false);
   await move({'600519':9.56});await tick(1000);
+  assert.match(await read(pin),/持仓回撤/);assert.doesNotMatch(await read(pin),/深水/);
+  await move({'600519':9.95});
   assert.equal(await $(pin).count(),0);
   await move({'002268':9});await tick(800);
   assert.match(await guard(),/未解除/);await click('#guardToggle');

@@ -34,6 +34,8 @@ const html=read('index.html'),hot=JSON.parse(read('hot/2026-12-22.json'));
   await move({'002268':10.24,'002017':10.12,'002439':9.7});
   const dump='[data-kind="快速下杀"][data-stock="002268"]',up='[data-kind="快速拉升"][data-stock="002017"]';
   assert.equal(await $('#flashes '+dump).count(),1,'one notice across holding, plan, hot list and theme');
+  assert.equal(await $('#flashes [data-stock="002268"]').count(),1);
+  assert.match(await $('#flashes '+dump).innerText(),/持仓回撤[\s\S]*1\.54%/);
   assert.equal(await $('#flashes '+up).count(),1);
   assert.equal(await $('[data-kind][data-stock="002439"]').count(),0,'unrelated theme excluded');
   assert.match(await $('#flashes '+dump).innerText(),/10 秒涨速[\s\S]*-1\.54%[\s\S]*当日 \+2\.40%/);

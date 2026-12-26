@@ -6,16 +6,18 @@ const GuardPanel=(()=>{
  function compile(native){
    const plans=PlanMonitor.guarded,prior=book;
    book=null;alerts=[];
-   if(!plans.size){items=[];open=false;stale.clear();return}
-   let nativeCycle=cycle?.native;
-   if(!native){
+   let nativeCycle=cycle?.native,nativeFlows=flows;
+   if(!native&&plans.size){
      // Never use the full-market pools as a substitute for a review theme.
      native=Three.compile(s,false,false,historical?historical.tape:TRADE_TAPE,Watch.groups(),planStocks);
-     const groups=new Map();
-     for(const [title,sets] of native.groups)groups.set(title,{cores:sets[3].filter(r=>Relay.isCore(r,plans))});
-     nativeCycle=Cycle.compile(native,s,{groups},Three,native.end).native
+     nativeFlows=Relay.compile(native,Three,plans,native.end);
+     nativeCycle=Cycle.compile(native,s,nativeFlows,Three,native.end).native
+   }
+   if(!plans.size){
+     items=[];open=false;stale.clear();RiskWatch.compile(native,nativeFlows,plans,new Map());return
    }
    const risks=native===compiled?PlanMonitor.risks:PlanRisk.compile(native,Three,[...plans.values()],nativeCycle);
+   RiskWatch.compile(native,nativeFlows,plans,risks);
    book=Guard.compile(native,s,plans,nativeCycle,risks);
    book.archived=!!historical;
    if(!prior||prior.day!==book.day||prior.archived!==book.archived){
@@ -72,17 +74,18 @@ const GuardPanel=(()=>{
    $('guardToggle').setAttribute('aria-expanded',String(open));
    $('guardRows').hidden=!open;
    el.hidden=!book&&!historical&&!reviewMode;
+   RiskWatch.draw();
    if(!book){
      const next=historical?[]:PlanMonitor.upcoming();
      el.dataset.band=paused?'warn':'observe';
      $('guardCount').textContent=next.length?next.length+' 只待执行':'无匹配计划';
-     $('guardMode').textContent=historical||paused?mode:'未开始监测';
+     $('guardMode').textContent=historical||paused?mode:today&&now.active?'题材监测中':'未开始监测';
      set('guardPins','<span>'+esc(next.length?next.join('、'):s.day+' 暂无对应持仓或交易计划')+'</span>');
      set('guardRows','');
      return
    }
    const slot=historical&&top<max?Three.index(times[top]):book.end;
-   items=Guard.at(book,slot,today?now:null,s.lines);
+   items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra);
    const unresolved=items.filter(x=>x.rank),unknown=items.filter(x=>x.missing);
    const pins=items.filter(x=>x.rank||x.missing);
    const late=items.filter(x=>x.stale),next=new Set(late.map(x=>x.plan.code));

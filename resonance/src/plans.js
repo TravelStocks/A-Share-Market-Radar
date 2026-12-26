@@ -157,6 +157,10 @@ const PlanMonitor=(()=>{
  }
  return {roster,compile,live,tag,render:draw,select,upcoming,has:code=>risks.has(code),get current(){return current},
    get guarded(){return guarded},get risks(){return risks},
+   get nextHoldings(){
+     if(historical||holdingActive||(Watch.holdingDay?Watch.holdingDay<=s.day:s.day>Watch.day))return [];
+     return holdings.map(p=>({...p,heldOnly:true,planLabel:'持仓处理计划'}))
+   },
    toggleDetails(code){details=details===code?'':code;drawHoldings(!historical&&s.day===Watch.day)},
    get events(){return events},reset(){lastLive=null}}
 })();
