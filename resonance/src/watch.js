@@ -61,7 +61,7 @@ const Watch = (()=>{
    btn.title=detail||'重新同步最新复盘'
  }
  async function sync(force=false){
-   if(!reviewMode||busy||$('watchEditor').open||!force&&Date.now()-checked<900000)return;
+   if(!reviewMode&&(historical||!Model.clock().active)||busy||$('watchEditor').open||!force&&Date.now()-checked<900000)return;
    busy=true;checked=Date.now();status('同步中');
    try{
      const next=await ReviewSource.latest();
@@ -72,10 +72,10 @@ const Watch = (()=>{
      const changed=JSON.stringify(next)!==JSON.stringify(source);
      source=next;const saved=write(cacheKey,next);
      busy=false;status(saved?'已同步':'仅本次',saved?'重新同步最新复盘':'浏览器未保存，下次打开将重新读取');
-     if(changed&&reviewMode){
-       if(!next.groups.some(g=>g.title===theme))theme=next.groups[0].title;
+     if(changed){
+       if(reviewMode&&!next.groups.some(g=>g.title===theme))theme=next.groups[0].title;
        updateWatch();if(s)rebuild(s);
-       toast('已同步 '+next.day+' 复盘 · '+next.groups.length+' 个题材')
+       if(reviewMode)toast('已同步 '+next.day+' 复盘 · '+next.groups.length+' 个题材')
      }
    }catch(err){
      busy=false;status('同步失败',err.message+'，点击重试。当前名单来自 '+source.day);
@@ -181,7 +181,7 @@ const Watch = (()=>{
    dialog.onclose=()=>{ticket++;sync()};
    $('syncReview').onclick=()=>sync(true);
    window.addEventListener('storage',event=>{
-     if(reviewMode&&(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day))){
+     if(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day)){
        updateWatch();if(s)rebuild(s)
      }
    });

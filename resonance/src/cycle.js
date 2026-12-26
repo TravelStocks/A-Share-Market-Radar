@@ -42,7 +42,7 @@ const Cycle=(()=>{
      const elapsed=since==null?0:observed-since;
      if(risk&&elapsed>=hold){risk=false;repaired=true;since=null}
      const known=price>0&&limit>0&&(row.history||last!=null&&t-last<=5);
-     return {name:row.name,code:row.code,risk,touched,repaired,known,
+     return {name:row.name,code:row.code,risk,touched,repaired,known,above:known&&outside(price),
        sealed:known&&Three.eq(price,limit),elapsed:Math.max(0,elapsed),holding:since!=null}
    }
  }
@@ -54,7 +54,8 @@ const Cycle=(()=>{
      const l=s.lines[r.code]||{},up=market.memberships.get(r.code)?.[0];
      const first=seconds(up?.at),observed=seconds(l.upSeenAt);
      const exact=!!up&&(!['本次股池','盘中采样'].includes(up.how)||r.raw.some(q=>seconds(q.time)===first&&Three.eq(q.price,up.limit)));
-     return {r,at:Math.min(first,observed),from:seconds(l.highFrom),limit:l.up||up?.limit,dated:first<=observed&&exact}
+     return {r,at:Math.min(first,observed),from:seconds(l.highFrom),limit:l.up||up?.limit,dated:first<=observed&&exact,
+       line:l,gaps:new Set((l.noHigh||[]).map(seconds)),verified:-Infinity}
    }):[];
    const ordered=candidates.filter(x=>Number.isFinite(x.at)).sort((a,b)=>a.at-b.at);
    const track=cores.map(r=>tracker(r,market,s));
@@ -64,8 +65,19 @@ const Cycle=(()=>{
      const t=Math.min(end,Three.at(i)),checks=track.map(fn=>fn(i,t));
      const active=checks.filter(c=>c.risk),allKnown=checks.length>0&&checks.every(c=>c.known);
      const repaired=checks.filter(c=>c.repaired);
-     const covered=candidates.filter(({r,limit,from})=>limit>0&&
-       (r.history&&r.p[i]>0||from<=t&&r.p[i]>0&&t-r.bucket[i]<=6)).length;
+     // A minute close or a repaired trade is not an update to the day high.
+     const covered=candidates.filter(x=>{
+       const {r,limit,line}=x;
+       if(!(limit>0))return false;
+       if(r.history)return r.p[i]>0;
+       if(line.frames3?.[i]>0){
+         const at=Three.at(i)-(line.delays3?.[i]||0);
+         if(at<=t&&at>=x.from&&!x.gaps.has(at))x.verified=at
+       }
+       const tick=seconds(line.time);
+       if(tick<=t&&tick>=x.from&&!x.gaps.has(tick))x.verified=Math.max(x.verified,tick);
+       return t-x.verified<=6
+     }).length;
      const count=firsts.length;
      while(firsts.length<ordered.length&&ordered[firsts.length].at<=t){
        const x=ordered[firsts.length];
@@ -78,9 +90,10 @@ const Cycle=(()=>{
      // negative in the first place. Surface the last check in the UI.
      const level=Number(active.length>0)+Number(absent);
      const relay=firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
-     const returning=level===0&&allKnown&&relay&&repaired.length>0;
+     const fading=repaired.some(c=>c.known&&!c.above);
+     const returning=level===0&&allKnown&&relay&&repaired.length>0&&!fading;
      const label=level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
-       returning?'回流观察':!allKnown?'核心待核':!firsts.length&&!ready?'首板待核':
+       returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!ready?'首板待核':
        relay?'首板接力':repaired.length?'核心修复':firsts.length?'后排首板':'观察中';
      const names=active.map(c=>c.name).join('、');
      const reason=[names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
@@ -96,7 +109,7 @@ const Cycle=(()=>{
        if(returning&&!wasReturn)note('回流观察','核心撬板修复 · 组内后排首板接力',repaired[0].code);
        else if(wasRisk&&repaired.length&&states[i-1].checks.some(c=>c.risk))
          note('核心修复',repaired.map(c=>c.name).join('、')+'脱离跌停至少 1 个百分点满 60 秒',repaired[0].code);
-       else if(relay&&!wasRelay)note('首板接力','后排已有 '+firsts.length+' 只首板',firsts.at(-1).code);
+       else if(relay&&!wasRelay&&!fading)note('首板接力','后排已有 '+firsts.length+' 只首板',firsts.at(-1).code);
        else if(!count&&firsts.length)note('后排首板',firsts[0].name+' 组内首板'+(firsts[0].dated?'':' · 首次观测'),firsts[0].code,seconds(firsts[0].time))
      }
      lastKey=key;wasRisk=level>0;wasRelay=relay;
@@ -112,7 +125,7 @@ const Cycle=(()=>{
      groups.set(title,g)
    }
    const state=(title,i)=>groups.get(title)?.states[i===end?market.end:Three.index(clock.times[i])];
-   return {groups,events,state,latest:market.latest}
+   return {groups,events,state,latest:market.latest,native:{groups,state:(title,i)=>groups.get(title)?.states[i]}}
  }
- return {compile,scan}
+ return {compile,scan,tracker,cutoff}
 })();

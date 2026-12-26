@@ -37,6 +37,14 @@
  </aside>
  <div id="scrim" hidden></div>
  <div class="desk">
+   <section id="guard" hidden aria-label="持仓和交易计划风控">
+    <div class="guardHead">
+     <button id="guardToggle" aria-expanded="false" aria-controls="guardRows"><i data-icon="warning"></i><strong>持仓风控</strong><span id="guardCount"></span><i data-icon="chev"></i></button>
+     <div id="guardPins"></div>
+     <span id="guardMode"></span><button id="guardLatest" hidden>回到实时</button>
+    </div>
+    <div id="guardRows" hidden></div>
+   </section>
    <section id="mainchart" class="panel">
     <section id="holdings" aria-label="持仓处理计划" hidden></section>
     <section id="plans" aria-label="交易计划" hidden></section>

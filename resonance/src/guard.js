@@ -1,0 +1,90 @@
+// A dated inventory of unresolved conditions, separate from notification
+// timers, the selected chart group and the historical event log.
+const Guard=(()=>{
+ const staleAfter=15;
+ function quoteAge(now,day,time){
+   if(!now.active||day!==now.day)return null;
+   const t=Three.toSec(now.time),start=t>=46800?46800:34200;
+   if(t<start+staleAfter||t>41400&&t<46800||t>=54000)return null;
+   if(!time||Three.toSec(time)<start)return Infinity;
+   const age=t-Three.toSec(time);
+   return age<0?Infinity:age
+ }
+ function scan(market,s,plan,cycle,risk){
+   const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
+   const track=Cycle.tracker(row,market,s);
+   const board=new Map();
+   for(const e of market.events)if(e.c===code&&e.type==='board'){
+     if(!board.has(e.i))board.set(e.i,[]);
+     board.get(e.i).push(e)
+   }
+   const end=Three.toSec(market.latest);
+   let deep=false,broken=false,previous=new Map(),lastQuote='';
+   for(let i=0;i<=market.end;i++){
+     const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
+     const price=row.v[i],quoted=Three.num(price)&&row.quality[i]!==3;
+     if(quoted){
+       lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
+       if(price<=-5+1e-9)deep=true;
+       else if(price>-4.5+1e-9)deep=false
+     }
+     const causes=[],checks=[],next=new Map();
+     function add(id,rank,label,reason,area,unknown=false,at=stamp){
+       const since=previous.get(id)||Three.seconds(at);
+       next.set(id,since);causes.push({id,rank,label,reason,area,unknown,since})
+     }
+     let hit,breakAt;
+     for(const e of board.get(i)||[]){
+       if(e.kind==='跌停'||e.kind==='再跌停')hit=e.time;
+       if(e.kind==='炸板'){broken=true;breakAt=e.time}
+       if(e.kind==='回封'||e.kind==='涨停')broken=false
+     }
+     if(floor.risk){
+       const reason=!floor.known?'曾触跌停，等待新报价核实':floor.sealed?'最新有效报价处于跌停价':
+         floor.holding?'已离开跌停 1 个百分点，修复还需 '+(60-floor.elapsed)+' 秒':'日内曾触跌停，尚未确认修复';
+       add('floor',4,floor.sealed?'自身跌停':'跌停未修复',reason,null,!floor.known,hit)
+     }
+     const pending=risk.pending?.[i],alarm=pending||risk.states[i];
+     if(alarm&&alarm.severity<=2){
+       add('plan/'+alarm.theme+'/'+alarm.severity,3,'退潮预警',alarm.reason,alarm.theme,!!pending)
+     }
+     for(const area of risk.themes){
+       const a=cycle.state(area,i);
+       if(a){
+         const missing=a.checks.filter(c=>!c.known).map(c=>c.name);
+         if(missing.length)checks.push(area+' · 核心报价待核（'+missing.join('、')+'）');
+         if(time>=Cycle.cutoff&&!a.firsts.length&&!a.ready)checks.push(area+' · 后排首板待核')
+       }
+       if(!a?.level)continue;
+       const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
+       add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown)
+     }
+     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，回升至 −4.5% 以上解除',null,!quoted&&row.quality[i]!==3);
+     if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted&&row.quality[i]!==3,breakAt);
+     previous=next;
+     causes.sort((a,b)=>b.rank-a.rank||a.since.localeCompare(b.since));
+     states.push({causes,checks,lastQuote,price,missing:!Three.num(price)})
+   }
+   return {plan,states,themes:risk.themes}
+ }
+ function compile(market,s,plans,cycle,risks){
+   const rows=[];
+   for(const [code,plan] of plans){
+     const risk=risks.get(code);
+     if(risk&&market.byCode.has(code))rows.push(scan(market,s,plan,cycle,risk))
+   }
+   return {rows,day:s.day,end:market.end,latest:market.latest}
+ }
+ function at(book,i,now,lines){
+   const items=book.rows.map(({plan,states,themes})=>{
+     const state=states[i],{causes}=state,held=!!plan.planLabel;
+     const time=now?lines[plan.code]?.time:state.lastQuote;
+     const age=now?quoteAge(now,book.day,time):null;
+     const stale=age!=null&&age>=staleAfter;
+     const quoteMissing=stale||state.missing,missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
+     return {...state,plan,held,stale,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
+   });
+   return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
+ }
+ return {compile,at,quoteAge,staleAfter}
+})();

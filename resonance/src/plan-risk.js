@@ -23,11 +23,12 @@ const PlanRisk = (()=>{
   };
   for(const plan of plans){
    if(out.has(plan.code))continue;
-   const stock=market.byCode.get(plan.code),events=[],states=Array(market.end+1).fill(null);
+   const stock=market.byCode.get(plan.code),events=[],states=Array(market.end+1).fill(null),pending=[];
    const relevant=groups.filter(([title,sets])=>title===plan.theme||title===plan.otherTheme||sets[3].some(r=>r.code===plan.code))
     .sort(([a],[b])=>Number(b===plan.theme)-Number(a===plan.theme));
    const targets=relevant.map(([title,sets])=>{
-     const rows=sets[3],front=rows.filter(r=>planned.has(r.code)||/核心|总龙|龙头|情绪候选|中军|前排/.test(r.role||''));
+     const rows=sets[3],cores=cycle?.groups?.get(title)?.cores;
+     const front=cores?[...cores]:rows.filter(r=>r.core??(planned.has(r.code)||/核心|总龙|龙头|情绪候选|中军|前排/.test(r.role||'')));
      if(stock&&!front.some(r=>r.code===plan.code))front.push(stock);
      return {title,rows,front}
    });
@@ -44,15 +45,14 @@ const PlanRisk = (()=>{
     ...(hit?{boardKind:hit.kind}:{}),
     j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
    });
-   // Keep only the alert latch through missing evidence, never a stale alarm
-   // on the card. A verified break or recovery immediately rearms it.
+   // Unknown evidence is separate from a current alarm or a verified recovery.
    const unresolved=(prior,i)=>{
     if(prior===own)return sealed(plan.code,2,i)==null;
     if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
     const b=clock.breadth(prior.rows,i,market.end);
     return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
    };
-   let previous=null,retreat=false;
+   let previous=null,retreat='';
    for(let i=0;i<=market.end;i++){
     // Model emits board transitions in observation order. An intra-bucket
     // touch belongs in the log even if the last quote has already recovered.
@@ -95,15 +95,16 @@ const PlanRisk = (()=>{
          const e=events[k];
          Object.assign(e,{...alarm,time:e.time,change:e.change})
        }
-     }else if(!retreat)events.push(alarm)
+     }else if(red.title!==retreat)events.push(alarm)
     }else if(best){
      states[i]=note(best,i);
      if(!touched&&best.severity>priorLevel)events.push(states[i]);
     }
-    retreat=!!red;
+    retreat=red?.title||'';
     if(!previous||best?.severity>=previous.severity||!unresolved(previous,i))previous=best;
+    if(previous&&previous.severity>(states[i]?.severity||0))pending[i]=previous
    }
-   out.set(plan.code,{events,states});
+   out.set(plan.code,{events,states,pending,themes:targets.map(t=>t.title)});
   }
   return out;
  }

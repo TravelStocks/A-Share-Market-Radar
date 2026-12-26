@@ -29,6 +29,11 @@ const plain=()=>10;
    assert.equal(missing.events.length,0)
  }
  assert.equal(run((j,i)=>j===1&&i>=14?null:10).state(20).absent,false);
+ const minuteOnly=run((j,i)=>j===1&&i>=14?null:10,{dates:{600001:{p:Array(16).fill(10)}}});
+ assert(!minuteOnly.state(20).absent,'a minute close cannot verify the day high');
+ const lostHigh=run(plain,{dates:{600001:{noHigh:['09:44:54','09:44:57','09:45:00']}}});
+ assert(!lostHigh.state(20).absent,'a current price alone cannot verify the day high');
+ assert(lostHigh.state(21).absent);
  const late=run(plain,{dates:{600001:{upSeenAt:'09:45:15'}}});
  assert(late.state(24).absent);
  assert.equal(late.state(25).firsts.length,1);
@@ -48,6 +53,9 @@ const plain=()=>10;
  assert.equal(state(39).returning,false);assert(state(40).returning);
  assert.equal(events.filter(e=>e.kind==='题材退潮').length,1);
  assert.equal(events.at(-1).kind,'回流观察');
+ const faded=run((j,i)=>!j&&i>=39?9.01:prices(j,i));
+ assert(!faded.state(40).returning);
+ assert.equal(faded.state(40).label,'修复后回落');
  for(const clock of [Ten,Model])assert.deepEqual(run(prices,{clock}).events.map(e=>e.time),events.map(e=>e.time));
  for(const end of [4,5,11,20,31,32,35,40]){
    const short=run(prices,{end});

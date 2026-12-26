@@ -1,6 +1,7 @@
 // The monitor keeps the full history. Spotlight only handles transient notices.
 function signalStyle(kind){
  switch(kind){
+   case '报价停更':return {tone:'amber',rank:2,ms:5500,risk:'slide'};
    case '题材退潮':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
    case '核心跌停':case '后排无板':return {tone:'amber',rank:3,ms:9500,risk:'limit'};
    case '核心修复':case '首板接力':case '后排首板':case '回流观察':return {tone:'up',rank:2,ms:3800};
@@ -72,7 +73,7 @@ function createSpotlight(){
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
      (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
      (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
-     (e.type==='cycle'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
+     (e.type==='cycle'||e.type==='guard'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
    x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);

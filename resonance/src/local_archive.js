@@ -39,6 +39,8 @@ const localArchive=(()=>{
  function mergeLine(a,b){
    if(a.time&&(!b.time||a.time>b.time))[a,b]=[b,a];
    const l={...a,...b,p:[...(b.p||[])]};
+   for(const key of ['highFrom','upSeenAt','downSeenAt'])if(a[key])l[key]=earliest(a[key],b[key]);
+   if(a.noHigh?.length)l.noHigh=[...new Set([...a.noHigh,...(b.noHigh||[])])].sort();
    a.p?.forEach((v,i)=>{if(v>0&&!l.p[i])l.p[i]=v});
    if(a.samples)l.samples={...a.samples,...b.samples};
    // Keep each grid in its native slots. A smaller delay means a more

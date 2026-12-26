@@ -1,0 +1,110 @@
+// Exercise the built single file with real polling timers and local fixtures.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1610,height:1000}}),errors=[];
+  p.on('pageerror',e=>errors.push(String(e)));p.setDefaultTimeout(5000);
+  await p.clock.install({time:new Date('2026-12-22T01:34:40Z')});
+  await p.clock.pauseAt(new Date('2026-12-22T01:34:41Z'));
+  await p.route('**/*',r=>{
+   const u=new URL(r.request().url()),file=u.pathname.slice('/resonance/'.length)||'index.html';
+   if(u.origin==='https://radar.test'&&['index.html','history/index.json','history/2026-12-22.json.gz'].includes(file))
+     return r.fulfill({path:path.join(root,file),contentType:file.endsWith('html')?'text/html; charset=utf-8':file.endsWith('gz')?'application/octet-stream':'application/json'});
+   return r.abort()
+  });
+  await p.addInitScript(()=>{
+   const day='2026-12-22',time=()=>new Date(Date.now()+28800000).toISOString().slice(11,19);
+   window.prices={};window.freeze={};
+   localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([
+    {stock:'贵州茅台',stopLoss:'低于演示价 <img src=x>'},{stock:'海能达',theme:'量子科技'}]));
+   localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([
+    {stock:'海能达',theme:'量子科技',entryDay:'12/22',failureAction:'示例预案'},
+    {stock:'电科网安',theme:'网络安全',entryDay:'12/22'}]));
+   const feeds={pools:async()=>({day,stamp:time().slice(0,5),up:[],down:[]}),
+    yesterday:async()=>({day:'2026-12-21',rows:[{code:'002583',name:'海能达',boards:3}]}),
+    quotes:async codes=>window.halt?new Promise(()=>{}):Object.fromEntries(codes.filter(c=>!freeze[c]).map(c=>[c,{price:prices[c]??10,prev:10,open:10,up:11,down:9,high:Math.max(10,prices[c]||10),low:Math.min(10,prices[c]||10),time:time()}])),
+    minute:async code=>({day,code,prev:10,points:[['09:30',10],['09:34',10]]})};
+   Object.defineProperty(window,'Feeds',{get:()=>feeds,set:()=>{}})
+  });
+  const $=s=>p.locator(s),click=s=>$(s).click(),tick=t=>p.clock.runFor(t),read=s=>$(s).innerText();
+  const move=async prices=>{await p.evaluate(v=>Object.assign(window.prices,v),prices);await tick(3000)};
+  const snap=async (s,name)=>{if(process.env.RADAR_SHOTS)await $(s).screenshot({path:path.join(process.env.RADAR_SHOTS,'guard-'+name+'.png'),animations:'disabled'})};
+
+
+  const guard=()=>read('#guard'),pin='[data-guard-pin="600519"]',row='[data-guard-row="600519"]';
+  await p.goto(base);await tick(7500);
+  assert.match(await guard(),/3 只/);
+  await click('#guardToggle');
+  assert.equal(await $('#guardRows article').count(),3);
+  assert.equal(await $('[data-guard-row="002583"]').count(),1);
+  assert.match(await read('[data-guard-row="002583"]'),/持仓＋计划[\s\S]*示例预案/);
+  assert.match(await read(row),/<img src=x>/);assert.equal(await $('#guard img').count(),0);
+  await move({'600519':9,'002583':10.2});
+  assert.match(await read(pin),/自身跌停/);
+  assert.equal(await $('#tb [data-code="600519"]').count(),0);
+  await click('#largeAlerts');await click('[data-channel="hot"]');
+  await click('[data-theme="机器人"]');await click('[data-step="60"]');
+  assert.match(await read(pin),/自身跌停/);
+  await p.evaluate(()=>{freeze['600519']=true});await tick(18000);
+  assert.match(await read(row),/停更/);assert.match(await read(pin),/待核/);
+  assert.equal(await $('#guardRows .lag').count(),1,'other quotes keep moving');
+  assert(!await $('#spotlight').isVisible());
+  await snap('#guard','stale');
+  await click('#marketView');await tick(1000);
+  assert.match(await read(pin),/待核/);
+  assert.equal(await $('#tb [data-code="600519"]').count(),0);
+  await click('#prevSlot');
+  assert.match(await guard(),/部分报价停更 · 图表回看/);
+  await p.evaluate(()=>{delete freeze['600519'];prices['600519']=9.2});await tick(5000);
+  assert.match(await guard(),/风控跟随实时/);
+  assert.match(await read(pin),/跌停未修复/);
+  assert.doesNotMatch(await read(row),/停更/);
+  await tick(61000);assert.match(await read(pin),/深水/);
+  await click('#guardLatest');await click('[data-guard-view="600519"]');
+  assert.equal(await read('#subject'),'量子科技');
+  assert.match(await read('#pin'),/贵州茅台/);assert.equal(await $('#guardRows').isVisible(),false);
+  await move({'600519':9.56});await tick(1000);
+  assert.equal(await $(pin).count(),0);
+  await move({'002268':9});await tick(800);
+  assert.match(await guard(),/未解除/);await click('#guardToggle');
+  await snap('.desk','desk');
+  await click('#expand');assert(await $('#mainchart #guard').isVisible());await click('#expand');
+  for(const width of [1610,1350,1000,961,768,520,390,320]){
+   await p.setViewportSize({width,height:850});
+   const bad=await $('html,#guard,.guardHead,#guardRows,#guardRows article,#guardPins button').evaluateAll(es=>
+     es.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.id||e.className,e.scrollWidth,e.clientWidth]));
+   assert.deepEqual(bad,[],width+'px '+JSON.stringify(bad));
+   await p.evaluate(()=>window.scrollTo(0,450));assert((await $('#guard').boundingBox()).y>=-1,'stays visible on scroll');
+   if(width===390)await snap('#guard','mobile')
+  }
+  await p.setViewportSize({width:1610,height:930});
+  await click('#largeAlerts');
+  await p.evaluate(()=>{window.halt=true});await tick(16100);
+  assert.match(await guard(),/全部报价停更/);
+  assert.match(await read('#spotlight'),/报价停更/);
+  await tick(8000);
+  assert(!await $('#spotlight').isVisible());
+  assert.equal(await $('#guardRows .lag').count(),3,'even when a poll hangs');
+  await p.goto(base+'?date=2026-12-22');await tick(1100);
+  await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
+  assert.match(await guard(),/档案回放.*实时已暂停/);
+  await $('#track').press('Home');
+  assert.doesNotMatch(await guard(),/停更/);
+  assert.equal(await $('#guardPins [data-rank="5"]').count(),0);
+  await click('#guardLatest');await tick(1600);assert.doesNotMatch(await guard(),/已暂停/);
+  await p.evaluate(()=>{
+   const key='a-share-operation-plan-2026-12-21-v2';
+   localStorage.setItem('a-share-holding-plan-2026-12-21-v1','[]');
+   localStorage.setItem(key,JSON.stringify([{stock:'海能达',entryDay:'12/23'}]));
+   window.dispatchEvent(new StorageEvent('storage',{key}))
+  });
+  assert.match(await guard(),/1 只待执行[\s\S]*海能达/);
+  assert.equal(await $('#guardToggle').isDisabled(),true);
+  assert.equal(await $('#guardRows article').count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('Guard: pinning, dedup, per-stock freeze, full stall, intraday seek, market view, archives, recovery and mobile passed.')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

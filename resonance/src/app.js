@@ -90,7 +90,10 @@ function updateWatch(){
  refreshWatched()
 }
 function refreshWatched(){
- stream.watch([...HotCore.watch(),...(watchGroups?.flatMap(g=>g.stocks)||[]),...planStocks])
+ // Keep the review roster subscribed for the independent plan guard when
+ // switching to a market chart. Its stocks never enter the market averages.
+ const groups=watchGroups||(!historical&&planStocks.length?Watch.groups():[]);
+ stream.watch([...HotCore.watch(),...groups.flatMap(g=>g.stocks),...planStocks])
 }
 function switchView(review,init=false){
  if(!init&&reviewMode===review)return;
@@ -115,7 +118,7 @@ function switchView(review,init=false){
    try{history.replaceState(null,'',url)}catch{}
    highFirst();$('themes').scrollTop=0;rebuild(s)
  }
- if(review)Watch.sync()
+ if(review||!historical&&Model.clock().active)Watch.sync()
 }
 $('compare').onchange=()=>{
  resetAlerts();cache=null;pin='';scope=3;render()
@@ -219,16 +222,18 @@ function report(p){
 function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
  s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
+ let native;
  PlanMonitor.compile(current=>{
    if(!reviewMode){flows=cycle=null;return}
-   const native=timeline===Three?compiled:Three.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups);
+   native=timeline===Three?compiled:Three.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);
    flows=Relay.compile(native,timeline,current,max);
    cycle=Cycle.compile(native,s,flows,timeline,max);
    return cycle
  });
+ GuardPanel.compile(native);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
- cache=null;render();announce()
+ cache=null;render();announce();GuardPanel.extra()
 }
 function visible(r){return timeline.visible(r,top,max)}
 function changeStep(step){
@@ -308,6 +313,7 @@ function render(){
  if(downs[2])details[2]=downs[0]+' 在板 · '+downs[2]+' 待核';
  $('subject').textContent=theme;$('subject').title=theme;
  themes();report(info);PlanMonitor.render();HotCore.draw();
+ GuardPanel.draw();
  set('cards',displayOrder.map(j=>{
    const rows=groups[j];
    const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
@@ -558,6 +564,7 @@ function help(){
      '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
+   '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+
@@ -580,6 +587,7 @@ function download(){
 }
 function expand(){
  document.body.classList.toggle('big');const big=document.body.classList.contains('big');
+ GuardPanel.place(big);
  set('expand',icon(big?'close':'expand'));$('expand').title=big?'退出放大':'放大图表'
 }
 document.addEventListener('click',e=>{
@@ -667,5 +675,5 @@ function viewArchive(record){
    stream.start()
  }
 }
-HotCore.init();Watch.init();CyclePanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();CyclePanel.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});

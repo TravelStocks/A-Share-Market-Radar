@@ -170,7 +170,7 @@ function marketStream(seed,show,info,signal){
        if(q.high>=q.price&&q.high<=q.up+.0001&&q.up>0){
          l.highFrom??=q.time;
          if(eq(q.high,q.up))l.upSeenAt??=q.time
-       }
+       }else if(l.highFrom&&q.time!==l.noHigh?.at(-1))(l.noHigh??=[]).push(q.time);
        if(eq(q.low,q.down)&&q.low<=q.price)l.downSeenAt??=q.time
      }
      sampleFrame(l,q.time,q.price);

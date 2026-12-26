@@ -656,6 +656,57 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .chartWorkspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(311px,28%,396px);min-width:0}
 .chartPane{display:flex;flex-direction:column;min-width:0;container:chartPane / inline-size}
 .chartPane>*{flex-shrink:0}
+/* The risk inventory stays in the desk, above both the chart and its log. */
+#guard{--accent:#68d3cc;--wash:#10232e;--rim:#274856;position:sticky;top:0;z-index:4;flex:none;min-width:0;margin-bottom:9px;border-radius:8px;border:1px solid var(--rim);background:var(--wash);color:var(--sub);font-size:12px;box-shadow:0 4px 16px #050a1129;container:guard / inline-size}
+#guard[data-band="warn"]{--accent:#ffd580;--wash:#29231c;--rim:#644e30}
+#guard[data-band="severe"]{--accent:#ffb47f;--wash:#321f1b;--rim:#895337}
+.guardHead,#guardToggle,#guardPins,#guardPins button,.guardWho,.guardWhy>div{display:flex;align-items:center;gap:7px}
+.guardHead{padding:5px 12px;min-height:39px;gap:13px}
+#guardToggle{color:var(--accent);font-size:14px;min-height:29px}
+#guardToggle[aria-expanded="true"] svg:last-child{transform:rotate(180deg)}
+#guardToggle:disabled{opacity:1;cursor:default}
+#guardToggle:disabled svg:last-child{display:none}
+#guardCount{font-size:12px;font-weight:500}
+#guardPins{min-width:0;flex:1;flex-wrap:wrap;max-height:75px;overflow:auto;gap:4px}
+#guardPins button{font-size:13px;color:#e8eff8;padding:3px 8px;border-radius:5px;background:#0d1723bb;max-width:100%}
+#guardPins button:hover,#guardToggle:hover{color:white;filter:brightness(1.18)}
+#guardPins b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+#guardPins em,#guardPins strong,.guardWhy strong,.guardQuote .lag{font-style:normal;color:#ffda8e}
+#guardPins [data-rank="5"] strong,#guardPins [data-rank="4"] strong,#guardPins [data-rank="3"] strong{color:#ff986a}
+#guardPins small,.guardWho small{font-size:11px;color:#c4cddd}
+#guardMode{font-size:12px;color:#bcc8d8;white-space:nowrap}
+#guardLatest{font-size:12px;color:#63dbd0;border-bottom:1px dotted}
+#guardRows{overflow:auto;max-height:min(32vh,300px);border-top:1px solid var(--rim);background:#111d2b;border-radius:0 0 8px 8px}
+#guardRows article{padding:8px 12px;display:grid;grid-template-columns:160px minmax(0,1fr) 106px auto;align-items:center;gap:12px;border-bottom:1px solid #26374a}
+#guardRows article:focus-within{background:#1a2e3e}
+.guardWho{flex-wrap:wrap;gap:1px 8px}
+.guardWho small{width:100%}
+.guardWho b{font-size:14px;color:#ecf2fc}
+.guardWho span,.guardQuote time,.guardWhy time{font:12px var(--mono);color:#92a8bf}
+.guardWhy{min-width:0;overflow-wrap:anywhere;display:grid;gap:4px}
+.guardWhy strong{flex:none}
+.guardWhy p{margin:0}
+.guardQuote{text-align:right;display:grid;gap:2px}
+.guardQuote b{font-size:13px}
+#guardRows .tool{border:1px solid #34475c;border-radius:5px}
+body.big #guard{margin:0;border-radius:0}
+@container guard (max-width:880px){
+ .guardHead{flex-wrap:wrap;gap:4px 9px;padding:5px 9px}
+ #guardPins{order:3;flex-basis:100%;max-height:65px}
+ #guardToggle{font-size:13px}
+ #guardMode{margin-left:auto}
+ #guardRows article{grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:8px 9px}
+ .guardWhy{grid-row:2;grid-column:1/-1}
+}
+@container guard (max-width:520px){
+ #guardToggle{gap:4px}
+ #guardCount,#guardMode,#guardLatest{font-size:11px}
+ #guardPins button{font-size:12px;gap:6px}
+ #guardMode{margin-left:0}
+ .guardWho span{display:none}
+ .guardWhy>div{flex-wrap:wrap;gap:3px 8px}
+ .guardWhy span{width:100%}
+}
 #cycleBar,#cycleDecision{--edge:#5bd7c7;--wash:#102a30}
 #cycleBar[data-level="1"],#cycleDecision[data-level="1"]{--edge:#ffc56e;--wash:#33271c}
 #cycleBar[data-level="2"],#cycleDecision[data-level="2"]{--edge:#ffa061;--wash:#48241b}
