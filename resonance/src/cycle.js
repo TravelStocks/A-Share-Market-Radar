@@ -148,12 +148,12 @@ const Cycle=(()=>{
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
-   const firstTouch=new Map(),minuteOnly=new Set();
+   const firstTouch=new Map(),indirectTouches=new Set();
    for(const e of market.events)if(e.kind==='跌停'||e.kind==='再跌停'){
      const id=e.i+'/'+e.c;
      if(!firstTouch.has(id)||e.time<firstTouch.get(id)){
        firstTouch.set(id,e.time);
-       if(e.source==='分钟价')minuteOnly.add(id);else minuteOnly.delete(id)
+       if(e.observedOnly||e.source==='分钟价')indirectTouches.add(id);else indirectTouches.delete(id)
      }
    }
    let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
@@ -186,7 +186,7 @@ const Cycle=(()=>{
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
      const lockBefore=lock;
-     const indirect=c=>minuteOnly.has(i+'/'+c.code)||s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
+     const indirect=c=>indirectTouches.has(i+'/'+c.code)||s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
        seconds(s.lines[c.code].downSeenAt)<=t&&(!i||seconds(s.lines[c.code].downSeenAt)>Three.at(i-1))&&!c.sealed;
      const touchAt=c=>firstTouch.get(i+'/'+c.code)||(indirect(c)?s.lines[c.code].downSeenAt:stamp(t));
      if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
@@ -194,7 +194,7 @@ const Cycle=(()=>{
      // same cell. Refine the evidence without relaxing the saved day lock.
      if(lock===prior&&prior&&prior.observedOnly){
        const at=firstTouch.get(i+'/'+prior.code);
-       if(at&&at<=prior.time&&!minuteOnly.has(i+'/'+prior.code)){
+       if(at&&at<=prior.time&&!indirectTouches.has(i+'/'+prior.code)){
          lock={...prior,time:at,observedOnly:false};
          options?.remember?.(title,lock)
        }
@@ -258,6 +258,9 @@ const Cycle=(()=>{
        names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
      const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
+     // Keep the trigger of a restriction separate from the chart cell.
+     // Adding an affected stock later must not redate the restriction.
+     if(level)state.riskStart=lock||(level===states[i-1]?.level?states[i-1].riskStart:null);
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
@@ -267,10 +270,12 @@ const Cycle=(()=>{
      if(lock&&!lockBefore)note('周期禁做',reason,lock.code,seconds(lock.time),{severity:4,observedOnly:!!lock.observedOnly});
      const key=active.map(c=>c.code).join('/')+'|'+absent;
      if(!lock&&level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){
-       const observedOnly=active.some(indirect);
        const fresh=active.filter(c=>!states[i-1]?.checks.some(x=>x.code===c.code&&x.risk))
          .sort((a,b)=>touchAt(a).localeCompare(touchAt(b)))[0];
-       const time=fresh&&(!absent||states[i-1]?.absent)?seconds(touchAt(fresh)):t;
+       const trigger=fresh&&(!absent||states[i-1]?.absent)?fresh:null;
+       const observedOnly=!!(trigger&&indirect(trigger));
+       const time=trigger?seconds(touchAt(trigger)):t;
+       state.riskStart??={time:stamp(time),code:trigger?.code,observedOnly};
        note(label,reason+(observedOnly?' · 首触时刻待核':''),(fresh||active[0])?.code,time,{observedOnly})
      }else if(!level){
        if(returning&&!wasReturn)note('回流观察','核心撬板修复 · 组内后排首板接力',repaired[0].code);

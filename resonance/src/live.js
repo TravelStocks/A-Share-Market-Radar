@@ -235,6 +235,55 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    return p==null||[l.recentEdges,l.extra3].some(rows=>rows?.some(([at,v])=>at===t&&!eq(v,p)))||
      l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(l.frames3[i],p)
  }
+ // Close only a lagging stock's own cell, never a future one. The
+ // previous minute's dated closes may also resolve a misaligned base.
+ function alignCell(c,l,source,from,to,reply,received){
+   if(l.tick!==source||source?.time!==from||reply.complete!==true||!Number.isInteger(reply.count)||reply.count>100||
+      reply.points.length>reply.count||reply.count===100&&reply.points[0]?.[0]>from)return false;
+   const end=Three.toSec(to),last=Three.toSec(from),now=clock().time;
+   if(end<=last||end-last>=Three.step||end!==Three.at(Three.index(from,true))||to>now)return false;
+   const start=Math.max(end-60,end>=46800?46800:34200),map=new Map();
+   for(const [t,p] of reply.points){
+     if(t>now||!Number.isFinite(p)||p<=0||l.up&&p>l.up||l.down&&p<l.down||
+        Three.hms(Three.toSec(t))!==t)return false;
+     if(t>to||Three.toSec(t)<start)continue;
+     if(map.has(t)&&!eq(map.get(t),p)||conflicts(l,t,p))return false;
+     map.set(t,p)
+   }
+   const price=map.get(to);
+   if(!price||map.has(from)&&!eq(map.get(from),source.price))return false;
+   const edges=new Map(l.recentEdges||[]);
+   let previous;
+   for(const [t,p] of map){
+     const i=Three.index(t,true);
+     const at=Three.toSec(t),prior=previous;
+     previous={at,p};
+     if(Three.at(i)!==at||!(l.frames3?.[i]>0))continue;
+     // The in-between quote repeated the prior execution. Keep it
+     // visible, with proof that no fresh trade set a new low or peak.
+     if(prior&&at-prior.at===Three.step&&prior.p!==p)
+       (l.flatQuotes??={})[t]=[prior.p,p];
+     if(t>=from||!l.delays3?.[i])continue;
+     edges.set(t,p)
+   }
+   l.recentEdges=[...edges];
+   mergeGap(c,l,from,to,reply.points,received,{inclusive:true});
+   publishClose(c,l,source,to,price);
+   return true
+ }
+ function publishClose(c,l,source,to,price){
+   Object.defineProperty(l,'confirmedPrint',{value:{source,time:to,price},configurable:true});
+   if(!s.asof||s.asof<to)s.asof=to;
+   if(eq(price,l.down)&&source.price>l.down){
+     l.downSeenAt??=to;
+     const q={time:to,price,prev:l.base,down:l.down,up:l.up,low:price};
+     const row=s.down.find(r=>r.code===c)||s.yest.find(r=>r.code===c)||watched.get(c);
+     recordLimit(c,l,q,row,2,new Map(s.down.map(r=>[r.code,r])),
+       {isMarket:marketCodes().has(c),isRecent:true,prior:boardState(),active:true});
+     if(onSample?.(s,c,q)===true)waitForPaint()
+   }
+   schedule(true)
+ }
  function verifyPage(c,l,to,reply,received,through=to,source){
    const {points,count=points.length,complete=true}=reply;
    const queue=gaps.get(c);
@@ -270,9 +319,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
         eq(source.price,gap.next)&&byTime.get(through)>0){
        if([...byTime].some(([t,p])=>t>to&&t<=through&&conflicts(l,t,p)))continue;
        mergeGap(c,l,to,through,points,received,{inclusive:true});
-       Object.defineProperty(l,'confirmedPrint',{value:{source,time:through,price:byTime.get(through)},configurable:true});
-       if(!s.asof||s.asof<through)s.asof=through;
-       changed=true;schedule(true)
+       publishClose(c,l,source,through,byTime.get(through));
+       changed=true
      }
      queue.splice(queue.indexOf(gap),1);
      if(gap.awaited)schedule(true)
@@ -379,8 +427,20 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const impulse=floor?null:{prev:prev.price,next:next.price,wave};
      probe(day,c,l,from,to,{wave,floor,impulse})
    }
+   // An almost flat stock one tick above its floor has no volatility
+   // trigger. Reserve the risk slots for holdings, plans and then cores.
+   if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
+     const l=current.lines[c],q=l?.tick;
+     if(!before.has(c)||!watched.has(c)||!q||!(l.down>0&&q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue;
+     const close=Three.hms(Three.at(Three.index(q.time,true)));
+     // The delayed snapshot only selects the page. Freshness belongs
+     // to the dated closing trade, which can be two seconds newer.
+     if(q.time>=close||close>now.time||q.time<'09:30:00'||close>'14:57:00'||
+        q.time<'13:00:00'&&close>'11:30:00'||Three.toSec(now.time)-Three.toSec(close)>5)continue;
+     probe(day,c,l,q.time,close,{align:true,nearLimit:true})
+   }
  }
- function probe(day,c,l,from,to,{wave,floor,impulse,split}){
+ function probe(day,c,l,from,to,{wave,floor,impulse,split,align,nearLimit}){
      const id=epoch,current=s,start=Date.now();
      const source=l.tick,close=Three.hms(Three.at(Three.index(to,true)));
      const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
@@ -398,8 +458,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
-       const merged=mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
-       if(!split&&verifyPage(c,l,to,reply,received,through,source)||merged)
+       const merged=align?alignCell(c,l,source,from,to,reply,received):
+         mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
+       if(!split&&!nearLimit&&verifyPage(c,l,to,reply,received,through,source)||merged)
          setTimeout(()=>{if(valid())save()},100)
      }).catch(e=>{
        if(!valid())return;
@@ -414,11 +475,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!lagging?.length||!Feeds.recent||paused||day!==s.day)return;
    const now=clock();
    if(!now.active||now.day!==day)return;
-   for(const {code:c,through:to} of lagging){
+   for(const {code:c,through:to,align} of lagging){
      const l=s.lines[c],from=l?.tick?.time;
      if(!watched.has(c)||!from||from>=to||to>now.time||to>'14:57:00'||from<'09:30:00'||
        Three.toSec(to)-Three.toSec(from)>Three.step||Three.toSec(now.time)-Three.toSec(to)>5)continue;
-     probe(day,c,l,from,to,{split:true})
+     probe(day,c,l,from,to,{split:true,align})
    }
  }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
@@ -478,6 +539,38 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const due=paintPending=elapsed()+120;
    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
  }
+ function recordLimit(c,l,q,row,j,pool,{isMarket,isRecent,prior,tm,active}){
+     const limit=j===0?q.up:q.down,extreme=j===0?q.high:q.low;
+     if(!limit||!row)return;
+     const hit=eq(q.price,limit);
+     if(!isMarket){
+       // Observations for watch-only names stay out of the public market pools.
+       const field=j===0?'watchUp':'watchDown';
+       if(isRecent&&prior&&l[field]!=null&&l[field]!==hit){
+         const again=l[field+'Seen'];
+         const kind=j===0?(hit?(again?'回封':'涨停'):'炸板'):(hit?(again?'再跌停':'跌停'):'撬板');
+         signal({kind,name:row.name,c,time:q.time,j,price:q.price})
+       }
+       if(hit)l[field+'Seen']=true;
+       l[field]=hit;
+       return
+     }
+     if(!pool.has(c)&&(hit||eq(extreme,limit))){
+       const added={code:c,name:row.name,tags:row.tags,observed:q.time>'15:00:00'?'15:00:00':q.time,limit,price:q.price,sealed:hit,opened:!hit,firstOpen:!hit&&isRecent?q.time:null};
+       (j===0?s.up:s.down).push(added);pool.set(c,added);
+       // A session high/low alone is not a fresh limit event.
+       if(isRecent&&prior&&hit){
+         signal({kind:j===0?'涨停':'跌停',name:row.name,c,time:q.time,j,price:q.price})
+       }
+     }
+     if(!pool.has(c))return;
+     const r=pool.get(c);r.limit=limit;
+     if(isRecent||tm==='15:00'&&q.time>='15:00:00'||!active&&tm>=s.stamp){
+       stateChange(r,j,hit,isRecent?q.time:null,prior?.get(j+c),q.price);
+       if(j===2)r.opened=!hit;
+       r.verifiedAt=Date.now();
+     }
+ }
  function putQuotes(map,prior){
    let maxTime='';
    const now=clock(),live=now.active&&s.day===now.day;
@@ -491,7 +584,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const lower=q.down||s.lines[c]?.down,upper=q.up||s.lines[c]?.up;
      if(lower>0&&q.price<lower-1e-6||upper>0&&q.price>upper+1e-6||lower>0&&upper>0&&lower>=upper)continue;
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
-     if(l.time&&l.time>q.time||!eq(l.base,q.prev))continue;
+     if(l.time&&l.time>q.time||Three.observedTick(l)?.time>q.time||!eq(l.base,q.prev))continue;
      const changed=l.time!==q.time||(q.time>='15:00:00'?l.p?.[241]:l.tick?.price)!==q.price||
        q.down&&!l.down||q.up&&!l.up||watched.has(c)&&(eq(q.low,q.down)&&!l.downSeenAt||eq(q.high,q.up)&&!l.upSeenAt);
      l.open=q.open||l.open;l.up=q.up||l.up;l.down=q.down||l.down;l.time=q.time;
@@ -548,37 +641,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          l.zone=zone;l.atBoard=atBoard
        }
      }
-     for(const [j,pool,limit,extreme] of [[0,ups,q.up,q.high],[2,downs,q.down,q.low]]){
-       if(!limit||!row)continue;
-       const hit=eq(q.price,limit);
-       if(!market.has(c)){
-         // Observations for watch-only names stay out of the public market pools.
-         const field=j===0?'watchUp':'watchDown';
-         if(isRecent&&prior&&l[field]!=null&&l[field]!==hit){
-           const again=l[field+'Seen'];
-           const kind=j===0?(hit?(again?'回封':'涨停'):'炸板'):(hit?(again?'再跌停':'跌停'):'撬板');
-           signal({kind,name:row.name,c,time:q.time,j,price:q.price})
-         }
-         if(hit)l[field+'Seen']=true;
-         l[field]=hit;
-         continue
-       }
-       if(!pool.has(c)&&(hit||eq(extreme,limit))){
-         const added={code:c,name:row.name,tags:row.tags,observed:q.time>'15:00:00'?'15:00:00':q.time,limit,price:q.price,sealed:hit,opened:!hit,firstOpen:!hit&&isRecent?q.time:null};
-         (j===0?s.up:s.down).push(added);pool.set(c,added);
-         // A session high/low alone is not a fresh limit event.
-         if(isRecent&&prior&&hit){
-           signal({kind:j===0?'涨停':'跌停',name:row.name,c,time:q.time,j,price:q.price})
-         }
-       }
-       if(!pool.has(c))continue;
-       const r=pool.get(c);r.limit=limit;
-       if(isRecent||tm==='15:00'&&q.time>='15:00:00'||!now.active&&tm>=s.stamp){
-         stateChange(r,j,hit,isRecent?q.time:null,prior?.get(j+c),q.price);
-         if(j===2)r.opened=!hit;
-         r.verifiedAt=Date.now();
-       }
-     }
+     const context={isMarket:market.has(c),isRecent,prior,tm,active:now.active};
+     recordLimit(c,l,q,row,0,ups,context);
+     recordLimit(c,l,q,row,2,downs,context);
      if(onSample&&changed&&isRecent&&q.time<='15:00:00'){
        if(maxTime>s.stamp)s.stamp=maxTime;
        try{

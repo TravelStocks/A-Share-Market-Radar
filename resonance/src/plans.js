@@ -54,17 +54,17 @@ const PlanMonitor=(()=>{
        if(!continuing||previous.seen.has(key))continue;
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
          e.i===end&&e.time>latest?latest:e.time;
-       const proof=repairs.get(code);
+       const proof=repairs.get(e.triggerCode||code);
        const repairedAt=clock===Three&&(e.groupRetreat?RiskLink.repairedAt({theme:e.theme,time},market,previous,repairs):
-         e.boardKind&&proof&&proof!==previous.repairs?.get(code)&&proof.times.includes(time)&&proof.received);
+         (e.boardKind||e.triggerCode)&&proof&&proof!==previous.repairs?.get(e.triggerCode||code)&&proof.times.includes(time)&&proof.received);
        if(!repairedAt&&time<=previous.latest){
-         const members=e.boardKind?[code]:[code,...(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code)];
+         const members=e.boardKind?[code]:e.triggerCode?[e.triggerCode]:[code,...(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code)];
          const advanced=members.some(c=>{
            const last=previous.quotes.get(c),now=quotes.get(c);
            if(!last||!now)return false;
            // A manual refresh and an automatic poll can share a quoted
            // second. Accept the second price only for a newly observed hit.
-           if(e.boardKind&&now.time===last.time&&now.time===time)
+           if((e.boardKind||e.triggerCode)&&now.time===last.time&&now.time===time)
              return now.price!==last.price&&clock.eq(now.price,s.lines[c]?.down);
            return now.time>last.time&&now.time>=(e.boardKind?time:clock.hms(clock.at(e.i)-clock.step+1))&&last.time<time
          });

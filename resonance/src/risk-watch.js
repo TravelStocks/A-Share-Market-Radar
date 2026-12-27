@@ -13,7 +13,7 @@ const RiskWatch=(()=>{
    const state=r.states[i];
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
- const stamp=e=>[e.kind,e.theme,e.c||e.focus,e.i].join('/');
+ const stamp=e=>[e.kind,e.theme,positive.has(e.kind)?e.time:e.c||e.focus,e.i].join('/');
  function compile(market,flows,plans,risks,cycle,checking){
    const prior=snapshot;
    live=[];log=[];snapshot=null;

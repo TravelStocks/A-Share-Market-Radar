@@ -155,6 +155,14 @@ for(const item of days){
      assert(!states.slice(0,first).some(x=>x.lock));
      assert(states.slice(first).every(x=>x.level===2&&x.lock&&!x.returning),'day lock '+day);
      lockTimes.push(states[first].lock.time);
+      if(day==='2026-12-17'){
+        const lock=states[first].lock,record=follow.find(e=>e.focus===lock.code&&e.kind==='核心跌停');
+        assert.equal(lock.code,'600797');
+        assert.equal(lock.time,'14:33:19');
+        assert(!tape.stocks[lock.code]&&s.down.some(r=>r.code===lock.code&&r.last===lock.time));
+        assert(lock.observedOnly&&record.observedOnly,'a last seal is not a first-touch timestamp')
+      }
+      if(day==='2026-12-25')assert.equal(states[first].lock.observedOnly,false);
      if(day==='2026-12-22'){
        assert.equal(states[first].lock.code,'600410');
        assert.equal(states[first].lock.time,'10:33:00');

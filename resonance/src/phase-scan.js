@@ -37,7 +37,7 @@ const PhaseScan=(()=>{
        if(held&&!extra?.jitter){x.continuous=i+1;complete=false;if(x.monitor)missingMonitor=true}
        if(first-x.last>6)x.since=i;
        x.slot=i;x.last=t;count++;
-       if((x.core||x.monitor)&&(r.v[i]<=-5+eps||!held&&extra?.low<=r.base*.95+eps))deep=true;
+       if((x.core||x.monitor)&&(r.v[i]<=-5+eps||!held&&!extra?.unchangedQuote&&extra?.low<=r.base*.95+eps))deep=true;
        if(x.core){
          const v=r.v[i];
          coreCount++;
@@ -171,7 +171,7 @@ const PhaseScan=(()=>{
        for(let j=first?k+1:i;j<=i;j++){
          if(!r.history&&r.quality[j]!==2)continue;
          const extra=r.extra?.get(j),peak=Math.max(r.p[j],extra?.high||0);
-         if(peak>=b.peak){
+         if(peak>b.peak||peak===b.peak&&r.p[j]===peak){
            b.peak=peak;b.slot=j;
            b.at=extra?.high>r.p[j]?extra.highAt:r.history?Math.min(Three.at(j),limit):r.bucket[j]
          }
@@ -326,8 +326,9 @@ const PhaseScan=(()=>{
        for(let k=i-1;k>=Math.max(rising.i,i-5);k--){
          if(!r.history&&r.quality[k]!==2)continue;
          const old=r.extra?.get(k);
-         const price=old?.high>r.p[k]?old.high:r.p[k];
-         const at=old?.high>r.p[k]?old.highAt:r.history?Three.at(k):r.bucket[k];
+         const higher=old?.high>r.p[k]&&!old.unchangedQuote;
+         const price=higher?old.high:r.p[k];
+         const at=higher?old.highAt:r.history?Three.at(k):r.bucket[k];
          if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
          check(price,at,r.p[i],close)
        }
@@ -572,6 +573,17 @@ const PhaseScan=(()=>{
    if(recheck&&!divided)for(const x of tracks){
      const at=recheck.until-Three.step;
      if(x.ok&&x.last<at&&at-x.last<=Three.step)lagging.push({code:x.r.code,through:Three.hms(at)})
+   }
+   // A delayed anchor may be the only stock about to cross a
+   // threshold. Seek a dated close while leaders are already moving.
+   // These filters only allocate lookups — they never award a signal.
+   const end=market.end,close=Three.at(end);
+   const eligible=tracks.filter(x=>(x.core||x.monitor)&&x.ok&&!x.held&&!x.r.history);
+   const moving=eligible.some(({r})=>windows.some(k=>end>=k&&r.quality[end-k]===2&&
+     close-Three.at(end-k)<=60&&Math.abs(Three.pct(r.p[end],r.p[end-k]))>=.5-eps));
+   if(moving||wave||rising)for(const x of eligible){
+     if(close>x.last&&close-x.last<Three.step&&!lagging.some(r=>r.code===x.r.code))
+       lagging.push({code:x.r.code,through:Three.hms(close),align:true})
    }
    return {states,events,reversals,lagging}
  }

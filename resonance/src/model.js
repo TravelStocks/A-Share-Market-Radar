@@ -132,6 +132,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(v<cell.low){cell.low=v;cell.lowAt=t}
        if(v>cell.high){cell.high=v;cell.highAt=t}
      }
+     if(step===3&&L.flatQuotes&&quality[i]===2&&quality[i-1]===2&&bucket[i]-bucket[i-1]===step){
+       const proof=L.flatQuotes[hms(bucket[i])];
+       if(proof&&proof[0]===p[i-1]&&proof[1]===p[i]&&cell.low===cell.high&&cell.low===p[i-1])
+         cell.unchangedQuote=true
+     }
    }
    if(fine){
      let prev=-1;
@@ -249,12 +254,21 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
    }
    for(const e of logs.get(c)||[])point(e.time,e.price,'实时采样',{j:e.j,hit:e.kind==='回封'||e.kind==='再跌停',priority:1});
    points.sort((a,b)=>seconds(a.time).localeCompare(seconds(b.time))||(a.priority||0)-(b.priority||0));
+   // A last seal from the pool can coincide with a genuine first print.
+   // Check the raw series before interpreting that pool timestamp.
+   const floorQuotes=new Set();
+   if(rows[2])for(const q of stock.raw)if(q.source!=='分钟价'&&q.source!=='开盘价'&&eq(q.price,rows[2].limit))
+     floorQuotes.add(seconds(q.time));
    let zone=0;
    const state=[],breaks=[0,0,0],sealedAt=[];
    for(const x of points){
      const {time,i,source,price}=x,delta=pct(price,base);
      if(i<entry.first)continue;
-     const note=(j,kind,change,type)=>events.push({c,name,i,j,time,source,kind,change,type});
+     const note=(j,kind,change,type)=>{
+       const indirect=j===2&&(kind==='跌停'||kind==='再跌停')&&
+         !floorQuotes.has(seconds(time))&&source!=='实时采样';
+       events.push({c,name,i,j,time,source,kind,change,type,...(indirect?{observedOnly:true}:{})})
+     };
      for(const j of [0,2]){
        const r=rows[j];
        if(!r||i<r.first||seconds(time)<seconds(r.at))continue;

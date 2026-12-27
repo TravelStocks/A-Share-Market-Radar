@@ -42,13 +42,19 @@ const PlanRisk = (()=>{
     if(!board.has(e.i))board.set(e.i,[]);
     board.get(e.i).push(e)
    }
-   const note=({severity,theme,reason,retreatAt},i,hit)=>({
+   const note=({severity,theme,reason,retreatAt,trigger},i,hit)=>{
+    const indirect=hit?hit.observedOnly:trigger?.observedOnly;
+    if(indirect&&!reason.includes('首触时刻待核'))reason+=' · 首触时刻待核';
+    return {
     c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
-     time:hit?.time||retreatAt||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+     time:hit?.time||trigger?.time||retreatAt||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+     ...(indirect?{observedOnly:true}:{}),
+     ...(!hit&&trigger?.code?{triggerCode:trigger.code}:{}),
      ...(retreatAt?{groupRetreat:true}:{}),
     ...(hit?{boardKind:hit.kind}:{}),
     j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
-   });
+    }
+   };
    // Unknown evidence is separate from a current alarm or a verified recovery.
    const unresolved=(prior,i)=>{
     if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
@@ -99,7 +105,7 @@ const PlanRisk = (()=>{
        // A verified group retreat can outlast a short-lived floor. Name
        // every associated plan even if the stock itself is still green.
        const retreat=rule?.retreat;
-       const current=red?{theme:t.title,severity:4,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:
+       const current=red?{theme:t.title,severity:4,trigger:rule.riskStart,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:
          retreat?{theme:t.title,severity:2,reason:'集体退潮 · '+retreat.reason,retreatAt:retreat.since}:active;
        if(current){
          if(current.severity>(best?.severity||0))best=current;

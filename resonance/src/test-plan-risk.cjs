@@ -172,7 +172,7 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
  const people=[plan,{...plan,code:'000004',name:'持仓',planLabel:'持仓处理计划',heldOnly:true}];
  const stocks=['002467','002017','000555'].map((code,j)=>({code,name:['二六三','东信和平','神州信息'][j]}));
  const group={title:plan.theme,stocks},proof={times:['09:30:16'],received:12345};
- const run=(known,repair)=>{
+ const run=(known,repair,stage='')=>{
    const lines={},day='2026-12-22',asof='09:30:18';
    for(const [j,{code}] of [...stocks,...people].entries()){
      const price=j>=3?10.4:j?9.4:9.15;
@@ -183,10 +183,10 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
    const s={lines,day,asof,stamp:'09:30',up:[],down:[],yest:[]};
    const m=Three.compile(s,false,false,null,[group],people);
    const flows={groups:new Map([[plan.theme,{cores:[m.byCode.get('002467')]}]])};
-   const cycle=Cycle.compile(m,s,flows,Three,m.end),risks=PlanRisk.compile(m,Three,people,cycle);
+   const cycle=Cycle.compile(m,s,flows,Three,m.end,{read:()=>({stage})}),risks=PlanRisk.compile(m,Three,people,cycle);
    if(known)for(const one of people){
      const r=risks.get(one.code);
-     assert.match(r.states[m.end].reason,/集体退潮.*二六三跌停/);
+     assert.match(r.states[m.end].reason,stage?/二六三触跌停.*整组禁做/:/集体退潮.*二六三跌停/);
      assert.equal(r.events.length,1);
      assert.equal(r.events[0].time,'09:30:16');
    }
@@ -197,5 +197,12 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
  assert.deepEqual(Array.from(alarms,e=>[e.c,e.kind,e.time,e.repairedAt]),people.map(p=>[p.code,'退潮预警','09:30:16',12345]));
  assert.equal(run(true,true).length,0,'no repeated warning on redraw');
  PlanMonitor.reset();run(false,false);assert.equal(run(true,false).length,0,'ordinary historical import must stay silent')
+ for(const stage of ['range','fall']){
+   PlanMonitor.reset();run(false,false,stage);
+   assert.deepEqual(Array.from(run(true,true,stage),e=>[e.c,e.time,e.repairedAt,e.severity]),
+     people.map(p=>[p.code,'09:30:16',12345,4]));
+   assert.equal(run(true,true,stage).length,0);
+   PlanMonitor.reset();run(false,false,stage);assert.equal(run(true,false,stage).length,0)
+ }
 }
 console.log('Plan and holding risk, independent themes, delayed quotes, recovery and intrabucket alerts passed.');

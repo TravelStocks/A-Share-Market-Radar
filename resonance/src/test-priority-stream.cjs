@@ -7,7 +7,9 @@ const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
 function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,
-              low=price,high=()=>10,omit=()=>false,status=()=>200}={}){
+              low=price,high=()=>10,omit=()=>false,status=()=>200,replay,rows=watched}={}){
+ const day=replay?.day||'2026-12-25';
+ const base=Date.parse(day+'T10:00:00+08:00');
  let now=0,id=0,peak=0;
  const timers=new Map(),calls=[],observed=[],paints=[],pending=new Set(),collisions=[],exceptions=[];
  const later=(fn,ms)=>{timers.set(++id,{fn,t:now+ms});return id};
@@ -30,6 +32,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    const call=calls.at(-1);
    const body=syms.filter(sym=>!omit(sym.slice(2),at)).map(sym=>{
      const c=sym.slice(2),f=Array(49).fill('');
+     if(replay)return replay.quote(at,sym,c,f);
      Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)+offset).replaceAll(':',''),
        33:high(at,c),34:low(at,c),47:11,48:9});
      return 'v_'+sym+'="'+f.join('~')+'";'
@@ -58,21 +61,22 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
      if(!url.includes('getMingxiV2'))return fetch(url,opts);
      const sym=new URL(url).searchParams.get('code'),code=sym.slice(2);
      const data=rows(code,stream.session.lines[code].tick,now);
-     return {ok:true,json:async()=>({code:0,data:{date:'20261225',symbol:sym,data}})}
+     if(replay)await sleep(450);
+     return {ok:true,json:async()=>({code:0,data:{date:day.replaceAll('-',''),symbol:sym,data}})}
    }
  }
  Object.assign(ctx.Feeds,{pools:async()=>{
    if(wait)await sleep(wait);
    return {day,stamp:'10:00',up:[],down:[]}
  },minute:async()=>({}),yesterday:async()=>({}),recent:undefined,labels:undefined});
- const seed={day:session,stamp:time(offset).slice(0,5),lines:{},up:[],down:[],yest:[{code:other,name:'对照'}]},recovered=[];
+ const seed=replay?.saved||{day:session,stamp:time(offset).slice(0,5),lines:{},up:[],down:[],yest:[{code:other,name:'对照'}]},recovered=[];
  const stream=marketStream(seed,s=>{
    paints.push({at:now,price:s.lines[leader]?.tick?.price});
    if(s.asof)onPaint?.(s,stream,now)
  },()=>{},()=>{},(s,c,q)=>{
    observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev})
  },(s,c,time)=>recovered.push({day:s.day,c,time}));
- stream.urgent(watched.map(r=>r.code));stream.watch(watched);stream.start();
+ stream.urgent(rows.map(r=>r.code));stream.watch(rows);stream.start();
  function scan(){
    const s=stream.session,stocks=[watched[0]],m=Three.compile(s,false,false,null,[{title:'组',stocks}]);
    const r=m.byCode.get(leader),g=Cycle.scan('组',[r],[r],m,s,{read:()=>({stage:'range'})});
@@ -93,13 +97,16 @@ const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk
  .map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n')+`
  let historical=null,seek=null,reviewMode=true,info={network:true},s,max,timeline=Three,times=Three.times;
  const PlanMonitor={nextHoldings:[]},RiskReport={update(){},expired(){return []}},empty=new Map();
- return {RiskWatch,run(session,stream,groups){
+ return {RiskWatch,run(session,stream,groups,selected='甲',stage=''){
    s=session;
    const m=Three.compile(s,false,false,null,groups);
    max=m.end;
    const flows=Relay.compile(m,Three,empty);
-   RiskWatch.compile(m,flows,empty,empty,Cycle.compile(m,s,flows,Three,m.end),stream.checking);
-   stream.inspect(s.day,RiskWatch.inspecting('甲'));
+   const cycle=Cycle.compile(m,s,flows,Three,m.end,{read:()=>({stage})});
+   RiskWatch.compile(m,flows,empty,empty,cycle,stream.checking);
+   const late=[];
+   if(selected!=='甲')stream.guard(s.day,empty,cycle.groups.get(selected).monitors.map(r=>r.code));
+   stream.inspect(s.day,RiskWatch.inspecting(selected,late),late);
    return RiskWatch.take()
  }}
 `);
@@ -201,6 +208,46 @@ async function handoff(overlap){
  x.stream.stop()
 }
 async function main(){
+ // A slow quote in the cell before a floor needs the same protection
+ // even for a holding outside the selected theme. Never promote an
+ // unverified endpoint or a quote timestamp supplied by another stock.
+ for(const mode of ['close','bad','future','conflict','wrong','quiet']){
+   const price=mode==='quiet'?10:9.06;
+   const x=rig({wait:18000,delay:()=>180,price:()=>price,stamp:t=>t===3000?2000:t});
+   await x.until(1450);
+   x.stream.guard(day,new Map([[leader,{code:leader,planLabel:'持仓处理计划'}]]));
+   const calls=[];
+   x.useTrades(c=>{
+     calls.push(c);
+     const at=mode==='future'?4000:3000;
+     return ['3/'+time(at)+'/9',mode==='bad'?'bad row':'2/'+time(mode==='conflict'?3000:2000)+'/'+
+       (mode==='wrong'?9.08:price),'1/'+time(0)+'/'+price]
+   });
+   await x.until(3550);
+   assert.equal(calls.length,mode==='quiet'?0:1,mode);
+   const l=x.stream.session.lines[leader];
+   assert.equal(l.time,time(2000));assert.equal(l.tick.price,price);
+   const floor=x.observed.filter(e=>e.c===leader&&e.price===9);
+   assert.equal(floor.length,mode==='close'?1:0,mode);
+   if(mode==='close'){
+     assert.equal(floor[0].time,time(3000));
+     assert.equal(x.Three.observedTick(l).price,9);
+     assert(x.scan().state(3000).lock)
+   }
+   x.stream.stop()
+ }
+ // 14:16:40 delivered at :46 can still identify a four-second-old
+ // :42 floor. The old snapshot itself cannot qualify as that trade.
+ {
+   const x=rig({offset:2800,wait:18000,delay:()=>1250,price:()=>9.01,
+     stamp:t=>t-4800});
+   await x.until(1500);
+   x.stream.guard(day,new Map(),[leader]);
+   x.useTrades(()=>['3/'+time(3000)+'/9','2/'+time(1000)+'/9.01']);
+   await x.until(4450);
+   assert.equal(x.observed.filter(e=>e.c===leader&&e.price===9&&e.time===time(3000)).length,1);
+   x.stream.stop()
+ }
  // A valid same-price trade proves the actual cell close, never a
  // later cell or a replacement snapshot. Cached conflicts veto it.
  for(const mode of ['repeat','changed','conflict','missing','future','stale','cached','wrong','truncated','bad']){
@@ -586,4 +633,5 @@ async function main(){
    x.stream.stop()
  }
 }
-main().catch(e=>{console.error(e);process.exitCode=1});
+module.exports={rig,watchRig};
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});

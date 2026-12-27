@@ -77,7 +77,7 @@ const Guard=(()=>{
        }
        if(!a?.level)continue;
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
-       add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown)
+       add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown,a.riskStart?.time)
      }
      if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted,deepAt);
      if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);
