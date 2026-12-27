@@ -97,7 +97,7 @@ const RiskWatch=(()=>{
    }
    snapshot={themes,phases,flows,verifying,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs};
-   RiskReport.update({market,flows,cycle,risks,plans,log})
+   RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }
  function extra(code,areas,i){
    if(!snapshot)return [];

@@ -100,6 +100,21 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    assert.equal(disabled.count,late.count,'explicitly disabled alerts remain unmeasured');
    assert.equal(disabled.missing,late.missing+1);
    assert(!await p.locator('#burstLine').isVisible());
+   // The phase bar can be outside the viewport. The later full alert
+   // must still supply the first confirmed paint, without a second row.
+   await p.evaluate(()=>{
+     document.getElementById('largeAlerts').click();
+     window.lockEvent={type:'cycle',kind:'周期禁做',theme:'甲',name:'甲',time:'09:30:26',repairedAt:Date.now()};
+     FastRisk.announced([{...lockEvent,instantLock:true}])
+   });
+   await tick(100);
+   assert.equal((await stats()).rows.at(-1).total,null,'no visible phase or chip');
+   await p.evaluate(()=>fire([lockEvent]));
+   await tick(80);
+   const locks=(await stats()).rows.filter(r=>r.kind==='周期禁做');
+   assert.equal(locks.length,1);
+   assert.equal(locks[0].via,'卡片');
+   assert(locks[0].total>100&&locks[0].total<2000);
    const safeguards=await p.evaluate(()=>{
      const am={time:'11:30:00',price:9.45,prev:10,down:9,low:9.1};
      const pm={...am,time:'13:00:00',price:9.2,low:9};
@@ -108,6 +123,30 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    });
    assert.deepEqual(safeguards,[{kind:'已在跌停',rank:4,observedOnly:true},
      {kind:'触跌停已撬',rank:4,observedOnly:true},null]);
+    // The exchange timestamp and this computer's clock can move apart
+    // during a system time correction. A late input cannot turn into a win.
+    await p.clock.setSystemTime(new Date('2026-12-25T01:30:36Z'));
+    await p.evaluate(()=>{quote(0,29,10);quote(0,30,9)});
+    const arrived=await stats();
+    assert.equal(arrived.rows.at(-1).input,6000);
+    await p.clock.setSystemTime(new Date('2026-12-25T01:30:31Z'));
+    await tick(80);
+    const corrected=await stats();
+    assert.equal(corrected.met,arrived.met);
+    assert.equal(corrected.count,arrived.count);
+    assert(corrected.rows.at(-1).total>=6000&&corrected.rows.at(-1).total<6100);
+    await p.evaluate(()=>{quote(0,30,10);quote(0,31,9)});
+    await p.clock.setSystemTime(new Date('2026-12-25T01:30:50Z'));
+    await tick(80);
+    assert((await stats()).rows.at(-1).total<250,'a forward clock correction is not a render stall');
+    await p.evaluate(()=>{
+      quote(0,48,10);quote(0,49,9);
+      window.dispatchEvent(new Event('pagehide'))
+    });
+    await tick(80);
+    const resumed=await stats();
+    assert.equal(resumed.rows.at(-1).total,null,'a suspended measurement cannot be credited after resuming');
+    assert.equal(resumed.rows.at(-1).missed,undefined);
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

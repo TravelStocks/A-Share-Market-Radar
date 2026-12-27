@@ -95,6 +95,12 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  assert.deepEqual(kinds(x),['回流启动','强回流']);
  assert.deepEqual(x.events.map(e=>e.time),['09:30:00','09:30:09']);
  assert.match(x.events[0].reason,/前日分歧/);
+ for(const i of [0,1,2])assert(x.states[i].reason.startsWith('广度守稳 '+i*3+'/9 秒'));
+ assert.match(x.states[3].reason,/广度持续 9 秒/);
+ const weak=sample((j,i)=>i<5?10:j===0?10.12:10.07,{prior:true});
+ assert.match(weak.states[5].reason,/急涨核心 1 只，需 2 只/);
+ const modest=sample((j,i)=>i<5?10:10.09,{prior:true});
+ assert.match(modest.states[5].reason,/领涨幅度不足 1%/);
  assert.deepEqual(kinds(sample((j,i)=>i===2&&j===2?null:gap(j),{prior:true})),['回流启动']);
  const failed=sample((j,i)=>i<2?gap(j):10,{prior:true});
  assert.deepEqual(kinds(failed),['回流启动','核心回落']);
@@ -113,6 +119,7 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  for(const positive of [1,2]){
    const broad=sample((j,i)=>i<2?9.7:j<positive?10.04:9.85);
    assert.equal(kinds(broad).includes('强回流'),positive===2);
+   if(positive===1)assert.match(broad.states[3].reason,/仅 1\/3 只高于昨收/);
  }
  for(const clock of [Model,Ten])assert.deepEqual(sample(turnaround,{clock}).events,x.events);
  for(const end of [0,1,2,3,4,5,6,10,23]){

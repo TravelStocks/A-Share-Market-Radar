@@ -2,21 +2,26 @@
 const CyclePanel=(()=>{
  let active='',choice={},saved=true,instant=null;
  // A verified floor in a range/fall group is sufficient on its own.
- // Show that decision immediately. The full rebuild owns the dated
- // ledger, including earlier touches found in the bounded print repair.
+ // Time the first visible decision. The full rebuild still owns the
+ // trading state and can attach a card to this same measurement.
+ function showLock(repairedAt){
+   draw();
+   if(!instant.observedOnly)FastRisk.announced([{type:'cycle',kind:'周期禁做',theme:instant.title,
+     time:instant.time,focus:instant.code,repairedAt,instantLock:true}])
+ }
  function floor(title,code,name,time,observedOnly,kind){
    if(historical||!reviewMode||seek!=null||theme!==title||!cycle||cycle.state(title,max)?.lock)return;
    if(instant?.book===cycle&&instant.title===title)return;
    const reason=name+' '+(kind||'跌停')+(observedOnly?'，首触时刻待核':'')+' · 当日禁做，下一交易日重评';
    instant={book:cycle,day:s.day,title,code,name,time,observedOnly,reason};
-   draw()
+   showLock()
  }
  function recover(session,c,time){
    if(!instant||instant.book!==cycle||session!==s||instant.day!==s.day||instant.code!==c||time>=instant.time||
       historical||seek!=null||!reviewMode||instant.title!==theme)return;
-   instant.time=time;
+   instant.time=time;instant.observedOnly=false;
    instant.reason=instant.name+' '+time+' 触跌停 · 当日禁做，下一交易日重评';
-   draw()
+   showLock(Date.now())
  }
  const key=()=>JSON.stringify([s.day,theme,!!historical]);
  function load(){

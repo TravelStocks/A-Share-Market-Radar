@@ -295,8 +295,33 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }
    const result=await p.evaluate(()=>({...window.bench,phase:document.getElementById('phaseState').innerText,
      mode:document.getElementById('state').innerText}));
+   // Cross-check the production ledger against the independent DOM timer.
+   // Read it only after capturing the result, never in the critical path.
+   const expected=touch==='repeat'?'触跌停已撬':kind;
+   // Storage is debounced. Waiting for persistence never extends the
+   // independent 5 s DOM deadline or changes the recorded paint time.
+   if(!incomplete)await p.waitForFunction(({time,expected})=>
+     JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows
+       ?.some(r=>r.time===time&&r.kind===expected&&r.total!=null),
+     {time,expected},{timeout:2200}).catch(()=>{});
+   result.ledger=await p.evaluate(({time,kind})=>{
+     const data=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}');
+     return (data.rows||[]).filter(r=>r.time===time&&[kind,'触跌停已撬','退潮预警','跌停'].includes(r.kind))
+   },{time,kind});
    assert.deepEqual(errors,[]);
    console.log(day,time,kind,touch,JSON.stringify(result));
+   const logged=result.ledger.filter(r=>r.kind===expected&&!r.observedOnly);
+   if(incomplete)assert.equal(logged.length,0,'unconfirmed signal must never count');
+   else{
+     assert.equal(logged.length,1,'one delivery per verified signal');
+     const [row]=logged;
+     assert(row.total!=null&&row.total<=5000&&row.total>=row.input,'invalid timing '+JSON.stringify(row));
+     if(kind==='周期禁做'){
+       const paint=(touch==='repeat'?result.fastLine:result.phaseState)?.paint;
+       assert(Math.abs(row.total-paint)<100,'measure the first visible lock, not a chart rebuild');
+       if(touch==='repeat')assert(!result.ledger.some(r=>r.kind===kind),'a second touch cannot create another lock')
+     }
+   }
    if(mode==='burst'){
      if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'stream-burst.png')});
      assert.equal(Object.keys(result.simultaneous).length,15,'missing named notices');

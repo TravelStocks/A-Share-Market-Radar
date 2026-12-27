@@ -735,6 +735,44 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .reportGrid{display:grid;grid-template-columns:1fr .78fr 1fr 1fr;gap:7px 3px;text-align:right;border:1px solid #294154;border-radius:7px;background:#0d1823;padding:10px;margin-bottom:9px}
 .reportGrid b{color:#e2eff7;font-weight:600}
 .reportGrid>:nth-child(4n+1){text-align:left}
+#phaseFilters:not([hidden]){display:grid;grid-template-columns:1.2fr 1fr;gap:9px}
+#phaseFilters select{min-width:0;color:var(--fg);background:#0b141e;font:inherit;border:1px solid #34485b;border-radius:5px;padding:7px;cursor:pointer}
+.proofCount,.proofTime,.proofLabel{color:#a5bace;font-size:12px}
+.proofCount{margin:7px 0 12px}
+.proofCount b,.proofGrid strong,.proofTitle strong{color:var(--fg)}
+.proofTitle,.proofLabel{display:flex;align-items:center;gap:10px}
+.proofTitle{padding:7px 10px;background:#102b30;border-left:3px solid var(--teal);flex-wrap:wrap;row-gap:4px}
+.proofTitle.caution{background:#33281f;border-color:#ffb461}
+.proofTitle button,.proofLabel span{margin-left:auto}
+.proofTitle button{color:var(--teal);padding:3px 0}
+.proofTitle b,.proofRow b{color:var(--teal)}
+.proofTitle.caution b,.proofRow.caution b{color:#ffc07d}
+.proofTitle time,.proofNext time,.proofRow time{font:600 13px var(--mono)}
+#reportBody .proofWhy{margin:8px 0;color:var(--sub)}
+.proofGrid{display:grid;grid-template-columns:1.45fr repeat(3,1fr);text-align:right;margin:10px 0 5px;border-block:1px solid #304153;font:600 13px var(--mono)}
+.proofGrid>*{min-width:0;display:grid;align-content:center;padding:7px 5px;border-top:1px solid var(--line)}
+.proofGrid>:nth-child(4n+1){text-align:left;font:13px var(--font);overflow-wrap:anywhere}
+.proofGrid>:nth-child(-n+4){background:#152331;border:0;font:500 12px var(--font)}
+.proofGrid small{font:11px var(--mono);color:#9bb2c7}
+.proofNext{margin-top:10px;color:var(--sub)}
+.proofNext b,.proofNext time{color:var(--fg)}
+.proofRow{display:grid;grid-template-columns:72px 80px 1fr 78px;align-items:center;width:100%;text-align:left;gap:6px;border-top:1px solid var(--line);padding:8px}
+.proofRow span:nth-child(3){min-width:0;white-space:normal;overflow-wrap:anywhere}
+.proofRow span:last-child{text-align:right;font:600 13px var(--mono)}
+.proofLabel{padding:8px;background:#0b141d}
+.proofRow[aria-pressed=true],.proofRow:hover{background:#18303a}
+.proofRow[aria-pressed=true]{box-shadow:inset 2px 0 var(--teal)}
+#reportBody .proofEmpty{margin-top:20px;color:var(--fg)}
+@media(max-width:520px){
+ #reportTabs{gap:3px;padding:0 8px;font-size:12px}
+ #reportTabs button:first-child{flex:1.2}
+ .proofRow{grid-template-columns:59px 55px 1fr 57px;gap:4px;padding:8px 3px}
+ .proofGrid>*{padding:6px 2px}
+ .proofGrid>:nth-child(4n+1),.proofTitle time,.proofRow span:last-child,.proofGrid,.proofRow time{font-size:12px}
+ .proofTitle,.proofLabel{padding:7px 5px;gap:5px}
+ .proofTitle strong{max-width:100%;overflow-wrap:anywhere}
+ .proofGrid small{font-size:10px}
+}
 @container guard (max-width:540px){
  #riskTools{padding:0 8px;font-size:11px}
  #feedStatus{gap:1px 8px}
@@ -1295,8 +1333,15 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
 </div>
 <dialog id="riskReport" aria-labelledby="reportTitle">
  <div class="head"><h2 id="reportTitle"><i data-icon="pulse"></i>风控复盘</h2><button id="closeReport" class="tool" aria-label="关闭风控复盘"><i data-icon="close"></i></button></div>
- <div id="reportTabs"><button data-report="feed">行情完整度</button><button data-report="stats">预警表现</button><button data-report="history">收盘记录</button></div>
- <div id="reportBody"><div id="reportDate"></div><div id="reportContent"></div></div>
+ <div id="reportTabs"><button data-report="feed">行情完整度</button><button data-report="stats">预警表现</button><button data-report="phases">题材验证</button><button data-report="history">收盘记录</button></div>
+ <div id="reportBody">
+  <div id="reportDate"></div>
+  <div id="phaseFilters" hidden>
+   <select id="phaseArea" aria-label="验证题材"></select>
+   <select id="phaseKind" aria-label="验证信号"></select>
+  </div>
+  <div id="reportContent"></div>
+ </div>
 </dialog>
 <dialog id="riskSettings" aria-labelledby="riskSettingsTitle">
  <form id="riskForm">
@@ -9952,21 +9997,26 @@ const Cycle=(()=>{
 const CyclePanel=(()=>{
  let active='',choice={},saved=true,instant=null;
  // A verified floor in a range/fall group is sufficient on its own.
- // Show that decision immediately. The full rebuild owns the dated
- // ledger, including earlier touches found in the bounded print repair.
+ // Time the first visible decision. The full rebuild still owns the
+ // trading state and can attach a card to this same measurement.
+ function showLock(repairedAt){
+   draw();
+   if(!instant.observedOnly)FastRisk.announced([{type:'cycle',kind:'周期禁做',theme:instant.title,
+     time:instant.time,focus:instant.code,repairedAt,instantLock:true}])
+ }
  function floor(title,code,name,time,observedOnly,kind){
    if(historical||!reviewMode||seek!=null||theme!==title||!cycle||cycle.state(title,max)?.lock)return;
    if(instant?.book===cycle&&instant.title===title)return;
    const reason=name+' '+(kind||'跌停')+(observedOnly?'，首触时刻待核':'')+' · 当日禁做，下一交易日重评';
    instant={book:cycle,day:s.day,title,code,name,time,observedOnly,reason};
-   draw()
+   showLock()
  }
  function recover(session,c,time){
    if(!instant||instant.book!==cycle||session!==s||instant.day!==s.day||instant.code!==c||time>=instant.time||
       historical||seek!=null||!reviewMode||instant.title!==theme)return;
-   instant.time=time;
+   instant.time=time;instant.observedOnly=false;
    instant.reason=instant.name+' '+time+' 触跌停 · 当日禁做，下一交易日重评';
-   draw()
+   showLock(Date.now())
  }
  const key=()=>JSON.stringify([s.day,theme,!!historical]);
  function load(){
@@ -12582,9 +12632,21 @@ const PhaseScan=(()=>{
        up>=breadth&&up-cu>=neededRear&&down*4<n;
      const fall=enough&&!clash&&fastDown>0&&down>=breadth;
      const decisive=rise&&count===n&&fastUp>=Math.min(c,2)&&max>=1-eps&&up>=confirmed&&!down;
-     return {k,up,down,cu,max,clash,rise,fall,lead,decisive}
+     return {k,up,down,cu,max,clash,rise,fall,lead,decisive,count,fastUp}
    }
-   function describe(kind,a,since,why){
+   // Explain the first unmet condition from the same comparison used
+   // by the detector. Never advance a hold from a wall-clock timer.
+   function pending(a,f,ready){
+     if(a.count<n)return '可比报价 '+a.count+'/'+n+'，等待补齐';
+     if(a.down)return '仍有 '+a.down+' 只同窗走弱';
+     const needed=Math.min(c,2);
+     if(a.fastUp<needed)return '急涨核心 '+a.fastUp+' 只，需 '+needed+' 只';
+     if(a.max<1-eps)return '核心领涨幅度不足 1%';
+     if(a.up<confirmed)return '跟涨不足，需 '+confirmed+' 只同步走强';
+     if(f.green*2<=n)return '仅 '+f.green+'/'+n+' 只高于昨收，需过半';
+     return '广度守稳 '+Math.max(0,f.earliest-(ready??f.latest))+'/'+hold+' 秒'
+   }
+   function describe(kind,a,since,why,f,ready){
      const bad=kind===split;
      const leaders=[];
      for(const {r,core,rate,monitor} of tracks){
@@ -12599,7 +12661,8 @@ const PhaseScan=(()=>{
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
      const recovering=!!warning&&!bad;
-     const stage=recovering?'回落风险未解除，等待守稳 15 秒 · ':kind===bounce?'核心尚未翻红 · ':kind===returning?'强度待确认 · ':'';
+     const stage=recovering?'回落风险未解除，等待守稳 15 秒 · ':kind===bounce?'核心尚未翻红 · ':
+       kind===returning?pending(a,f,ready)+' · ':'';
      // A risk can be visible with one anchor up to three seconds behind.
      // Identify these prices so a staggered comparison isn't read as simultaneous.
      const lag=bad?tracks.filter(x=>x.ok&&x.held&&x.core).map(x=>x.r.name+' '+Three.hms(x.last)):[];
@@ -12937,7 +13000,7 @@ const PhaseScan=(()=>{
        const kind=!f.corePositive?bounce:weak?returning:launch;
        const why=(weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
          (follow?' · '+lead.time+' '+lead.name+'先动，'+chain.firstAge+' 秒后跟涨扩散':'');
-       const state=describe(kind,signal,Three.hms(t),why);
+       const state=describe(kind,signal,Three.hms(t),why,f);
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
        if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
@@ -12953,7 +13016,7 @@ const PhaseScan=(()=>{
      if(!x.rise){wave=null;barrier=i;continue}
      if(!f.corePositive&&wave.state.kind!==bounce){wave=null;continue}
      if(f.corePositive&&wave.state.kind===bounce){
-       wave.state=describe(returning,x,Three.hms(t),'水下修复后核心翻红');
+       wave.state=describe(returning,x,Three.hms(t),'水下修复后核心翻红',f);
        emit(i,wave.state)
      }
      // At least three active participants, but a strict majority above
@@ -12965,7 +13028,7 @@ const PhaseScan=(()=>{
        wave.state=describe(strong,x,Three.hms(t),wave.why+' · 广度持续 '+hold+' 秒');
        emit(i,wave.state)
      }else if(wave.state.kind===strong&&!decisive){wave=null;continue}
-     else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why);
+     else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why,f,wave.ready);
      if(wave.state.kind===returning&&wave.ready!=null)wave.state.qualifyingAt=wave.ready;
      rising.kind=wave.state.kind;rising.until=t+15;
      states[i]=wave.state
@@ -13216,6 +13279,161 @@ const RiskStats=(()=>{
  return {compile,save,history}
 })();
 
+// Descriptive follow-up only. The live detectors never consume this report.
+// Measure each original core against its own price at the signal, without
+// substituting a later starter or an end-of-day winner.
+const PhaseReview=(()=>{
+ const spans=[1,5,15];
+ const kinds=['强回流','回流启动','题材启动','水下修复','题材分歧','核心回落','核心跌停','集体退潮','题材退潮','周期禁做'];
+ function compile(market,cycle,events,asof){
+   const cutoff=Math.min(Three.toSec(asof),Three.toSec(market.latest));
+   const rows=[],seen=new Set(),last=new Map();
+   const price=(r,t)=>Three.observedAt(r,Three.index(Three.hms(t),true),t)?.price??null;
+   for(const e of events){
+     if(!kinds.includes(e.kind)||!e.time||!e.theme||!cycle.groups.has(e.theme))continue;
+     const t=Three.toSec(e.time);
+     if(t>cutoff||t<34200||t>41400&&t<46800||t>54000)continue;
+     const id=JSON.stringify([e.theme,e.time,e.kind]);
+     if(seen.has(id))continue;
+     seen.add(id);
+     const source=market.groups.get(e.theme)[3],core=cycle.groups.get(e.theme).monitors;
+     const codes=new Set(core.map(r=>r.code)),end=t<=41400?41400:54000;
+     const stocks=source.map(r=>({code:r.code,name:r.name,core:codes.has(r.code),base:price(r,t),
+       source:r.history?'分笔':'采样',changes:[]}));
+     const windows=spans.map(minutes=>{
+       const at=t+60*minutes;
+       const status=at>end?'short':at>cutoff?'pending':'ready';
+       let n=0,up=0,down=0,sum=0,follow=0,advancing=0;
+       for(let k=0;k<stocks.length;k++){
+         const stock=stocks[k];
+         const current=status==='ready'&&stock.base?price(source[k],at):null;
+         const change=current?Three.pct(current,stock.base):null;
+         stock.changes.push(change);
+         if(change==null)continue;
+         if(stock.core){
+           n++;sum+=change;
+           if(change>1e-8)up++;else if(change< -1e-8)down++
+         }else{
+           follow++;
+           if(change>1e-8)advancing++
+         }
+       }
+       const mean=n>0&&n===codes.size?sum/n:null;
+       return {minutes,status:status==='ready'&&mean==null?'missing':status,mean,n,up,down,follow,advancing}
+     });
+     rows.push({id,kind:e.kind,time:e.time,t,theme:e.theme,focus:e.focus,reason:e.reason,
+       observedOnly:!!e.observedOnly,recovering:!!e.recovering,core:codes.size,rear:source.length-codes.size,stocks,windows})
+   }
+   rows.sort((a,b)=>b.t-a.t);
+   // Events in the same second are simultaneous. Do not claim one
+   // preceded another or use later events beyond the replay cursor.
+   for(const row of rows){
+     const next=last.get(row.theme);
+     if(next?.t===row.t)row.next=next.next;
+     else if(next&&!(row.t<=41400&&next.t>=46800))
+       row.next={kind:next.kind,time:next.time,seconds:next.t-row.t};
+     last.set(row.theme,row)
+   }
+   return rows
+ }
+ function summary(rows){
+   const full=rows.map(r=>r.windows[1]).filter(w=>w.status==='ready');
+   return {n:full.length,up:full.filter(w=>2*w.up>w.n).length,down:full.filter(w=>2*w.down>w.n).length}
+ }
+ return {compile,kinds,summary}
+})();
+
+// Compute follow-up on demand. Evidence stays in the current page.
+const PhasePanel=(()=>{
+ let area='',kind='',id='',selected,session;
+ const status={short:'时段不足',pending:'待满时',missing:'缺数'};
+ const option=(key,text)=>'<option value="'+esc(key)+'">'+esc(text)+'</option>';
+ const amount=(v,w)=>'<span class="'+sign(v)+'">'+(v==null?(status[w.status]||'缺数'):pct(v))+'</span>';
+ const tone=r=>signalStyle(r.kind).risk||r.recovering?'caution':'move';
+ function start(){
+   session=s.day+'/'+!!historical;area=reviewMode?theme:'';kind=id='';selected=null
+ }
+ function delivery(row){
+   if(historical)return '';
+   const r=FastRisk.stats().rows.find(x=>x.kind===row.kind&&x.name===row.theme&&x.time===row.time);
+   if(!r)return '<div class="proofTime">本页无匹配的实时上屏记录</div>';
+   if(r.observedOnly)return '<div class="proofTime">原始时刻待核，未计上屏用时</div>';
+   const late=r.missed||r.input>5000||r.total>5000;
+   const ms=v=>v==null?'未测':(v/1000).toFixed(3)+' 秒';
+   return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 5 秒':'实时记录')+
+     '　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+'</div>'
+ }
+ function detail(r){
+   const cores=r.stocks.filter(x=>x.core);
+   const grid='<div class="proofGrid"><b>核心 / 触发价</b><b>1 分钟</b><b>5 分钟</b><b>15 分钟</b>'+
+     cores.map(x=>'<div><strong>'+esc(x.name)+'</strong><small>'+(x.base?x.base.toFixed(2)+' · '+x.source:'缺秒级价')+'</small></div>'+
+       x.changes.map((v,i)=>amount(v,r.windows[i])).join('')).join('')+
+     '<b>核心等权</b>'+r.windows.map(w=>amount(w.mean,w)).join('')+
+     (r.rear?'<b>后排上涨</b>'+r.windows.map(w=>'<span title="上涨 / 可核">'+
+       (w.follow?w.advancing+'/'+w.follow:status[w.status]||'缺数')+'</span>').join(''):'')+'</div>';
+   const next=r.next;
+   const elapsed=next&&(next.seconds<60?next.seconds+' 秒':Math.floor(next.seconds/60)+' 分 '+next.seconds%60+' 秒');
+   return '<div class="proofTitle '+tone(r)+'"><time>'+esc(r.time)+'</time><b>'+esc(r.kind)+'</b><strong>'+esc(r.theme)+
+     '</strong><button data-revisit>回看分时 ↗</button></div>'+
+     (r.observedOnly?'<div class="incomplete">首触时刻待核，以下从首次观测起算</div>':'')+
+     '<p class="proofWhy">'+esc(r.reason)+'</p>'+delivery(r)+grid+
+     (r.rear?'<div class="proofTime">后排共 '+r.rear+' 只，显示上涨数 / 可核数</div>':'')+
+     (next?'<div class="proofNext">同题材下一信号　<time>'+next.time+'</time>　<b>'+esc(next.kind)+'</b>　间隔 '+elapsed+'</div>':'')+
+     '<p>涨跌幅相对信号时点。含重点风控股，核心报价齐全才算等权。仅用两端的分笔或 3 秒内报价，午休和收盘不跨段。</p>'
+ }
+ function draw(data,time){
+   if(session!==s.day+'/'+!!historical)start();
+   const {market,cycle,phases,verifying}=data;
+   if(data.proof?.time!==time){
+     const events=phases.events.filter(e=>e.kind!=='强回流'||verifying.get(e.theme)!==e.time);
+     data.proof={time,rows:PhaseReview.compile(market,cycle,events.concat(cycle.events),time)}
+   }
+   const all=data.proof.rows;
+   if(!cycle.groups.has(area))area='';
+   const scoped=area?all.filter(x=>x.theme===area):all;
+   const counts=new Map();
+   for(const r of scoped)counts.set(r.kind,(counts.get(r.kind)||0)+1);
+   set('phaseArea',option('','全部复盘题材')+[...cycle.groups.keys()].map(k=>option(k,k)).join(''));
+   set('phaseKind',option('','全部信号 · '+scoped.length)+PhaseReview.kinds.map(k=>option(k,k+' · '+(counts.get(k)||0))).join(''));
+   $('phaseArea').value=area;$('phaseKind').value=kind;
+   const rows=kind?scoped.filter(x=>x.kind===kind):scoped;
+   selected=rows.find(r=>r.id===id)||rows[0];
+   if(!selected){
+     set('reportContent','<p class="proofEmpty">截至 '+time+'，当前筛选下暂无信号。</p><p>可切换题材或信号类型。仅有分钟价的股票无法验证秒级共振。</p>');
+     return
+   }
+   const tally=PhaseReview.summary(rows);
+   const summary='<div class="proofCount">5 分钟可核 <b>'+tally.n+'/'+rows.length+'</b>　多数核心上涨 <b>'+tally.up+
+     '</b> 次　下跌 <b>'+tally.down+'</b> 次</div>';
+   const list=rows.length<=1?'':'<div class="proofLabel">选择信号查看明细<span>5 分钟核心等权</span></div>'+
+     rows.map(r=>'<button class="proofRow '+tone(r)+'" data-proof="'+esc(r.id)+'" aria-pressed="'+(selected===r)+'">'+
+       '<time>'+r.time+'</time><b>'+esc(r.kind)+'</b><span>'+esc(r.theme)+'</span>'+amount(r.windows[1].mean,r.windows[1])+'</button>').join('');
+   set('reportContent',summary+detail(selected)+list)
+ }
+ function init(render){
+   $('phaseArea').onchange=e=>{area=e.target.value;id='';render()};
+   $('phaseKind').onchange=e=>{kind=e.target.value;id='';render()};
+   $('reportContent').addEventListener('click',event=>{
+     const item=event.target.closest('[data-proof]');
+     if(item){
+       id=item.dataset.proof;render();$('reportBody').scrollTop=0;
+       $('reportContent').querySelector('[data-revisit]')?.focus({preventScroll:true});
+       return
+     }
+     if(!event.target.closest('[data-revisit]')||!selected)return;
+     const r=selected;
+     $('riskReport').close();
+     if(!reviewMode)switchView(true);
+     if(!compiled.groups.has(r.theme))return;
+     if(theme!==r.theme)choose(r.theme);
+     pin=r.focus||'';on[3]=true;
+     jump(index(r.time,true));
+     $('graph').scrollIntoView({block:'nearest'})
+   })
+ }
+ return {start,init,draw}
+})();
+
 // Health follows the exchange timestamp, even while the chart is rewound.
 // Historical reports are cursor-bounded and never write the live ledger.
 const RiskReport=(()=>{
@@ -13304,7 +13522,7 @@ const RiskReport=(()=>{
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
    return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
-     '<p>从满足条件的行情时标算到页面连续两帧可见，包含行情延迟，依赖本机时钟。前台开启提醒且超过 5 秒仍未确认显示，计入超时。切到后台、弹窗遮挡或首触时刻不明时另列未测，已迟到的报价仍计超时。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
+     '<p>从满足条件的行情时标算到页面连续两帧可见。行情到达用时依赖本机时钟，提交显示后用浏览器计时，已迟到的报价仍计超时。前台开启提醒且超过 5 秒仍未确认显示，计入超时。切到后台、弹窗遮挡或首触时刻不明时另列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
@@ -13345,6 +13563,8 @@ const RiskReport=(()=>{
    const history=tab==='history';
    $('reportDate').textContent=history?'本机汇总 · 最近 60 个交易日':
      s.day+'　'+health.time+(historical?'　档案回放 · 复盘名单 '+Watch.day:seek!=null?'　风控跟随最新行情':'　最新可用行情');
+   $('phaseFilters').hidden=tab!=='phases';
+   if(tab==='phases'){PhasePanel.draw(data,health.time);return}
    const list=history?RiskStats.history():[];
    set('reportContent',history?'<p>当日收盘数据到达时，本页在浏览器保存汇总。回放不写入，个股明细不上传。</p>'+
      (saved===false?'<p class="incomplete">本机存储不可用，本次未保存。</p>':'')+
@@ -13376,6 +13596,7 @@ const RiskReport=(()=>{
    if($('riskReport').open&&tab!=='history')render()
  }
  function open(section){
+   if(section==='phases'&&tab!==section)PhasePanel.start();
    tab=section;
    for(const b of $('reportTabs').children)b.setAttribute('aria-pressed',b.dataset.report===tab);
    render();
@@ -13383,6 +13604,7 @@ const RiskReport=(()=>{
    $('reportBody').scrollTop=0
  }
  function init(){
+   PhasePanel.init(render);
    $('feedStatus').onclick=$('feedAlert').onclick=()=>open('feed');
    $('reportOpen').onclick=()=>open('stats');
    $('closeReport').onclick=()=>$('riskReport').close();
@@ -13499,7 +13721,7 @@ const RiskWatch=(()=>{
    }
    snapshot={themes,phases,flows,verifying,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs};
-   RiskReport.update({market,flows,cycle,risks,plans,log})
+   RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }
  function extra(code,areas,i){
    if(!snapshot)return [];
@@ -14584,8 +14806,8 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set();
- let saveTimer;
+ const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
+ let saveTimer,visibilityEpoch=0;
  function persist(){
    clearTimeout(saveTimer);saveTimer=null;
    if(!day||!records.length)return;
@@ -14595,7 +14817,7 @@ const FastRisk=(()=>{
    try{sessionStorage.setItem(cacheKey,JSON.stringify({day,rows}))}catch{}
  }
  function queueSave(){if(!saveTimer)saveTimer=setTimeout(persist,250)}
- function suspend(){pending.clear();pruneBurst(()=>true)}
+ function suspend(){visibilityEpoch++;pending.clear();earlyLocks.clear();pruneBurst(()=>true)}
  window.addEventListener('pagehide',()=>{suspend();persist()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
  function configure(groups,plans,hot=[]){
@@ -14644,7 +14866,10 @@ const FastRisk=(()=>{
      if(prior?.day===day&&Array.isArray(prior.rows))for(const r of prior.rows.slice(-500)){
        if(!r||!/^\d{2}:\d\d:\d\d$/.test(r.time)||typeof r.kind!=='string'||r.kind.length>16||!ms(r.input)||!ms(r.total))continue;
        const via=['即时','摘要','卡片','题材'].includes(r.via)?r.via:undefined;
-       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total:r.total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
+       // Older measurements could use two different wall-clock offsets.
+       // An impossible total cannot certify a timely display after reload.
+       const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
+       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
      }
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
@@ -14710,21 +14935,25 @@ const FastRisk=(()=>{
    return true
  }
  function measure(time,kind,name,received,line,observedOnly=false,event){
-   const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),dayAt=day;
-   if(origin>submitted)return;
-   const r={time,kind,name,input:received?received-origin:null,compute:submitted-(received||submitted),total:null,observedOnly};
+   // Only the exchange-to-browser interval needs the wall clock. After
+   // submission measure with the monotonic clock even across a clock sync.
+   const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),start=performance.now();
+   const dayAt=day,epoch=visibilityEpoch,input=received>=origin?received-origin:null;
+   if(origin>submitted&&input==null)return;
+   const age=Math.max(submitted-origin,input??0);
+   const r={time,kind,name,input,compute:input==null?0:age-input,total:null,observedOnly};
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
    // or a clock mismatch must not count toward the five-second success rate.
-   const eligible=()=>dayAt===day&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
+   const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
    const enabled=()=>!!line||$('largeAlerts').getAttribute('aria-pressed')!=='false';
    if(!observedOnly&&enabled()&&!(r.input>5000)){
      pending.add(r);
      setTimeout(()=>{
        if(pending.delete(r)&&eligible()&&enabled()){r.missed=true;queueSave()}
-     },Math.max(0,origin+5001-submitted))
+     },Math.max(0,5001-age))
    }
    const phase=$('phaseState');
    const matches=()=>!line&&!event?.c&&theme===name&&phase?.querySelector('b')?.textContent===kind&&
@@ -14750,8 +14979,7 @@ const FastRisk=(()=>{
      if(observedOnly||!target||!visible(target))return;
      requestAnimationFrame(()=>{
        if(!eligible()||!visible(target)||via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
-       const elapsed=Date.now()-origin;
-       if(elapsed<0)return;
+       const elapsed=age+Math.max(0,Math.ceil(performance.now()-start));
        pending.delete(r);r.total=elapsed;r.via=via;r.missed=false;queueSave()
      })
    }
@@ -14848,17 +15076,25 @@ const FastRisk=(()=>{
      if(!['集体退潮','周期禁做','题材分歧','核心回落','水下修复','回流启动','强回流','题材启动','退潮加速','风险传导','核心跌停','首板集体炸板',
        '退潮预警','持仓回撤','核心急跌','跟跌扩散','快速下杀','题材退潮','集体负反馈','后排无板','炸板'].includes(e.kind))continue;
      const id=[e.theme,e.c,e.kind,e.time].join('/');
-     if(rendered.has(id))continue;
+     if(rendered.has(id)){
+       // A later full alert can supply a visible card if the first
+       // phase banner was off screen. Do not time a second delivery.
+       if(!e.instantLock&&earlyLocks.has(id)){
+         e[onMount]=earlyLocks.get(id);earlyLocks.delete(id)
+       }
+       continue
+     }
      rendered.add(id);
      const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
      if(e.repairedAt)arrivals.push(e.repairedAt);
-     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e)
+     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e);
+     if(e.instantLock&&e[onMount])earlyLocks.set(id,e[onMount])
    }
  }
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
-   const met=valid.filter(r=>r.total<=5000).length;
+   const met=valid.filter(r=>r.total<=5000&&!(r.input>5000)).length;
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>5000&&r.total==null).length;
    const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>5000)&&r.total==null).length;
    const count=valid.length+unseenLate+missed,missing=records.length-count;

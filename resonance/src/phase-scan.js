@@ -87,9 +87,21 @@ const PhaseScan=(()=>{
        up>=breadth&&up-cu>=neededRear&&down*4<n;
      const fall=enough&&!clash&&fastDown>0&&down>=breadth;
      const decisive=rise&&count===n&&fastUp>=Math.min(c,2)&&max>=1-eps&&up>=confirmed&&!down;
-     return {k,up,down,cu,max,clash,rise,fall,lead,decisive}
+     return {k,up,down,cu,max,clash,rise,fall,lead,decisive,count,fastUp}
    }
-   function describe(kind,a,since,why){
+   // Explain the first unmet condition from the same comparison used
+   // by the detector. Never advance a hold from a wall-clock timer.
+   function pending(a,f,ready){
+     if(a.count<n)return '可比报价 '+a.count+'/'+n+'，等待补齐';
+     if(a.down)return '仍有 '+a.down+' 只同窗走弱';
+     const needed=Math.min(c,2);
+     if(a.fastUp<needed)return '急涨核心 '+a.fastUp+' 只，需 '+needed+' 只';
+     if(a.max<1-eps)return '核心领涨幅度不足 1%';
+     if(a.up<confirmed)return '跟涨不足，需 '+confirmed+' 只同步走强';
+     if(f.green*2<=n)return '仅 '+f.green+'/'+n+' 只高于昨收，需过半';
+     return '广度守稳 '+Math.max(0,f.earliest-(ready??f.latest))+'/'+hold+' 秒'
+   }
+   function describe(kind,a,since,why,f,ready){
      const bad=kind===split;
      const leaders=[];
      for(const {r,core,rate,monitor} of tracks){
@@ -104,7 +116,8 @@ const PhaseScan=(()=>{
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
      const recovering=!!warning&&!bad;
-     const stage=recovering?'回落风险未解除，等待守稳 15 秒 · ':kind===bounce?'核心尚未翻红 · ':kind===returning?'强度待确认 · ':'';
+     const stage=recovering?'回落风险未解除，等待守稳 15 秒 · ':kind===bounce?'核心尚未翻红 · ':
+       kind===returning?pending(a,f,ready)+' · ':'';
      // A risk can be visible with one anchor up to three seconds behind.
      // Identify these prices so a staggered comparison isn't read as simultaneous.
      const lag=bad?tracks.filter(x=>x.ok&&x.held&&x.core).map(x=>x.r.name+' '+Three.hms(x.last)):[];
@@ -442,7 +455,7 @@ const PhaseScan=(()=>{
        const kind=!f.corePositive?bounce:weak?returning:launch;
        const why=(weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
          (follow?' · '+lead.time+' '+lead.name+'先动，'+chain.firstAge+' 秒后跟涨扩散':'');
-       const state=describe(kind,signal,Three.hms(t),why);
+       const state=describe(kind,signal,Three.hms(t),why,f);
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
        if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
@@ -458,7 +471,7 @@ const PhaseScan=(()=>{
      if(!x.rise){wave=null;barrier=i;continue}
      if(!f.corePositive&&wave.state.kind!==bounce){wave=null;continue}
      if(f.corePositive&&wave.state.kind===bounce){
-       wave.state=describe(returning,x,Three.hms(t),'水下修复后核心翻红');
+       wave.state=describe(returning,x,Three.hms(t),'水下修复后核心翻红',f);
        emit(i,wave.state)
      }
      // At least three active participants, but a strict majority above
@@ -470,7 +483,7 @@ const PhaseScan=(()=>{
        wave.state=describe(strong,x,Three.hms(t),wave.why+' · 广度持续 '+hold+' 秒');
        emit(i,wave.state)
      }else if(wave.state.kind===strong&&!decisive){wave=null;continue}
-     else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why);
+     else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why,f,wave.ready);
      if(wave.state.kind===returning&&wave.ready!=null)wave.state.qualifyingAt=wave.ready;
      rising.kind=wave.state.kind;rising.until=t+15;
      states[i]=wave.state

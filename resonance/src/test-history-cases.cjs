@@ -3,11 +3,12 @@
 // user's discretionary classification of that day.
 const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib'),assert=require('node:assert/strict');
 const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8'),data=f=>JSON.parse(read(f));
-const code=['model','relay','discipline','cycle','theme-risk','phase-scan','review-source'].map(f=>read(f+'.js')).join('\n');
+const code=['model','relay','discipline','cycle','theme-risk','phase-scan','phase-review','review-source'].map(f=>read(f+'.js')).join('\n');
 const mem=new Map(),localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
 const names=data('stock-names.json'),seed=data('review-seed.json'),reviews=data('review-history.json');
-const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,ReviewSource}=new Function('localStorage','STOCK_NAMES','Date',code+
-  ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,ReviewSource}')(localStorage,names,class extends Date{static now(){return Date.parse('2099-01-01')}});
+const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource}=new Function('localStorage','STOCK_NAMES','Date',code+
+  ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource}')(localStorage,names,class extends Date{static now(){return Date.parse('2099-01-01')}});
+const proofs=[];
 const focus=['000158','002261','600410','002467'],cases=[];
 const days=data('../history/index.json');
 for(const item of days){
@@ -33,6 +34,32 @@ for(const item of days){
  const hw=groups.find(g=>g.stocks.some(p=>p.priority==='leader')).title;
  const normal=Cycle.compile(m,s,flows,Three,m.end);
  const phases=PhaseScan.compile(m,flows,normal,ThemeRisk.compile(m,flows));
+ // Independent oracle over the raw dated tape, without using the grid,
+ // chart sampling or PhaseReview's own observation lookup.
+ function rawPrice(code,t){
+   const changes=tape.stocks[code],l=s.lines[code];
+   if(!changes?.length)return null;
+   if(t===54000&&l.p?.[241]>0)return l.p[241];
+   const prev=changes.findLast(([at])=>at<=t);
+   if(t>=46800&&!(prev?.[0]>=46800))return null;
+   return prev?.[1]??l.open??l.p?.[0]??null
+ }
+ const follow=PhaseReview.compile(m,normal,phases.events.concat(normal.events),'15:00:00');
+ for(const entry of follow){
+   for(const row of entry.stocks){
+     const start=rawPrice(row.code,entry.t);
+     assert.equal(row.base,start,day+'/'+entry.time+'/'+row.code);
+     for(const [i,minutes] of [1,5,15].entries()){
+       const t=entry.t+60*minutes;
+       const end=t>(entry.t<=41400?41400:54000)?null:rawPrice(row.code,t);
+       const expected=start&&end?100*(end-start)/start:null;
+       const actual=row.changes[i];
+       if(expected==null)assert.equal(actual,null);
+       else assert(Number.isFinite(actual)&&Math.abs(expected-actual)<1e-8,day+'/'+entry.time+'/'+row.code+'/'+minutes)
+     }
+   }
+   proofs.push({day,...entry})
+ }
  const trio=phases.groups.get(hw).events;
  if(status.slice(0,3).some(x=>x!=='tape'))assert.equal(trio.length,0,'No reconstructed ticks '+day);
  const events=normal.events.filter(e=>e.theme.includes('量子')&&['集体退潮','题材退潮','核心跌停'].includes(e.kind));
@@ -132,6 +159,8 @@ for(const item of days){
    assert(restart.recovering&&!strong.recovering);
    assert(hwPhase.reversals[Three.index('09:50:00')]);
    assert(!hwPhase.reversals[Three.index('09:50:03')]);
+   assert.match(hwPhase.states[Three.index('09:50:03')].reason,/广度守稳 6\/9 秒/);
+   assert.match(hwPhase.states[Three.index('09:51:27')].reason,/急涨核心 1 只，需 2 只/);
    assert(trio.some(e=>e.kind==='题材分歧'&&e.time==='09:53:18'));
    const turn=trio.find(e=>e.kind==='核心回落'&&e.time==='09:51:48');
    assert.equal(turn?.focus,'000158');
@@ -161,5 +190,9 @@ opt.remember('分笔核对',{day,time:'10:00:03',code:'000158',stage:'fall',obse
 opt.remember('分笔核对',{day,time:'10:00:01',code:'000158',stage:'fall',observedOnly:false});
 opt.remember('分笔核对',{day,time:'10:00:05',code:'000158',stage:'rise',observedOnly:false});
 assert.deepEqual(Discipline.get(day,'分笔核对',false).lock,{day,time:'10:00:01',code:'000158',stage:'fall',observedOnly:false});
-if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'dated-cases.json'),JSON.stringify(cases,null,2));
+if(process.env.RADAR_SHOTS){
+ fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'dated-cases.json'),JSON.stringify(cases,null,2));
+ fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'phase-evidence.json'),JSON.stringify(proofs,null,2))
+}
+console.log('Date-bounded theme signals verified against raw price changes',proofs.length);
 console.log('Dated coverage, replay, limit timestamps, same-day lock, next session and archive isolation passed.');

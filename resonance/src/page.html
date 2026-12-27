@@ -136,8 +136,15 @@
 </div>
 <dialog id="riskReport" aria-labelledby="reportTitle">
  <div class="head"><h2 id="reportTitle"><i data-icon="pulse"></i>风控复盘</h2><button id="closeReport" class="tool" aria-label="关闭风控复盘"><i data-icon="close"></i></button></div>
- <div id="reportTabs"><button data-report="feed">行情完整度</button><button data-report="stats">预警表现</button><button data-report="history">收盘记录</button></div>
- <div id="reportBody"><div id="reportDate"></div><div id="reportContent"></div></div>
+ <div id="reportTabs"><button data-report="feed">行情完整度</button><button data-report="stats">预警表现</button><button data-report="phases">题材验证</button><button data-report="history">收盘记录</button></div>
+ <div id="reportBody">
+  <div id="reportDate"></div>
+  <div id="phaseFilters" hidden>
+   <select id="phaseArea" aria-label="验证题材"></select>
+   <select id="phaseKind" aria-label="验证信号"></select>
+  </div>
+  <div id="reportContent"></div>
+ </div>
 </dialog>
 <dialog id="riskSettings" aria-labelledby="riskSettingsTitle">
  <form id="riskForm">

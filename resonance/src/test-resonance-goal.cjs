@@ -50,6 +50,12 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await change(high);await tick(3100);
    assert.match(await read('#phaseState'),/回流启动[\s\S]*常山北明[\s\S]*拓维信息[\s\S]*华胜天成/);
    await tick(9000);assert.match(await read('#phaseState'),/强回流/);
+   await click('#reportOpen');await click('[data-report="phases"]');
+   await $('#phaseKind').selectOption('强回流');
+   assert.match(await read('.proofTime'),/实时记录.*到达 0\.000 秒.*上屏 0\.\d{3} 秒/);
+   assert.match(await read('.proofGrid'),/10\.12 · 采样/);
+   assert.doesNotMatch(await read('#reportContent'),/下一信号/);
+   await click('#closeReport');
    // A market-wide outage has no later quote to trigger a normal rebuild.
    await p.evaluate(()=>window.halt=true);await tick(5100);
    assert.match(await read('#feedAlert'),/5 秒无新报价/);

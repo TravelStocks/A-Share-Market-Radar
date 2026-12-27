@@ -5,8 +5,8 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set();
- let saveTimer;
+ const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
+ let saveTimer,visibilityEpoch=0;
  function persist(){
    clearTimeout(saveTimer);saveTimer=null;
    if(!day||!records.length)return;
@@ -16,7 +16,7 @@ const FastRisk=(()=>{
    try{sessionStorage.setItem(cacheKey,JSON.stringify({day,rows}))}catch{}
  }
  function queueSave(){if(!saveTimer)saveTimer=setTimeout(persist,250)}
- function suspend(){pending.clear();pruneBurst(()=>true)}
+ function suspend(){visibilityEpoch++;pending.clear();earlyLocks.clear();pruneBurst(()=>true)}
  window.addEventListener('pagehide',()=>{suspend();persist()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
  function configure(groups,plans,hot=[]){
@@ -65,7 +65,10 @@ const FastRisk=(()=>{
      if(prior?.day===day&&Array.isArray(prior.rows))for(const r of prior.rows.slice(-500)){
        if(!r||!/^\d{2}:\d\d:\d\d$/.test(r.time)||typeof r.kind!=='string'||r.kind.length>16||!ms(r.input)||!ms(r.total))continue;
        const via=['即时','摘要','卡片','题材'].includes(r.via)?r.via:undefined;
-       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total:r.total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
+       // Older measurements could use two different wall-clock offsets.
+       // An impossible total cannot certify a timely display after reload.
+       const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
+       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
      }
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
@@ -131,21 +134,25 @@ const FastRisk=(()=>{
    return true
  }
  function measure(time,kind,name,received,line,observedOnly=false,event){
-   const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),dayAt=day;
-   if(origin>submitted)return;
-   const r={time,kind,name,input:received?received-origin:null,compute:submitted-(received||submitted),total:null,observedOnly};
+   // Only the exchange-to-browser interval needs the wall clock. After
+   // submission measure with the monotonic clock even across a clock sync.
+   const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),start=performance.now();
+   const dayAt=day,epoch=visibilityEpoch,input=received>=origin?received-origin:null;
+   if(origin>submitted&&input==null)return;
+   const age=Math.max(submitted-origin,input??0);
+   const r={time,kind,name,input,compute:input==null?0:age-input,total:null,observedOnly};
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
    // or a clock mismatch must not count toward the five-second success rate.
-   const eligible=()=>dayAt===day&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
+   const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
    const enabled=()=>!!line||$('largeAlerts').getAttribute('aria-pressed')!=='false';
    if(!observedOnly&&enabled()&&!(r.input>5000)){
      pending.add(r);
      setTimeout(()=>{
        if(pending.delete(r)&&eligible()&&enabled()){r.missed=true;queueSave()}
-     },Math.max(0,origin+5001-submitted))
+     },Math.max(0,5001-age))
    }
    const phase=$('phaseState');
    const matches=()=>!line&&!event?.c&&theme===name&&phase?.querySelector('b')?.textContent===kind&&
@@ -171,8 +178,7 @@ const FastRisk=(()=>{
      if(observedOnly||!target||!visible(target))return;
      requestAnimationFrame(()=>{
        if(!eligible()||!visible(target)||via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
-       const elapsed=Date.now()-origin;
-       if(elapsed<0)return;
+       const elapsed=age+Math.max(0,Math.ceil(performance.now()-start));
        pending.delete(r);r.total=elapsed;r.via=via;r.missed=false;queueSave()
      })
    }
@@ -269,17 +275,25 @@ const FastRisk=(()=>{
      if(!['集体退潮','周期禁做','题材分歧','核心回落','水下修复','回流启动','强回流','题材启动','退潮加速','风险传导','核心跌停','首板集体炸板',
        '退潮预警','持仓回撤','核心急跌','跟跌扩散','快速下杀','题材退潮','集体负反馈','后排无板','炸板'].includes(e.kind))continue;
      const id=[e.theme,e.c,e.kind,e.time].join('/');
-     if(rendered.has(id))continue;
+     if(rendered.has(id)){
+       // A later full alert can supply a visible card if the first
+       // phase banner was off screen. Do not time a second delivery.
+       if(!e.instantLock&&earlyLocks.has(id)){
+         e[onMount]=earlyLocks.get(id);earlyLocks.delete(id)
+       }
+       continue
+     }
      rendered.add(id);
      const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
      if(e.repairedAt)arrivals.push(e.repairedAt);
-     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e)
+     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e);
+     if(e.instantLock&&e[onMount])earlyLocks.set(id,e[onMount])
    }
  }
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
-   const met=valid.filter(r=>r.total<=5000).length;
+   const met=valid.filter(r=>r.total<=5000&&!(r.input>5000)).length;
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>5000&&r.total==null).length;
    const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>5000)&&r.total==null).length;
    const count=valid.length+unseenLate+missed,missing=records.length-count;
