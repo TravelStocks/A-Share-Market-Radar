@@ -2,6 +2,10 @@
 // that watch's baseline count. All views consume the same 3-second scan.
 const Relay=(()=>{
  const windowSec=60,threshold=.8,follow=.4,epsilon=1e-9;
+ function gaveBack(price,base,peak){
+   const gain=peak-base;
+   return base>0&&gain>=.03-epsilon&&Three.pct(peak,base)>=threshold-epsilon&&price-base+epsilon<gain*.5
+ }
  function isCore(r,plans){
    if(typeof r.core==='boolean')return r.core;
    if(r.priority==='leader')return true;
@@ -31,7 +35,9 @@ const Relay=(()=>{
    for(let i=0;i<=end;i++){
      const now=Math.min(Three.at(i),cutoff);
      if(i===Three.mid+1){watch=null;last.clear();armed.clear()}
-     if(watch&&now-watch.start>windowSec)watch=null;
+     // A 3s cell's closing time can be up to two seconds after the
+     // actual quote. Expire on evidence time inside that last cell.
+     if(watch&&now-watch.start>=windowSec+Three.step)watch=null;
      let best;
      for(const row of cores){
        const cur=sample(row,i),base=sample(row,i-5,3),prev=sample(row,i-1,3);
@@ -52,33 +58,40 @@ const Relay=(()=>{
          if(r.code===row.code)continue;
          const prior=sample(r,i-5,3),ref=sample(r,i,3);
          if(prior&&ref&&Math.abs(prior.t-base.t)<=3&&Math.abs(ref.t-cur.t)<=3&&
-           !follows(ref.p,prior.p,dir))peers.push({row:r,ref})
+           !follows(ref.p,prior.p,dir))peers.push({row:r,ref,peak:ref.p})
        }
        const span=cur.t-base.t,kind=dir<0?'核心急跌':'核心急涨';
        const lead={type:'relay',time:Three.hms(cur.t),kind,j:3,theme:title,name:row.name,c:row.code,
          rate,span,dir,change:Three.pct(cur.p,row.base),source:title+' · '+span+' 秒变动 '+rate.toFixed(2)+'% · 观察后续 60 秒'};
        events.push(lead);
-       watch={row,start:cur.t,dir,base:base.p,price:cur.p,peers,lead};
+       watch={row,start:cur.t,dir,base:base.p,price:cur.p,peak:cur.p,peers,lead};
        last.set(dir,now);armed.set(row.code,dir)
      }
      if(!watch)continue;
-     const {row,start,dir,base,price,peers,lead}=watch,age=now-start;
+     const {row,start,dir,base,price,peers,lead}=watch;
      const cur=sample(row,i,3);
      if(!cur){
        if(!sample(row,i,6))watch=null;
        continue
      }
-     if((cur.p-base)*dir+epsilon<Math.abs(price-base)*.5){watch=null;continue}
+     if(dir>0)watch.peak=Math.max(watch.peak,cur.p,row.extra?.get(i)?.high||0);
+     if(cur.t-start>windowSec||(cur.p-base)*dir+epsilon<Math.abs(price-base)*.5){watch=null;continue}
+     // A later peak can lose support while the original launch still
+     // holds. Keep observing, but only resume after regaining half.
+     const paused=dir>0&&gaveBack(cur.p,base,watch.peak);
      const followers=[];
-     let comparable=0;
-     for(const {row:r,ref} of peers){
+     let comparable=0,latest=cur.t;
+     for(const peer of peers){
+       const {row:r,ref}=peer;
        const q=sample(r,i,3);
        if(!q||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
-       comparable++;
-       if(follows(q.p,ref.p,dir))
+       comparable++;latest=Math.max(latest,q.t);
+       if(dir>0)peer.peak=Math.max(peer.peak,q.p,r.extra?.get(i)?.high||0);
+       if(follows(q.p,ref.p,dir)&&!(dir>0&&gaveBack(q.p,ref.p,peer.peak)))
          followers.push({name:r.name,code:r.code,rate:Three.pct(q.p,ref.p),time:Three.hms(q.t)})
      }
-     const spread=followers.length>=needed;
+     if(paused||now-start>windowSec&&latest<=Three.at(i)-Three.step)continue;
+     const spread=followers.length>=needed,age=latest-start;
      if(spread&&!watch.sent){
        const names=followers.map(f=>f.name).join('、');
        const kind=dir<0?'跟跌扩散':'跟涨扩散';
@@ -86,9 +99,9 @@ const Relay=(()=>{
        events.push({...lead,kind,time:Three.hms(at),age:at-start,followers,comparable,
          change:Three.pct(cur.p,row.base),source:title+' · '+lead.name+' '+lead.time+' '+lead.kind+
            '后 '+(at-start)+' 秒，'+names+' 同向变动至少 '+follow+'%（可比 '+comparable+' 只）'});
-       watch.sent=true
+       watch.sent=true;watch.firstAge=at-start
      }
-     states[i]={lead,followers,comparable,age,spread}
+     states[i]={lead,followers,comparable,age,spread,firstAge:watch.firstAge}
    }
    return {cores,events,states,needed}
  }
@@ -108,5 +121,5 @@ const Relay=(()=>{
    const quoted=(title,i)=>groups.get(title).cores.filter(r=>sample(r,slot(i),3)).length;
    return {groups,events,state,quoted}
  }
- return {compile,scan,isCore,threshold,follow,windowSec}
+ return {compile,scan,isCore,threshold,follow,windowSec,gaveBack}
 })();

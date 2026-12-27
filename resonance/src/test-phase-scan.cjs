@@ -56,7 +56,7 @@ function alternating(move,stop=45,{collisions=true,skip=()=>false}={}){
  assert(!alternating(sell,45,{skip:halt}).cycle.some(e=>e.kind==='集体退潮'));
 }
 // Synthetic ticks exercise the detector, not claims about a past session.
-function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}={}){
+function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},...opts}={}){
  const lines={};
  for(const [j,r] of stocks.entries()){
    const frames3=[],delays3=[],p=[];
@@ -66,7 +66,7 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}=
      frames3[start+i]=v;
      delays3[start+i]=i?typeof delay==='function'?delay(j,i):delay:0
    }
-   lines[r.code]={frames3,delays3,base:10,up:11,down:9,p}
+   lines[r.code]={frames3,delays3,base:10,up:11,down:9,p,extra3:extra[j]}
  }
  const asof=Three.hms(Three.at(start+end)-(typeof delay==='number'?delay:0));
  return evaluate({day,asof,stamp:asof.slice(0,5),up:[],yest:[],down:[],lines},stocks,opts)
@@ -317,6 +317,73 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}=
  }
  assert.deepEqual(kinds(run(false)),[],'open and close are insufficient to time the launch');
  assert.deepEqual(kinds(run(true)),['回流启动','强回流']);
+}
+{
+ const opts={stocks:group,prior:true,end:36};
+ const drop=(j,i)=>i<5?10:j<3||i<7?10.30:10.05;
+ const faded=sample(drop,opts);
+ assert.deepEqual(kinds(faded),['回流启动','题材分歧']);
+ assert.equal(faded.events[1].time,'09:30:21');
+ assert.match(faded.events[1].reason,/后排 4\/4.*回吐过半.*后排0.*-2\.43%/);
+ assert(!faded.states.slice(7).some(s=>s?.kind==='强回流'));
+ assert.equal(faded.states.at(-1).kind,'题材分歧','a quiet but still separated group has not repaired');
+ const early=sample(drop,{...opts,delay:(j,i)=>i===7&&j<5?2:0});
+ assert.equal(early.events[1].time,'09:30:19','last unrelated peer must not reset the clock');
+ const held=sample((j,i)=>i>=10&&j>=3?10.15:drop(j,i),opts);
+ assert.equal(held.states[14].kind,'题材分歧');
+ assert(!held.states[15],'fifteen seconds of restored breadth clears the split');
+ for(const clock of [Three,Ten,Model])for(const end of [5,6,7,8,15,22,36]){
+   const replay=sample(drop,{...opts,end,clock});
+   assert.deepEqual(replay.events,faded.events.filter(e=>e.i<=end));
+   assert.deepEqual(replay.states[end],faded.states[end])
+ }
+ const at=(n,price=10.05)=>sample((j,i)=>j>=3+n&&i>=7?10.30:j>=3&&i>=7?price:drop(j,i),opts);
+ assert.deepEqual(kinds(at(1)),['回流启动','强回流'],'one laggard with three steady followers is not collective');
+ assert.deepEqual(kinds(at(2)),['回流启动','题材分歧']);
+ assert.deepEqual(kinds(at(4,10.15)),['回流启动','强回流'],'exactly half is protected');
+ const shallow=sample((j,i)=>i<5?10:j<3||i<7?10.12:10.05,opts);
+ assert.deepEqual(kinds(shallow),['回流启动'],'a small giveback loses breadth without a loud split');
+ const delayed=sample((j,i)=>i<5?10:i<10||j<3?10.30:10.05,opts);
+ assert.deepEqual(kinds(delayed),['回流启动','强回流','题材分歧']);
+ assert.equal(delayed.states[10].kind,'题材分歧');
+ const stagger=sample((j,i)=>i<5?10:j===3&&i>=7||j>=4&&i>=8?10.05:10.30,opts);
+ assert.equal(stagger.events[1].time,'09:30:24');
+ const missing=sample((j,i)=>i>=8&&j===3?null:drop(j,i),opts);
+ assert(missing.states.at(-1).unknown);
+ const regroup=sample((j,i)=>i<11?drop(j,i):j<3?10.45:10.25,opts);
+ assert.deepEqual(kinds(regroup),['回流启动','题材分歧','回流启动','强回流']);
+ assert.equal(regroup.events.at(-1).time,'09:30:42');
+ const slow=(j,i)=>i<5?10:j?10.30:Math.max(10.14,10.30-(i-5)*.01);
+ const slowRisk=sample(slow,opts);
+ assert.deepEqual(kinds(slowRisk),['回流启动','强回流','核心回落']);
+ assert.equal(slowRisk.events[2].time,'09:31:03');
+ assert.match(slowRisk.events[2].reason,/累计回吐过半.*常山北明 48 秒 -1\.55%/);
+ assert.equal(slowRisk.states.at(-1).kind,'核心回落');
+ const recovery=sample((j,i)=>!j&&i>=22?10.22:slow(j,i),opts);
+ assert.equal(recovery.states[26].kind,'核心回落');
+ assert(!recovery.states[27])
+ const slipped=sample((j,i)=>!j&&i>=22?10.22:slow(j,i),
+   {...opts,extra:{0:[['09:31:19',10.21]]}});
+ assert.equal(slipped.states[27].kind,'核心回落','a subcell dip interrupts the repair hold');
+ assert(!slipped.states[32])
+}
+{
+ const lead=(j,i)=>i<(j<3?5:25)?10:10.12;
+ const opts={stocks:group,prior:true,end:32};
+ for(const delay of [0,1,2]){
+   const aligned=sample(lead,{...opts,delay});
+   assert.deepEqual(kinds(aligned),['回流启动','强回流']);
+   assert.deepEqual(aligned.events.map(e=>e.time),[75,84].map(t=>Three.hms(34200+t-delay)));
+   assert.match(aligned.events[0].reason,/常山北明先动.*60 秒.*后排 4\/4/);
+   assert.deepEqual(kinds(sample(lead,{...opts,delay,end:24})),[]);
+ }
+ assert.deepEqual(kinds(sample((j,i)=>j>=3&&i===25?10:lead(j,i),opts)),[]);
+ assert.deepEqual(kinds(sample((j,i)=>j===1&&i===9?null:lead(j,i),opts)),[]);
+ assert.deepEqual(kinds(sample(lead,{...opts,lock:i=>i===14})),[]);
+ const failed=sample((j,i)=>j===0&&i>=12?10.02:lead(j,i),opts);
+ assert(!kinds(failed).includes('强回流'));
+ const lunch=sample(lead,{...opts,start:Three.mid-10});
+ assert.deepEqual(kinds(lunch),[]);
 }
 {
  const file=path.join(__dirname,'..','history',day+'.json.gz');

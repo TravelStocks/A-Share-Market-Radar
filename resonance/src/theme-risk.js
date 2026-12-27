@@ -70,25 +70,29 @@ const ThemeRisk=(()=>{
      // Retain simultaneous moves. A rear stock bouncing off a low that
      // still meets the decline threshold must not count on both sides.
      const before=r.p[k],current=r.p[i];
-     rear.push({r,before,current,initial:follows(current,before,1)?1:follows(current,before,-1)?-1:0})
+     rear.push({r,before,current,peak:current,initial:follows(current,before,1)?1:follows(current,before,-1)?-1:0})
    }
    const total=g.rear.length,minimum=Math.max(2,Math.ceil(total/2));
-   return {lead,start,last:start,dir,weak,half:(price+base)/2,rear,total,minimum,
+   return {lead,start,last:start,dir,weak,base,peak:price,half:(price+base)/2,rear,total,minimum,
      needed:Math.max(2,Math.ceil(total/3)),wait:dir<0?Relay.windowSec:wait}
  }
  function evidence(w,i,after){
    const known=observed(w.lead,i)&&at(w.lead,i)>=after;
    let n=0,up=0,down=0,time=known?at(w.lead,i):0;
-   for(const {r,before,current,initial} of w.rear){
+   for(const peer of w.rear){
+     const {r,before,current,initial}=peer;
      if(!observed(r,i)||at(r,i)<after)continue;
      n++;time=Math.max(time,at(r,i));
      const p=r.p[i];
+     if(w.dir>0)peer.peak=Math.max(peer.peak,p,r.extra?.get(i)?.high||0);
+     const faded=w.dir>0&&Relay.gaveBack(p,initial>0?before:current,peer.peak);
      if(initial&&follows(p,before,initial)){
-       if(initial>0)up++;else down++
-     }else if(follows(p,current,1))up++;
+       if(initial<0)down++;else if(!faded)up++
+     }else if(!faded&&follows(p,current,1))up++;
      else if(follows(p,current,-1))down++
    }
-   const held=known&&(w.lead.p[i]-w.half)*w.dir>=-eps;
+   if(known&&w.dir>0)w.peak=Math.max(w.peak,w.lead.p[i],w.lead.extra?.get(i)?.high||0);
+   const held=known&&(w.lead.p[i]-w.half)*w.dir>=-eps&&!(w.dir>0&&Relay.gaveBack(w.lead.p[i],w.base,w.peak));
    const unknown=!known||n<w.minimum;
    // Even a sample covering half the group can be inconclusive if all
    // missing rear names together could still supply the required breadth.

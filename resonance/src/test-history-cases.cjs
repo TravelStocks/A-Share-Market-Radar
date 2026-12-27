@@ -43,6 +43,32 @@ for(const item of days){
    return row.raw.find(q=>Three.eq(q.price,line.down))?.time||null
  });
  const lockTimes=[];
+ // Real, fully covered groups with a delayed rear. Audit the first
+ // follower quorum separately from the later group qualification.
+ function checkChain(title,code,first,spread,followers,start,drop){
+   const relay=flows.groups.get(title),ph=phases.groups.get(title);
+   assert(m.groups.get(title)[3].every(r=>r.history));
+   const lead=relay.events.find(e=>e.kind==='核心急涨'&&e.c===code&&e.time===first);
+   const step=relay.events.find(e=>e.kind==='跟涨扩散'&&e.c===code&&e.time===spread);
+   assert(lead&&step);
+   assert.deepEqual(step.followers.map(x=>x.code),followers);
+   assert.equal(step.age,Three.toSec(spread)-Three.toSec(first));
+   const begun=ph.events.find(e=>e.kind==='回流启动'&&e.time===start);
+   assert(begun.reason.includes(first+' '+lead.name+'先动，'+step.age+' 秒后跟涨扩散'));
+   assert.equal(ph.states[Three.index(drop)].kind,'核心回落');
+   assert.equal(ph.states[Three.index(drop)].focus,code);
+   assert(!ph.events.some(e=>e.kind==='强回流'&&e.time>=first&&e.time<=drop));
+ }
+ if(day==='2026-12-21'){
+   checkChain('海南自贸港','002163','09:32:12','09:33:03',['002320','000566','002693','000955'],'09:33:09','09:33:21');
+   const row=m.byCode.get('002163');
+   assert.deepEqual([row.p[66],row.p[67]],[7.33,7.26]);
+   assert(!flows.groups.get('海南自贸港').states[56],'the lead was below half of its new peak')
+ }
+ if(day==='2026-12-25'){
+   checkChain('消费与老周期','000888','09:30:18','09:30:39',['002086','002242'],'09:30:45','09:30:54');
+   assert.deepEqual(m.groups.get('消费与老周期')[3].map(r=>[r.p[15],r.p[18]]),[[7.48,7.61],[30.59,30.73],[19.58,19.34]])
+ }
  // Audit each core independently. One unrepaired peer can suppress a
  // theme-level recovery even after this particular name has recovered.
  function checkRepair(code,first,start,finish){

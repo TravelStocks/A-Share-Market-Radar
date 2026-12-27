@@ -14,7 +14,7 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await p.clock.pauseAt(new Date('2026-12-22T01:30:00Z'));
    await p.route('**/*',route=>{
      const u=new URL(route.request().url()),file=u.pathname.slice('/resonance/'.length)||'index.html';
-     if(u.origin!=='https://radar.test'||!['index.html','history/index.json','history/2026-12-22.json.gz','history/2026-12-25.json.gz'].includes(file))return route.abort();
+     if(u.origin!=='https://radar.test'||!['index.html','history/index.json','history/2026-12-21.json.gz','history/2026-12-22.json.gz','history/2026-12-25.json.gz'].includes(file))return route.abort();
      return route.fulfill({path:path.join(root,file),contentType:file.endsWith('html')?'text/html; charset=utf-8':file.endsWith('gz')?'application/octet-stream':'application/json'})
    });
    await p.addInitScript(()=>{
@@ -124,6 +124,13 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
      if(process.env.RADAR_SHOTS&&[1440,390].includes(width))await $('#mainchart').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-'+width+'.png')})
    }
    await p.setViewportSize({width:1440,height:980});
+   await p.goto(base+'?date=2026-12-21&focus=002163&at=09:32:12');await tick(1100);
+   await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-18'}).waitFor();
+   await click('[data-theme="海南自贸港"]');await seek(44);
+   assert.match(await read('#relay'),/核心急涨[\s\S]*海南发展/);
+   await seek(61);assert.match(await read('#relay'),/跟涨扩散[\s\S]*海峡股份[\s\S]*欣龙控股/);
+   await seek(63);assert.match(await read('#phaseState'),/回流启动[\s\S]*海南发展先动，51 秒后跟涨扩散/);
+   await seek(67);assert.match(await read('#phaseState'),/核心回落[\s\S]*海南发展/);
    await p.clock.fastForward(3*24*3600000);
    await p.goto(base+'?date=2026-12-25&focus=000158&at=09:50:06');await tick(1100);
    await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-24'}).waitFor();
@@ -142,6 +149,11 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await seek(446);assert.match(await read('#phaseState'),/核心回落/);
    await seek(447);assert.doesNotMatch(await read('#phaseState'),/核心回落/);
    await seek(466);assert.match(await read('#phaseState'),/题材分歧/);
+   await click('[data-theme="消费与老周期"]');await seek(6);
+   assert.match(await read('#relay'),/核心急涨[\s\S]*峨眉山/);
+   await seek(13);assert.match(await read('#relay'),/跟涨扩散[\s\S]*东方海洋[\s\S]*九阳股份/);
+   await seek(15);assert.match(await read('#phaseState'),/回流启动[\s\S]*09:30:18 峨眉山.先动，21 秒后跟涨扩散/);
+   await seek(18);assert.match(await read('#phaseState'),/核心回落[\s\S]*9 秒 -1\.23%/);
    await click('[data-theme="量子科技与AI安全"]');await seek(174);
    assert.match(await read('#phaseState'),/重点股深水[\s\S]*二六三 -6\.56%/);
    assert.doesNotMatch(await read('#phaseState'),/回流启动|强回流/);

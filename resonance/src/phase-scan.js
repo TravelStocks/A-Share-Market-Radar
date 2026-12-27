@@ -3,7 +3,7 @@
 const PhaseScan=(()=>{
  const eps=1e-9,windows=[1,2,5,10,20],hold=9;
  const launch='题材启动',split='题材分歧',returning='回流启动',strong='强回流',bounce='水下修复',pullback='核心回落';
- function scan(title,rows,cores,market,cycle,pressure,options){
+ function scan(title,rows,cores,market,cycle,pressure,options,relay){
    const states=[],events=[],reversals=[],n=rows.length,c=cores.length,rear=n-c;
    if(!c||n<3)return {states,events,reversals};
    const ids=new Set(cores.map(r=>r.code)),tracks=rows.map(r=>({r,core:ids.has(r.code),
@@ -14,7 +14,7 @@ const PhaseScan=(()=>{
    const prior=options.priorSplit?.(title);
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
    let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
-   let barrier=-1,warning=null,rising=null;
+   let barrier=-1,warning=null,rising=null,rearRisk=null;
    // A complete trade tape stores changes only. A minute bar or a price
    // extended for drawing must never fill in for a missing observation.
    function observe(i,start){
@@ -118,26 +118,70 @@ const PhaseScan=(()=>{
    // A late follower cannot substitute for the leader that already
    // retraced. Seed each peak from the *same* comparison interval,
    // including the period before a theme first qualified as a group.
-   function lostPeak(i,k,starting){
-     for(const x of tracks){
-       if(!x.core)continue;
-       const r=x.r,base=k<0?r.base:r.p[k];
-       if(starting){x.peak=base;x.peakSlot=k}
-       for(let j=starting?k+1:i;j<=i;j++){
+   function peaks(i,k,book){
+     const first=!book;
+     book??=tracks.map(({r})=>({base:k<0?r.base:r.p[k],peak:0}));
+     for(const [idx,x] of tracks.entries()){
+       const r=x.r,b=book[idx];
+       b.lost=false;
+       if(!(b.base>0)||!x.ok)continue;
+       for(let j=first?k+1:i;j<=i;j++){
          if(!r.history&&r.quality[j]!==2)continue;
-         const peak=Math.max(r.p[j],r.extra?.get(j)?.high||0);
-         if(peak>=x.peak){x.peak=peak;x.peakSlot=j}
+         const extra=r.extra?.get(j),peak=Math.max(r.p[j],extra?.high||0);
+         if(peak>=b.peak){
+           b.peak=peak;b.slot=j;
+           b.at=extra?.high>r.p[j]?extra.highAt:r.history?Math.min(Three.at(j),limit):r.bucket[j]
+         }
        }
-       const gain=x.peak-base;
-       if(gain>=.03-eps&&Three.pct(x.peak,base)>=Relay.threshold-eps&&r.p[i]-base+eps<gain*.5)return x.peakSlot
+       b.lost=Relay.gaveBack(r.p[i],b.base,b.peak)
      }
+     return book
+   }
+   // A follower that gave back more than half its impulse no longer
+   // contributes breadth, even if still green relative to the old base.
+   function supported(a,book){
+     for(const [idx,x] of tracks.entries()){
+       const b=book[idx];
+       if(!b.lost)continue;
+       if(x.core)return b.slot;
+       if(x.rate>0){a.up--;x.rate=null}
+     }
+     a.rise&&=a.up>=breadth&&a.up-a.cu>=neededRear;
+     a.decisive&&=a.rise&&a.up>=confirmed;
      return -1
+   }
+   function rearSplit(i,book){
+     if(rear<2)return;
+     let fast=Infinity;
+     const steady=[],losses=[];
+     for(const [idx,x] of tracks.entries()){
+       const r=x.r,b=book[idx];
+       if(!x.ok||x.held||!(b.base>0))continue;
+       if(x.core){
+         if(b.lost)return;
+         const rate=Three.pct(r.p[i],b.base);
+         if(rate>=Relay.follow-eps&&r.p[i]-b.base>=.02-eps)steady.push(x.last);
+         if(rate>=Relay.threshold-eps&&r.p[i]-b.base>=.03-eps)fast=Math.min(fast,x.last)
+       }else if(b.lost&&b.peak-r.p[i]>=.03-eps){
+         const rate=Three.pct(r.p[i],b.peak);
+         if(rate<=-Relay.threshold+eps)losses.push({code:r.code,name:r.name,rate,core:false,time:x.last})
+       }
+     }
+     if(!Number.isFinite(fast)||steady.length<Math.ceil(c/2)||losses.length<neededRear)return;
+     // Later, unrelated quotes in this cell must not move the alarm clock.
+     steady.sort((a,b)=>a-b);losses.sort((a,b)=>a.time-b.time);
+     const at=Math.max(fast,steady[Math.ceil(c/2)-1],losses[neededRear-1].time);
+     losses.sort((a,b)=>a.rate-b.rate);
+     const leaders=losses.slice(0,3);
+     const reason=steady.length+'/'+c+' 只核心仍走强 · 后排 '+losses.length+'/'+rear+' 只回吐过半 · 较本轮各自高点 '+
+       leaders.map(x=>x.name+' '+x.rate.toFixed(2)+'%').join('、');
+     return {kind:split,reason,leaders,focus:leaders[0].code,unknown:false,since:Three.hms(at)}
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
    function reversal(i){
      const hits=[];
-     for(const x of tracks){
+     for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
        let hit;
@@ -156,12 +200,20 @@ const PhaseScan=(()=>{
          if(extra)check(price,at,extra.low,extra.lowAt);
          check(price,at,r.p[i],now)
        }
+       // Slow erosion can cross the half-gain guard without any one
+       // 15-second window falling far enough to trigger a rapid drop.
+       const b=rising.peaks[idx];
+       if(!hit&&b.lost&&now-b.at>15&&b.peak-r.p[i]>=.03-eps){
+         const rate=Three.pct(r.p[i],b.peak);
+         if(rate<=-Relay.threshold+eps)
+           hit={r,at:now,span:now-b.at,rate,half:(b.peak+r.p[i])/2,gradual:true}
+       }
        if(hit)hits.push(hit)
      }
      if(!hits.length)return null;
      hits.sort((a,b)=>a.rate-b.rate);
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
-     const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+
+     const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
      const state={kind:pullback,since:Three.hms(Math.max(...hits.map(h=>h.at))),reason,
        leaders:leaders.slice(0,3),focus:leaders[0].code,rate:leaders[0].rate,unknown:false};
@@ -172,7 +224,7 @@ const PhaseScan=(()=>{
      for(const h of warning.hits){
        const r=h.r,t=r.history?Math.min(limit,Three.at(i)):r.bucket[i];
        const valid=r.p[i]>0&&t>=(i>Three.mid?46800:34200)&&(r.history||r.quality[i]===2);
-       if(!valid||t-h.last>5||r.p[i]<h.half-eps)h.recovered=null;
+       if(!valid||t-h.last>5||r.p[i]<h.half-eps||r.extra?.get(i)?.low<h.half-eps)h.recovered=null;
        if(!valid)missing=true;
        else{
          if(r.p[i]>=h.half-eps)h.recovered??=t;
@@ -189,7 +241,7 @@ const PhaseScan=(()=>{
    for(let i=0;i<=market.end;i++){
      // Lunch resets positive holds and comparison baselines, never an
      // unresolved split. The afternoon must supply its own recovery quotes.
-     if(i===Three.mid+1){calm=wave=weak=rising=null;barrier=i}
+     if(i===Three.mid+1){calm=wave=weak=rising=rearRisk=null;barrier=i}
      const start=i<=Three.mid?0:Three.mid+1;
      const f=observe(i,Three.at(start)),t=f.latest;
      const a=cycle.native.state(title,i),q=a?.quality;
@@ -198,6 +250,7 @@ const PhaseScan=(()=>{
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
+     if(rising)peaks(i,rising.k,rising.peaks);
      const turn=rising?reversal(i):null;
      if(turn){
        if(warning)for(const old of warning.hits){
@@ -247,8 +300,24 @@ const PhaseScan=(()=>{
        const x=compare(i,k);
        if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))signal=x
      }
+     // The lead may already be inside every rolling window when a
+     // genuine follower joins at second 60. Reuse the observed launch
+     // baseline, still requiring a continuous, veto-free group move.
+     const chain=rear&&relay?.states[i],lead=chain?.lead;
+     const age=lead?t-Three.toSec(lead.time):Infinity;
+     const follow=chain?.spread&&lead.dir>0&&age>0&&age<=Relay.windowSec&&
+       chain.followers.some(r=>!ids.has(r.code));
+     if(follow&&!wave&&!signal&&!blocked){
+       const k=Three.index(Three.hms(Three.toSec(lead.time)-lead.span),true);
+       if(k>=start&&(!weak||k>=weak.i)){
+         const candidate=compare(i,k);
+         if(candidate.rise)signal=candidate
+       }
+     }
+     let initial;
      if(signal?.rise&&!blocked){
-       const lost=lostPeak(i,signal.k,true);
+       initial=peaks(i,signal.k);
+       const lost=supported(signal,initial);
        if(lost>=0){
          // When later starters oppose the first leader, use its actual
          // peak as the common reference, without waiting for a fixed window.
@@ -257,12 +326,22 @@ const PhaseScan=(()=>{
          barrier=i
        }
      }
-     if(signal?.clash){
+     // Preserve the original comparison while the split remains visible.
+     // Flat prices after a collapse do not establish breadth again.
+     let fading;
+     if(!signal?.clash&&!turn&&rear>=2){
+       const book=rising?.peaks||initial;
+       if(book)fading=rearSplit(i,book);
+       if(fading)rearRisk=book;
+       else if(rearRisk&&!signal?.rise)fading=rearSplit(i,peaks(i,null,rearRisk))
+     }
+     if(signal?.clash||fading){
        wave=calm=rising=null;
        const fresh=!divided;
+       if(fading&&fresh)barrier=i;
        if(fresh)weak={i,at:t,why:'分歧后修复'};
-       const since=divided?.since||Three.hms(t);
-       divided=describe(split,signal,since,f.spread?'核心强弱分化':'核心与同组个股分化');
+       const since=divided?.since||fading?.since||Three.hms(t);
+       divided=fading?{...fading,since,unknown:!f.full}:describe(split,signal,since,f.spread?'核心强弱分化':'核心与同组个股分化');
        // One alert per uninterrupted split. Re-arm only after a genuine
        // recovery or 15 seconds of complete, calm observations.
        if(fresh)emit(i,divided);
@@ -287,25 +366,27 @@ const PhaseScan=(()=>{
          calm=null;continue
        }
        calm??=t;
-       if(f.earliest-calm>=15)divided=null;
+       if(f.earliest-calm>=15)divided=rearRisk=null;
        else states[i]=divided
      }
      if(blocked){wave=null;continue}
      if(!wave&&signal?.rise&&(weak||t-lastUp>=90)){
        const kind=!f.corePositive?bounce:weak?returning:launch;
-       const why=weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强');
+       const why=(weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
+         (follow?' · '+lead.time+' '+lead.name+'先动，'+chain.firstAge+' 秒后跟涨扩散':'');
        const state=describe(kind,signal,Three.hms(t),why);
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
-       rising={i,kind,until:t+15};
-       divided=weak=calm=null;lastUp=t;
+       rising={i,kind,until:t+15,k:signal.k,peaks:initial};
+       divided=weak=calm=rearRisk=null;lastUp=t;
        states[i]=state;
        continue
      }
      if(!wave)continue;
      const x=compare(i,wave.k);
      if(!x.rise||t-wave.at>90){wave=null;continue}
-     if(lostPeak(i,wave.k,false)>=0){wave=null;barrier=i;continue}
+     if(supported(x,rising.peaks)>=0){wave=null;barrier=i;continue}
+     if(!x.rise){wave=null;barrier=i;continue}
      if(!f.corePositive&&wave.state.kind!==bounce){wave=null;continue}
      if(f.corePositive&&wave.state.kind===bounce){
        wave.state=describe(returning,x,Three.hms(t),'水下修复后核心翻红');
@@ -321,7 +402,7 @@ const PhaseScan=(()=>{
        emit(i,wave.state)
      }else if(wave.state.kind===strong&&!decisive){wave=null;continue}
      else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why);
-     rising={i:wave.i,kind:wave.state.kind,until:t+15};
+     rising.kind=wave.state.kind;rising.until=t+15;
      states[i]=wave.state
    }
    return {states,events,reversals}
@@ -330,7 +411,8 @@ const PhaseScan=(()=>{
    const groups=new Map(),events=[];
    for(const [title,sets] of market.groups){
      if(!sets[3])continue;
-     const g=scan(title,sets[3],flows.groups.get(title)?.cores||[],market,cycle,themes.groups.get(title),options);
+     const flow=flows.groups.get(title);
+     const g=scan(title,sets[3],flow?.cores||[],market,cycle,themes.groups.get(title),options,flow);
      groups.set(title,g);
      for(const e of g.events)events.push(e)
    }

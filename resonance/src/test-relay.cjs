@@ -45,6 +45,26 @@ const swing=(j,i)=>!j?i<5?10:9.92:j<3&&i>=5+j?9.96:10;
  assert.deepEqual(kinds(build((j,i)=>!j&&i>5?null:swing(j,i))),['核心急跌'],'no stale follow-up');
  assert.deepEqual(kinds(build((j,i)=>j===0&&i===5?9.91:i>=6&&j===0?10.1:10)),['核心急跌','核心急涨']);
  assert.equal(scan(build(swing,{delay:2})).events[0].time,'09:30:13');
+ const retreat=(j,i)=>i<5?10:!j?i<6?10.1:10.3:i<6?10:i<7?10.3:10.05;
+ const faded=scan(build(retreat));
+ assert.equal(faded.state(title,6).spread,true);
+ assert.equal(faded.state(title,7).spread,false,'followers lost more than half their gains');
+ const interrupted=(j,i)=>j&&i>=7?10.1:!j&&i===7?10.1:j?10:retreat(j,i);
+ const resumed=scan(build(interrupted));
+ assert.equal(resumed.state(title,7),undefined);
+ assert.equal(resumed.events[1].time,'09:30:24','resume only when the lead regains half of the new peak');
+ assert.equal(resumed.state(title,11).firstAge,9);
+ for(const delay of [0,1,2]){
+   const final=(j,i)=>j&&i<25?10:swing(j,i);
+   const r=scan(build(final,{delay}));
+   assert.equal(r.events[1].age,60);
+   assert.equal(r.events[1].time,Three.hms(34275-delay));
+   assert.equal(r.state(title,25).age,60);
+   assert.equal(r.state(title,26),undefined);
+   const late=build(final,{delay});
+   for(const row of late.groups.get(title)[3].slice(1))row.bucket[25]=34276-delay;
+   assert(!kinds(late).includes('跟跌扩散'),'quotes beyond second 60 must not complete the spread')
+ }
  assert(Relay.isCore({role:'高度'},plans));
  assert(!Relay.isCore({role:'旧核心'},plans));
  assert(!Relay.isCore({role:'龙头',core:false},plans));
