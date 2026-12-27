@@ -105,7 +105,7 @@ const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk
    const cycle=Cycle.compile(m,s,flows,Three,m.end,{read:()=>({stage})});
    RiskWatch.compile(m,flows,empty,empty,cycle,stream.checking);
    const late=[];
-   if(selected!=='甲')stream.guard(s.day,empty,cycle.groups.get(selected).monitors.map(r=>r.code));
+   if(selected!=='甲')stream.guard(s.day,empty,[...cycle.groups.values()].flatMap(g=>g.monitors.map(r=>r.code)));
    stream.inspect(s.day,RiskWatch.inspecting(selected,late),late);
    return RiskWatch.take()
  }}

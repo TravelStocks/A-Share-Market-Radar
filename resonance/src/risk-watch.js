@@ -147,14 +147,19 @@ const RiskWatch=(()=>{
  const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
  const positive=new Set(['题材启动','水下修复','回流启动','强回流']);
  // During qualification, check for adverse prints between two successful
- // polls too. Bound the scope to three cores, never the entire review list.
+ // polls too. Changing charts must not blind the other review groups.
+ // Rank proof requests before the stream applies its concurrency limits.
  function inspecting(selected,lagging){
    if(!snapshot||historical||!info.network)return [];
-   const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
+   const {phases,flows,linked,end,latest}=snapshot,targets=new Map(),pending=new Map();
    for(const [area,group] of phases.groups){
      const members=linked.groups.get(area)?.members||[];
-     if(area!==selected&&!members.length)continue;
-     if(lagging&&group.lagging?.length)lagging.push(...group.lagging);
+     if(!reviewMode&&!members.length)continue;
+     const priority=members.some(p=>p.planLabel)?4:members.length?3:area===selected?2:1;
+     if(lagging)for(const item of group.lagging||[]){
+       const score=10*priority+(!item.align?2:0)+Number(area===selected);
+       if(!pending.has(item.code)||pending.get(item.code).score<score)pending.set(item.code,{score,item})
+     }
      // Another theme can advance the clock into the final cell while
      // the cores' decisive batch is still due. Use the last actual
      // candidate's clock for at most one such cell.
@@ -169,13 +174,13 @@ const RiskWatch=(()=>{
      // just after the 9 s boundary. Keep its actual intervening prints.
      const window=9+(state.staggered?Three.step:0);
      if(age<0||(retry?age+Three.step>20:age>=window))continue;
-     const priority=members.some(p=>p.planLabel)?3:members.length?2:1;
      for(const r of flows.groups.get(area)?.cores||[]){
        const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);
        targets.set(r.code,Math.max(targets.get(r.code)||0,score))
      }
    }
-   return [...targets].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([code])=>code)
+   if(lagging)for(const {item} of [...pending.values()].sort((a,b)=>b.score-a.score))lagging.push(item);
+   return [...targets].sort((a,b)=>b[1]-a[1]).map(([code])=>code)
  }
  function phase(title,i){
    const state=snapshot?.phases.groups.get(title)?.states[point(i)];

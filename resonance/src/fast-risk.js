@@ -147,7 +147,10 @@ const FastRisk=(()=>{
    // or a clock mismatch must not count toward the five-second success rate.
    const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
-   const enabled=()=>!!line||$('largeAlerts').getAttribute('aria-pressed')!=='false';
+   const decision=event?.decisionNode;
+   const decisionVisible=()=>decision&&visible(decision)&&decision.textContent.includes(name)&&
+     decision.textContent.includes('当日禁做');
+   const enabled=()=>!!line||!!decision||$('largeAlerts').getAttribute('aria-pressed')!=='false';
    if(!observedOnly&&enabled()&&!(r.input>5000)){
      pending.add(r);
      setTimeout(()=>{
@@ -168,6 +171,7 @@ const FastRisk=(()=>{
      started=true;
      let target,via;
      if(line&&visible(line)){target=line;via='即时'}
+     else if(decisionVisible()){target=decision;via='即时'}
      else if(matches()&&visible(phase)){target=phase;via='题材'}
      else if(card&&visible(card)&&(!detail||visible(detail))){target=card;via='卡片'}
      else if(first&&enabled()&&event&&
@@ -177,7 +181,8 @@ const FastRisk=(()=>{
      }
      if(observedOnly||!target||!visible(target))return;
      requestAnimationFrame(()=>{
-       if(!eligible()||!visible(target)||via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
+       if(!eligible()||!visible(target)||target===decision&&!decisionVisible()||
+          via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
        const elapsed=age+Math.max(0,Math.ceil(performance.now()-start));
        pending.delete(r);r.total=elapsed;r.via=via;r.missed=false;queueSave()
      })
@@ -272,6 +277,19 @@ const FastRisk=(()=>{
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
    measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true});
+   // An off-chart ban is already visible on the urgent line. Credit
+   // only an explicit, visible decision. The later card shares its id.
+   if(locked.length&&!signal.observedOnly&&reviewMode&&seek==null&&age<=5000){
+     const notices=[];
+     for(const area of locked){
+       if(area===theme||cycle.state(area,max)?.lock||rendered.has([area,'','周期禁做',q.time].join('/')))continue;
+       const stage=cycle.groups.get(area).policy.stage==='range'?'高位震荡':'退潮期';
+       notices.push({type:'cycle',kind:'周期禁做',theme:area,name:area,time:q.time,focus:c,
+         reason:stage+' · '+name+'触跌停，当日禁做，下一交易日重评',rule:'整组禁做',
+         repairedAt:received,instantLock:true,decisionNode:node})
+     }
+     if(notices.length){announced(notices);presentAlerts(notices)}
+   }
    // Price-limit and 5% transitions have their own full board notices.
    if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),

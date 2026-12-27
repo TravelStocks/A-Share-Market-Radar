@@ -10787,9 +10787,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      prev.high>0&&high>prev.high&&high>price&&high>prev.price&&
      high-price>=.02-1e-8&&price<=high*.992+1e-8
  }
- // Two risk lookups, floor first, then holdings, plans and cores.
- // Keep the other three places for an ongoing theme verification.
- const probing=new Set(),probeAfter=new Map(),waveProbes=new Set();
+ // Share the five slots. Pending evidence remains a gap even when all
+ // workers are busy. Never carry a queued job onto a replacement quote.
+ const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),waiting=new Map();
+ const starts=[];
+ let drainScheduled=false;
  let probePause=0;
  function checkIntervals(before,day){
    const now=clock(),current=s;
@@ -10835,20 +10837,61 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      probe(day,c,l,q.time,close,{align:true,nearLimit:true})
    }
  }
- function probe(day,c,l,from,to,{wave,floor,impulse,split,align,nearLimit}){
+ function probe(day,c,l,from,to,options){
+   if(probing.has(c)||Date.now()<probePause||Date.now()<(probeAfter.get(c)||0))return;
+   const source=l.tick;
+   // Keep the interval verification if a later render requests the
+   // same symbol again while it is waiting. One page can do both jobs.
+   if(waiting.get(c)?.source===source)return;
+   waiting.set(c,{day,c,l,from,to,options,source,queued:Date.now()});
+   queueDrain()
+ }
+ function queueDrain(){
+   if(drainScheduled||!waiting.size)return;
+   drainScheduled=true;
+   Promise.resolve().then(()=>{
+     drainScheduled=false;
+     const now=Date.now();
+     while(starts.length&&starts[0]<=now-2500)starts.shift();
+     if(paused||now<probePause||starts.length>=10){waiting.clear();return}
+     const risk=[],waves=[];
+     for(const [c,job] of waiting){
+       if(job.day!==s.day||!watched.has(c)||job.l!==s.lines[c]||job.source!==job.l.tick||
+          now-job.queued>2200||now<(probeAfter.get(c)||0)){
+         waiting.delete(c);continue
+       }
+       if(job.options.wave||job.options.split)waves.push(job);
+       else risk.push(job)
+     }
+     // Repeated lows outside the core and portfolio must never consume
+     // the extra slots. Only new evidence or a priority stock may borrow.
+     const extra=job=>!job.options.floor||job.l.downSeenAt===job.to||
+       protectedDay===job.day&&(protectedCodes.includes(job.c)||coreCodes.includes(job.c));
+     const priority=job=>Number(protectedCodes.includes(job.c))*8+Number(extra(job))*4+
+       (job.options.floor?3:job.options.nearLimit?2:1);
+     risk.sort((a,b)=>priority(b)-priority(a));
+     // Prefer three continuity checks and two risks. Either side may
+     // borrow idle slots. At most two batches per sampling period.
+     while(probing.size<5&&starts.length<10&&(waves.length||risk.length)){
+       const job=waves.length&&(waveProbes.size<3||!risk.length)?waves.shift():risk.shift();
+       waiting.delete(job.c);
+       if(job.options.floor&&!extra(job)&&probing.size-waveProbes.size>=2)continue;
+       starts.push(now);
+       startProbe(job)
+     }
+   })
+ }
+ function startProbe({day,c,l,source,from,to,options,queued}){
+     const {wave,floor,impulse,split,align,nearLimit}=options;
      const id=epoch,current=s,start=Date.now();
-     const source=l.tick,close=Three.hms(Three.at(Three.index(to,true)));
+     const close=Three.hms(Three.at(Three.index(to,true)));
      const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
-     if(start<probePause||probing.has(c)||start<(probeAfter.get(c)||0))return;
-     if(wave||split){
-       if(waveProbes.size>=3)return;
-       waveProbes.add(c)
-     }else if(probing.size-waveProbes.size>=2)return;
+     if(wave||split)waveProbes.add(c);
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
      // Never wait for the full network timeout or delay the next poll.
-     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180));
+     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180)-(start-queued));
      const valid=()=>!paused&&id===epoch&&s===current&&watched.has(c)&&s.lines[c]===l&&clock().day===day;
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
@@ -10862,11 +10905,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(e?.status===429||e?.status===403)probePause=Date.now()+100000;
        else probeAfter.set(c,Date.now()+12000)
      }).finally(()=>{
-       if(id===epoch&&s===current){probing.delete(c);waveProbes.delete(c)}
+       if(id===epoch&&s===current){probing.delete(c);waveProbes.delete(c);queueDrain()}
      })
  }
  function inspect(day,codes,lagging){
-   inspectDay=day;inspectCodes=codes.slice(0,3);
+   inspectDay=day;inspectCodes=[...new Set(codes)];
    if(!lagging?.length||!Feeds.recent||paused||day!==s.day)return;
    const now=clock();
    if(!now.active||now.day!==day)return;
@@ -11102,10 +11145,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function cancelQuotes(){
    epoch++;lanes.forEach(resetLane);lastPoll=0;
-   probing.clear();waveProbes.clear()
+   probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
-   probing.clear();waveProbes.clear();gaps.clear();probeAfter.clear();probePause=0;
+   probing.clear();waveProbes.clear();waiting.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);
    for(const group of [priority,following])if(group.day!==day)resetLane(group);
    s={day,prevDay:'',up:[],yest:[],down:[],lines:{},stamp:'',log:[]};
@@ -14196,14 +14239,19 @@ const RiskWatch=(()=>{
  const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
  const positive=new Set(['题材启动','水下修复','回流启动','强回流']);
  // During qualification, check for adverse prints between two successful
- // polls too. Bound the scope to three cores, never the entire review list.
+ // polls too. Changing charts must not blind the other review groups.
+ // Rank proof requests before the stream applies its concurrency limits.
  function inspecting(selected,lagging){
    if(!snapshot||historical||!info.network)return [];
-   const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
+   const {phases,flows,linked,end,latest}=snapshot,targets=new Map(),pending=new Map();
    for(const [area,group] of phases.groups){
      const members=linked.groups.get(area)?.members||[];
-     if(area!==selected&&!members.length)continue;
-     if(lagging&&group.lagging?.length)lagging.push(...group.lagging);
+     if(!reviewMode&&!members.length)continue;
+     const priority=members.some(p=>p.planLabel)?4:members.length?3:area===selected?2:1;
+     if(lagging)for(const item of group.lagging||[]){
+       const score=10*priority+(!item.align?2:0)+Number(area===selected);
+       if(!pending.has(item.code)||pending.get(item.code).score<score)pending.set(item.code,{score,item})
+     }
      // Another theme can advance the clock into the final cell while
      // the cores' decisive batch is still due. Use the last actual
      // candidate's clock for at most one such cell.
@@ -14218,13 +14266,13 @@ const RiskWatch=(()=>{
      // just after the 9 s boundary. Keep its actual intervening prints.
      const window=9+(state.staggered?Three.step:0);
      if(age<0||(retry?age+Three.step>20:age>=window))continue;
-     const priority=members.some(p=>p.planLabel)?3:members.length?2:1;
      for(const r of flows.groups.get(area)?.cores||[]){
        const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);
        targets.set(r.code,Math.max(targets.get(r.code)||0,score))
      }
    }
-   return [...targets].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([code])=>code)
+   if(lagging)for(const {item} of [...pending.values()].sort((a,b)=>b.score-a.score))lagging.push(item);
+   return [...targets].sort((a,b)=>b[1]-a[1]).map(([code])=>code)
  }
  function phase(title,i){
    const state=snapshot?.phases.groups.get(title)?.states[point(i)];
@@ -15411,7 +15459,10 @@ const FastRisk=(()=>{
    // or a clock mismatch must not count toward the five-second success rate.
    const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
-   const enabled=()=>!!line||$('largeAlerts').getAttribute('aria-pressed')!=='false';
+   const decision=event?.decisionNode;
+   const decisionVisible=()=>decision&&visible(decision)&&decision.textContent.includes(name)&&
+     decision.textContent.includes('当日禁做');
+   const enabled=()=>!!line||!!decision||$('largeAlerts').getAttribute('aria-pressed')!=='false';
    if(!observedOnly&&enabled()&&!(r.input>5000)){
      pending.add(r);
      setTimeout(()=>{
@@ -15432,6 +15483,7 @@ const FastRisk=(()=>{
      started=true;
      let target,via;
      if(line&&visible(line)){target=line;via='即时'}
+     else if(decisionVisible()){target=decision;via='即时'}
      else if(matches()&&visible(phase)){target=phase;via='题材'}
      else if(card&&visible(card)&&(!detail||visible(detail))){target=card;via='卡片'}
      else if(first&&enabled()&&event&&
@@ -15441,7 +15493,8 @@ const FastRisk=(()=>{
      }
      if(observedOnly||!target||!visible(target))return;
      requestAnimationFrame(()=>{
-       if(!eligible()||!visible(target)||via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
+       if(!eligible()||!visible(target)||target===decision&&!decisionVisible()||
+          via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
        const elapsed=age+Math.max(0,Math.ceil(performance.now()-start));
        pending.delete(r);r.total=elapsed;r.via=via;r.missed=false;queueSave()
      })
@@ -15536,6 +15589,19 @@ const FastRisk=(()=>{
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
    measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true});
+   // An off-chart ban is already visible on the urgent line. Credit
+   // only an explicit, visible decision. The later card shares its id.
+   if(locked.length&&!signal.observedOnly&&reviewMode&&seek==null&&age<=5000){
+     const notices=[];
+     for(const area of locked){
+       if(area===theme||cycle.state(area,max)?.lock||rendered.has([area,'','周期禁做',q.time].join('/')))continue;
+       const stage=cycle.groups.get(area).policy.stage==='range'?'高位震荡':'退潮期';
+       notices.push({type:'cycle',kind:'周期禁做',theme:area,name:area,time:q.time,focus:c,
+         reason:stage+' · '+name+'触跌停，当日禁做，下一交易日重评',rule:'整组禁做',
+         repairedAt:received,instantLock:true,decisionNode:node})
+     }
+     if(notices.length){announced(notices);presentAlerts(notices)}
+   }
    // Price-limit and 5% transitions have their own full board notices.
    if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
@@ -16234,7 +16300,7 @@ function help(){
      '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
      '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。超过 5 秒的报价另标迟到，实测用时见行情完整度。</p>'+
      '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。同一格内先跌停再撬板，按可核实的成交先后判断是否曾同时深水。个股撬板修复独立计时。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。</p>'+
-     '<p><b>强回流核查</b>　启动初期和强回流的 9 秒确认期内，优先补查持仓、计划和当前题材相关的最多三只核心。核查中暂缓显示强回流，负面警告正常触发。若明细接口不可用，只能依据已有报价判断。</p>'+
+     '<p><b>跨题材核查</b>　切换图表后，其他复盘题材仍监测分歧与回流。启动初期及强回流的 9 秒确认期内，持仓、计划和当前题材优先核查。与急跌、临近跌停共用最多 5 个并发名额。成交缺口未核实时，该组暂缓确认强回流，负面预警正常触发。</p>'+
      '<p>历史回放优先使用归档中的上一交易日复盘梯队。前日名单待核时只显示固定观察组。演练的自选修改与实时名单分开保存。日期列表分列复盘股分笔、仅分钟和缺行情数量，分钟价不能证明精确触发秒数。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+

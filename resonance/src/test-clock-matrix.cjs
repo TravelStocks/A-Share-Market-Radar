@@ -4,12 +4,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {fixture,Three,Discipline,names,cases}=require('./benchmark-stream.cjs');
 const {rig,watchRig}=require('./test-priority-stream.cjs');
 const {codes}=require('./core-prints.cjs');
-async function exercise([day,time,title,kind],offsets,variant){
+async function exercise([day,time,title,kind],offsets,variant,background=false){
  const ids=day==='2026-12-25'?codes:['002467','002017','000555'];
  const lags=Object.fromEntries(ids.map((c,i)=>[c,offsets[i]]));
  const data=fixture(day,time,{lags,complete:true}),{target,saved}=data;
- const group=Discipline.roster(data.review.groups,names).find(g=>g.title===title);
- group.stocks=group.stocks.filter(r=>!/^(30|68)/.test(r.code));
+ const groups=Discipline.roster(data.review.groups,names);
+ for(const group of groups)group.stocks=group.stocks.filter(r=>!/^(30|68)/.test(r.code));
+ const group=groups.find(g=>g.title===title);
+ const chart=background?groups.find(g=>g.title!==title).title:title;
  const rows=Object.keys(saved.lines).map(code=>({code,name:names[code]}));
  const events=[],probes=[],w=watchRig(),stage=kind==='周期禁做'?'range':'';
  const replay={day,saved,quote(at,sym,c,f){
@@ -23,7 +25,7 @@ async function exercise([day,time,title,kind],offsets,variant){
  const x=rig({rows,replay,offset:(target-36000)*1000-3400,wait:90000,delay:()=>1250,
    onPaint(s,stream,at){
      if(!at)return;
-     for(const e of w.run(s,stream,[group],title,stage))
+     for(const e of w.run(s,stream,background?groups:[group],chart,stage))if(e.theme===title)
        events.push({time:e.time,kind:e.kind,detected:at-3400,focus:e.focus,leaders:e.leaders?.map(r=>r.code)})
    }});
  x.useTrades((c,tick,now)=>{
@@ -42,16 +44,18 @@ async function exercise([day,time,title,kind],offsets,variant){
  await x.until(11000);x.stream.stop();
  assert.deepEqual(x.exceptions,[]);
  const matches=events.filter(e=>e.kind===kind&&Math.abs(Three.toSec(e.time)-target)<6);
- return {day,time,title,kind,lags,matches,probes}
+ return {day,time,title,kind,lags,matches,probes,chart}
 }
 async function main(){
  const details=[],misses=[];
+ const background=process.env.CHECK_OTHER==='1';
  for(const item of cases){
    if(process.env.CHECK_TIME&&item[1]!==process.env.CHECK_TIME)continue;
    const results=[];
    for(let j=0;j<27;j++){
      const delays=[j%3,Math.floor(j/3)%3,Math.floor(j/9)];
-     const r=await exercise(item,delays);
+     const r=await exercise(item,delays,null,background);
+     assert.equal(r.chart!==r.title,background);
      const [e]=r.matches;
      results.push((e?.time||'-')+'/'+(e?.detected||'-'));
      if(r.matches.length!==1||e.time!==item[1]||e.detected<0||e.detected>5000||
@@ -64,12 +68,13 @@ async function main(){
  // Only an independently verified repeated quote may stop counting
  // as a second deep-water trade. A real print at :47 still blocks.
  for(const mode of ['deepTrade','conflict','missing','broken']){
-   const test=await exercise(cases[2],[1,0,0],mode);
+   const test=await exercise(cases[2],[1,0,0],mode,background);
    assert(!test.matches.some(e=>e.time===test.time||e.detected<=5000),mode)
  }
  if(!process.env.CHECK_TIME){
    assert.equal(details.length,216);
-   if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'clock-matrix.json'),JSON.stringify(details))
+   if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,
+     background?'clock-background.json':'clock-matrix.json'),JSON.stringify(details))
  }
  assert.equal(misses.length,0,JSON.stringify(misses.slice(0,2)));
 }

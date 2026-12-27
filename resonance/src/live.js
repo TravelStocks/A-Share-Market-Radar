@@ -392,9 +392,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      prev.high>0&&high>prev.high&&high>price&&high>prev.price&&
      high-price>=.02-1e-8&&price<=high*.992+1e-8
  }
- // Two risk lookups, floor first, then holdings, plans and cores.
- // Keep the other three places for an ongoing theme verification.
- const probing=new Set(),probeAfter=new Map(),waveProbes=new Set();
+ // Share the five slots. Pending evidence remains a gap even when all
+ // workers are busy. Never carry a queued job onto a replacement quote.
+ const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),waiting=new Map();
+ const starts=[];
+ let drainScheduled=false;
  let probePause=0;
  function checkIntervals(before,day){
    const now=clock(),current=s;
@@ -440,20 +442,61 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      probe(day,c,l,q.time,close,{align:true,nearLimit:true})
    }
  }
- function probe(day,c,l,from,to,{wave,floor,impulse,split,align,nearLimit}){
+ function probe(day,c,l,from,to,options){
+   if(probing.has(c)||Date.now()<probePause||Date.now()<(probeAfter.get(c)||0))return;
+   const source=l.tick;
+   // Keep the interval verification if a later render requests the
+   // same symbol again while it is waiting. One page can do both jobs.
+   if(waiting.get(c)?.source===source)return;
+   waiting.set(c,{day,c,l,from,to,options,source,queued:Date.now()});
+   queueDrain()
+ }
+ function queueDrain(){
+   if(drainScheduled||!waiting.size)return;
+   drainScheduled=true;
+   Promise.resolve().then(()=>{
+     drainScheduled=false;
+     const now=Date.now();
+     while(starts.length&&starts[0]<=now-2500)starts.shift();
+     if(paused||now<probePause||starts.length>=10){waiting.clear();return}
+     const risk=[],waves=[];
+     for(const [c,job] of waiting){
+       if(job.day!==s.day||!watched.has(c)||job.l!==s.lines[c]||job.source!==job.l.tick||
+          now-job.queued>2200||now<(probeAfter.get(c)||0)){
+         waiting.delete(c);continue
+       }
+       if(job.options.wave||job.options.split)waves.push(job);
+       else risk.push(job)
+     }
+     // Repeated lows outside the core and portfolio must never consume
+     // the extra slots. Only new evidence or a priority stock may borrow.
+     const extra=job=>!job.options.floor||job.l.downSeenAt===job.to||
+       protectedDay===job.day&&(protectedCodes.includes(job.c)||coreCodes.includes(job.c));
+     const priority=job=>Number(protectedCodes.includes(job.c))*8+Number(extra(job))*4+
+       (job.options.floor?3:job.options.nearLimit?2:1);
+     risk.sort((a,b)=>priority(b)-priority(a));
+     // Prefer three continuity checks and two risks. Either side may
+     // borrow idle slots. At most two batches per sampling period.
+     while(probing.size<5&&starts.length<10&&(waves.length||risk.length)){
+       const job=waves.length&&(waveProbes.size<3||!risk.length)?waves.shift():risk.shift();
+       waiting.delete(job.c);
+       if(job.options.floor&&!extra(job)&&probing.size-waveProbes.size>=2)continue;
+       starts.push(now);
+       startProbe(job)
+     }
+   })
+ }
+ function startProbe({day,c,l,source,from,to,options,queued}){
+     const {wave,floor,impulse,split,align,nearLimit}=options;
      const id=epoch,current=s,start=Date.now();
-     const source=l.tick,close=Three.hms(Three.at(Three.index(to,true)));
+     const close=Three.hms(Three.at(Three.index(to,true)));
      const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
-     if(start<probePause||probing.has(c)||start<(probeAfter.get(c)||0))return;
-     if(wave||split){
-       if(waveProbes.size>=3)return;
-       waveProbes.add(c)
-     }else if(probing.size-waveProbes.size>=2)return;
+     if(wave||split)waveProbes.add(c);
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
      // Never wait for the full network timeout or delay the next poll.
-     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180));
+     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180)-(start-queued));
      const valid=()=>!paused&&id===epoch&&s===current&&watched.has(c)&&s.lines[c]===l&&clock().day===day;
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
@@ -467,11 +510,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(e?.status===429||e?.status===403)probePause=Date.now()+100000;
        else probeAfter.set(c,Date.now()+12000)
      }).finally(()=>{
-       if(id===epoch&&s===current){probing.delete(c);waveProbes.delete(c)}
+       if(id===epoch&&s===current){probing.delete(c);waveProbes.delete(c);queueDrain()}
      })
  }
  function inspect(day,codes,lagging){
-   inspectDay=day;inspectCodes=codes.slice(0,3);
+   inspectDay=day;inspectCodes=[...new Set(codes)];
    if(!lagging?.length||!Feeds.recent||paused||day!==s.day)return;
    const now=clock();
    if(!now.active||now.day!==day)return;
@@ -707,10 +750,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function cancelQuotes(){
    epoch++;lanes.forEach(resetLane);lastPoll=0;
-   probing.clear();waveProbes.clear()
+   probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
-   probing.clear();waveProbes.clear();gaps.clear();probeAfter.clear();probePause=0;
+   probing.clear();waveProbes.clear();waiting.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);
    for(const group of [priority,following])if(group.day!==day)resetLane(group);
    s={day,prevDay:'',up:[],yest:[],down:[],lines:{},stamp:'',log:[]};
