@@ -1,13 +1,13 @@
 // Exercise the real per-batch HTTP adapter and three-second timers on a
 // deterministic clock. No request leaves the process.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const src=['model','feeds','live','cycle'].map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n');
+const src=['model','feeds','live','cycle','velocity','relay','position-risk'].map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n');
 const day='2026-12-25',priorDay='2026-12-24',base=Date.parse(day+'T10:00:00+08:00');
 const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本'+j}));
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
 function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,
-              low=price,omit=()=>false,status=()=>200}={}){
+              low=price,high=()=>10,omit=()=>false,status=()=>200}={}){
  let now=0,id=0,peak=0;
  const timers=new Map(),calls=[],observed=[],paints=[],pending=new Set(),collisions=[],exceptions=[];
  const later=(fn,ms)=>{timers.set(++id,{fn,t:now+ms});return id};
@@ -31,7 +31,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    const body=syms.filter(sym=>!omit(sym.slice(2),at)).map(sym=>{
      const c=sym.slice(2),f=Array(49).fill('');
      Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)).replaceAll(':',''),
-       33:10,34:low(at,c),47:11,48:9});
+       33:high(at,c),34:low(at,c),47:11,48:9});
      return 'v_'+sym+'="'+f.join('~')+'";'
    }).join('\n');
    try{
@@ -50,7 +50,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,
    console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(){}}};
  ctx.window=ctx;
- const {marketStream,Three,Cycle}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle})',ctx);
+ const {marketStream,Three,Cycle,Velocity,Relay,PositionRisk}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle,Velocity,Relay,PositionRisk})',ctx);
  Object.assign(ctx.Feeds,{pools:async()=>{
    if(wait)await sleep(wait);
    return {day,stamp:'10:00',up:[],down:[]}
@@ -65,9 +65,61 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    const r=m.byCode.get(leader),g=Cycle.scan('组',[r],[r],m,s,{read:()=>({stage:'range'})});
    return {m,g,state:t=>g.states[Three.index(time(t),true)]}
  }
- return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,get peak(){return peak}}
+ function signals(){
+   const {m}=scan(),row=m.byCode.get(leader);
+   const alerts=[...Velocity.scan(row,stream.session.lines[leader],Three,m.end,m.latest).events,
+     ...Relay.scan('组',[{...row,core:true}],new Map(),m.end,m.latest).events,
+     ...PositionRisk.drawdown(row,m).events];
+   return alerts.map(e=>(e.kind||'持仓回撤')+' '+e.time)
+ }
+ return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,get peak(){return peak}}
 }
 async function main(){
+ {
+   const x=rig({wait:30000,delay:()=>180,high:(ms,c)=>c===leader&&ms>=18000?10.3:10});
+   await x.until(15600);
+   x.stream.guard(day,new Map([[leader,{code:leader,planLabel:'持仓处理计划'}]]));
+   x.feeds.recent=async(code,day)=>({code,day,points:[[time(16000),10.3],[time(17000),10]]});
+   await x.until(18800);
+   assert.deepEqual(x.signals(),['快速拉升 10:00:16','核心急涨 10:00:16','持仓回撤 10:00:17']);
+   x.stream.stop()
+ }
+ {
+   const x=rig({wait:30000,delay:()=>180,low:ms=>ms>=18000?9.4:10});
+   await x.until(15600);
+   const codes=watched.slice(0,3).map(r=>r.code);
+   x.stream.inspect(day,codes);
+   x.stream.guard(day,new Map([[watched[4].code,watched[4]],[watched[5].code,watched[5]],
+     [watched[6].code,{...watched[6],planLabel:'持仓'}]]));
+   const requested=[];
+   x.feeds.recent=async(code,day)=>{requested.push(code);await x.sleep(600);return {code,day,points:[]}};
+   await x.until(18300);
+   assert.deepEqual(requested,codes.concat(watched[6].code,watched[4].code));
+   assert(x.stream.checking(day,watched.slice(0,3)),'do not displace confirmation probes');
+   x.stream.stop()
+ }
+ for(const mode of ['holding','plan','core','old','conflict','wrong','empty','stale','tiny','no-prior']){
+   const x=rig({wait:30000,delay:()=>180,low:(ms,c)=>c!==leader?10:ms>=18000?
+     (mode==='tiny'?9.99:9.4):mode==='no-prior'?undefined:10});
+   await x.until(15700);
+   x.stream.guard(mode==='old'?priorDay:day,new Map(mode==='core'?[]:[[leader,{code:leader,planLabel:mode==='plan'?'':'持仓'}]]),
+     mode==='core'?[leader]:[]);
+   const requests=[];
+   x.feeds.recent=async(code,d)=>{
+     requests.push(code);
+     await x.sleep(460);
+     return {code,day:mode==='wrong'?priorDay:d,points:mode==='empty'?[]:
+       [[time(mode==='stale'?13000:16000),9.4],[time(17000),10],...(mode==='conflict'?[[time(16000),10]]:[])]}
+   };
+   await x.until(18750);
+   assert.deepEqual(requests,['old','tiny','no-prior'].includes(mode)?[]:[leader],mode);
+   const hit=['holding','plan','core'].includes(mode);
+   assert.deepEqual(x.signals(),hit?['快速下杀 10:00:16','核心急跌 10:00:16','持仓回撤 10:00:16']:[],mode);
+   assert.equal(x.stream.session.lines[leader].tick.price,10);
+   await x.until(22700);
+   assert(requests.length<=1,'unchanged daily low is not a fresh reason to poll');
+   x.stream.stop()
+ }
  for(const price of [10.03,10.10,10.13]){
    const x=rig({wait:18000,delay:()=>180,price:ms=>ms===3000?10.09:10.12});
    await x.until(5700);

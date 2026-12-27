@@ -54,7 +54,9 @@ const PlanMonitor=(()=>{
        if(!continuing||previous.seen.has(key))continue;
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
          e.i===end&&e.time>latest?latest:e.time;
-       const repairedAt=e.groupRetreat&&clock===Three&&RiskLink.repairedAt({theme:e.theme,time},market,previous,repairs);
+       const proof=repairs.get(code);
+       const repairedAt=clock===Three&&(e.groupRetreat?RiskLink.repairedAt({theme:e.theme,time},market,previous,repairs):
+         e.boardKind&&proof&&proof!==previous.repairs?.get(code)&&proof.times.includes(time)&&proof.received);
        if(!repairedAt&&time<=previous.latest){
          const members=e.boardKind?[code]:[code,...(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code)];
          const advanced=members.some(c=>{

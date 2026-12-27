@@ -36,20 +36,24 @@ const RiskLink=(()=>{
        const t=Math.min(Three.at(i),Three.toSec(market.latest)),now=Three.hms(t);
        const lead=starts.get(i);
        if(lead){
-         const r=market.byCode.get(lead.c),price=r.p[i];
-         if(price>0)falling.set(lead.c,{r,lead,half:(price+price/(1+lead.rate/100))/2})
+         const r=market.byCode.get(lead.c),price=lead.triggerPrice??r.p[i];
+         if(price>0)falling.set(lead.c,{r,lead,half:(price+(lead.basePrice??price/(1+lead.rate/100)))/2})
        }
        const causes=[];
        for(const [c,f] of falling){
          const {r,lead,half}=f;
          const valid=r.p[i]>0&&(r.history&&r.bucket[i]>=(i>Three.mid?46800:34200)||r.quality[i]===2);
          const at=r.history?t:r.bucket[i];
-         if(!valid||r.p[i]<half||r.extra?.get(i)?.low<half||at-f.last>5)f.start=null;
-         if(valid&&r.p[i]>=half){
-           f.start??=at;
-           if(at-f.start>=15){falling.delete(c);continue}
+         function observe(second,value){
+           if(second<Three.toSec(lead.time)||second>t)return;
+           if(second-f.last>5||value<half-1e-9)f.start=null;
+           if(value>=half-1e-9)f.start??=second;
+           f.last=second
          }
-         if(valid)f.last=at;
+         for(const [second,value] of r.extra?.get(i)?.points||[])observe(second,value);
+         if(valid)observe(at,r.p[i]);
+         else f.start=null;
+         if(f.start!=null&&at-f.start>=15){falling.delete(c);continue}
          causes.push({kind:'核心急跌',focus:c,unknown:!valid,since:lead.time,
            reason:r.name+' '+lead.span+' 秒 '+lead.rate.toFixed(2)+'%'+(f.start!=null?' · 回升待确认':'')})
        }
@@ -65,11 +69,12 @@ const RiskLink=(()=>{
          causes.find(c=>c.kind==='首板集体炸板'),...pressure].filter(Boolean);
        const severe=evidence.length>=2||pressure.some(r=>r.kind==='退潮加速');
        if(severe){
-         since=since||now;
+         const joined=pressure.find(r=>r.kind==='退潮加速')?.since;
+         since=since||(joined&&Three.index(joined,true)===i?joined:now);
          const reason=evidence.map(r=>r.reason).join(' · ');
          const signal={kind:'风险传导',focus:evidence.find(r=>r.focus)?.focus,reason,since,unknown:evidence.some(r=>r.unknown)};
          causes.unshift(signal);
-         if(!wasSevere&&!signal.unknown&&a.level!==2)events.push({...signal,theme:title,i,time:now})
+         if(!wasSevere&&!signal.unknown&&a.level!==2)events.push({...signal,theme:title,i,time:Three.index(since,true)===i?since:now})
        }else since='';
        wasSevere=severe&&(wasSevere||!causes[0].unknown);
        if(causes.length)states[i]=causes

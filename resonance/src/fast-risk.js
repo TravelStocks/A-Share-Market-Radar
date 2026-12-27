@@ -218,6 +218,19 @@ const FastRisk=(()=>{
    if(previous!==-1)journal.splice(previous,1);
    return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},Date.now())
  }
+ function turn(session,c,from,to,price,prints,received){
+   const latest=quotes.get(c);
+   if(historical||day!==session.day||!members.has(c)||latest?.time!==to)return;
+   let prior={...latest,time:from,price},best;
+   for(const [time,value] of prints){
+     const q={...latest,time,price:value};
+     const signal=detect(prior,q);
+     if(value<latest.price&&signal&&signal.rank<4&&(!best||signal.rank>best.signal.rank))
+       best={q,signal};
+     prior=q
+   }
+   if(best)return display(session,c,best.q,{...best.signal,later:latest,verified:true},received)
+ }
  function display(session,c,q,signal,received){
    const {name,core,areas,rank}=members.get(c);
    const plan=PlanMonitor.guarded.get(c);
@@ -231,7 +244,8 @@ const FastRisk=(()=>{
      const g=cycle?.groups.get(area);
      return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
    }):[];
-   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.verified?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
+   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
+     (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received-midnight-eventTime*1000;
    if(age<0)return;
@@ -261,7 +275,7 @@ const FastRisk=(()=>{
    // Price-limit and 5% transitions have their own full board notices.
    if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
-       type:'watch',rate:signal.rate,span:signal.span,reason,source:reason,drop:signal.observedOnly||signal.verified?null:-size,
+       type:'watch',rate:signal.rate,span:signal.span,reason,source:reason,drop:signal.observedOnly||signal.verified&&!signal.later?null:-size,
        fast:true,hot:!!rank,rank,observedOnly:!!signal.observedOnly};
      journal.push(e);
      if(age<=5000&&!signal.quiet)alertSound.notify([e]);
@@ -305,5 +319,5 @@ const FastRisk=(()=>{
    return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
  function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
- return {configure,detect,sample,recovered,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
 })();

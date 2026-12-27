@@ -11,7 +11,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.clock.pauseAt(new Date('2026-12-22T02:00:01Z'));
   await p.route('**/*',r=>{
    const u=new URL(r.request().url()),file=u.pathname.slice('/resonance/'.length)||'index.html';
-   if(u.origin==='https://radar.test'&&['index.html','history/index.json','history/2026-12-22.json.gz'].includes(file))
+   if(u.origin==='https://radar.test'&&['index.html','history/index.json','history/2026-12-22.json.gz','history/2026-12-21.json.gz'].includes(file))
      return r.fulfill({path:path.join(root,file),contentType:file.endsWith('html')?'text/html; charset=utf-8':file.endsWith('gz')?'application/octet-stream':'application/json'});
    return r.abort()
   });
@@ -75,6 +75,14 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await click('[data-step="3"]');await click('#events '+second);
   assert.equal(await read('#moment'),'09:48:18');assert.match(await read('#relay'),/海能达[\s\S]*吉大正元/);
   await click('#clearFlash');await snap('.chartWorkspace','archive');
+  await p.goto(base+'?date=2026-12-21&at=09:30:15');await tick(1000);
+  await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
+  await click('[data-theme="算力与半导体"]');await click('#scope [data-scope="3"]');
+  const board=await read('#events');
+  assert.match(board,/09:30:14\s+核心急跌\s+百傲化学/);
+  assert.match(board,/09:30:15\s+核心急涨\s+顺灏股份/);
+  assert(!board.includes('09:30:18'));
+  assert.match(await read('#riskList'),/百傲化学[\s\S]{0,30}09:30:14/);
   assert.deepEqual(errors,[]);
   console.log('Leader, follow-through, independent edits, cross-group jump, replay, dated tape and mobile layout passed.')
  }finally{await browser.close()}

@@ -90,13 +90,14 @@ function createSpotlight(onMount){
    if(risk)el.dataset.risk=risk;
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
-   const heading=rank===4?x.label+' · 严重警告':x.label+(risk?' · 风险':'');
+   const heading=rank===4?x.label+' · 严重警告':e.later?(e.planLabel||'盘中异动')+' · 补查':x.label+(risk?' · 风险':'');
    if(e.type==='cycle')el.classList.add('cycleNotice');
    el.innerHTML='<div class="flashTop">'+icon(risk?'warning':'pulse',15)+'<b>'+heading+'</b><time>'+esc(e.time)+'</time></div>'+
      '<div class="flashBody"><div class="flashMeta"><strong>'+esc(e.kind)+'</strong><span>'+esc(e.type==='velocity'?e.span+' 秒涨速':x.area)+'</span></div>'+
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
-     (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
+     (e.later?'<div class="flashReason">触发后 '+esc(e.later.time)+' 报 '+e.later.price.toFixed(2)+' 元</div>':
+       e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
      (e.burst?'<div class="rateDetail burstMetric"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
      (e.drawdown?'<div class="rateDetail drawdownMetric"><span>持仓回撤</span>−'+e.drawdown.toFixed(2)+'%</div>':'')+
      (e.type==='cycle'||e.type==='guard'||e.type==='watch'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');

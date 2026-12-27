@@ -57,47 +57,53 @@ const ThemeRisk=(()=>{
    if(g.out)add(g,i,g.out)
  }
  const follows=(p,b,dir)=>dir*(p-b)>=.02-eps&&dir*Three.pct(p,b)>=Relay.follow-eps;
+ function quote(r,i,t){
+   if(t<Three.at(i))return Three.observedAt(r,i,t);
+   return observed(r,i)?{price:r.p[i],last:at(r,i)}:null
+ }
  function startWatch(g,e,i,end,wait){
    const lead=g.cores.find(r=>r.code===e.c),start=Three.toSec(e.time);
    const k=Three.index(Three.hms(start-e.span),true);
-   if(!lead||!observed(lead,k)||!observed(lead,i)||k<=Three.mid&&i>Three.mid)return null;
-   const base=lead.p[k],price=lead.p[i],dir=e.kind==='核心急跌'?-1:1;
+   if(!lead||!observed(lead,k)||k<=Three.mid&&i>Three.mid)return null;
+   const base=e.basePrice??lead.p[k],price=e.triggerPrice??quote(lead,i,start)?.price,dir=e.kind==='核心急跌'?-1:1;
    if(!((price-base)*dir>0))return null;
    const weak=dir>0&&(Number.isFinite(lead.v[k])&&lead.v[k]<=-2+eps||movement(g.rows,k,end)?.flag==='同步回落');
    const rear=[];
    for(const r of g.rear){
-     if(!observed(r,k)||!observed(r,i))continue;
+     const q=quote(r,i,start);
+     if(!observed(r,k)||!q)continue;
      // Retain simultaneous moves. A rear stock bouncing off a low that
      // still meets the decline threshold must not count on both sides.
-     const before=r.p[k],current=r.p[i];
+     const before=r.p[k],current=q.price;
      rear.push({r,before,current,peak:current,initial:follows(current,before,1)?1:follows(current,before,-1)?-1:0})
    }
    const total=g.rear.length,minimum=Math.max(2,Math.ceil(total/2));
    return {lead,start,last:start,dir,weak,base,peak:price,half:(price+base)/2,rear,total,minimum,
      needed:Math.max(2,Math.ceil(total/3)),wait:dir<0?Relay.windowSec:wait}
  }
- function evidence(w,i,after){
-   const known=observed(w.lead,i)&&at(w.lead,i)>=after;
-   let n=0,up=0,down=0,time=known?at(w.lead,i):0;
+ function evidence(w,i,after,now){
+   const lead=quote(w.lead,i,now),known=!!lead&&lead.last>=after;
+   let n=0,up=0,down=0,time=known?lead.last:0;
    for(const peer of w.rear){
      const {r,before,current,initial}=peer;
-     if(!observed(r,i)||at(r,i)<after)continue;
-     n++;time=Math.max(time,at(r,i));
-     const p=r.p[i];
-     if(w.dir>0)peer.peak=Math.max(peer.peak,p,r.extra?.get(i)?.high||0);
+     const q=quote(r,i,now);
+     if(!q||q.last<after)continue;
+     n++;time=Math.max(time,q.last);
+     const p=q.price;
+     if(w.dir>0)peer.peak=Math.max(peer.peak,p);
      const faded=w.dir>0&&Relay.gaveBack(p,initial>0?before:current,peer.peak);
      if(initial&&follows(p,before,initial)){
        if(initial<0)down++;else if(!faded)up++
      }else if(!faded&&follows(p,current,1))up++;
      else if(follows(p,current,-1))down++
    }
-   if(known&&w.dir>0)w.peak=Math.max(w.peak,w.lead.p[i],w.lead.extra?.get(i)?.high||0);
-   const held=known&&(w.lead.p[i]-w.half)*w.dir>=-eps&&!(w.dir>0&&Relay.gaveBack(w.lead.p[i],w.base,w.peak));
+   if(known&&w.dir>0)w.peak=Math.max(w.peak,lead.price);
+   const held=known&&(lead.price-w.half)*w.dir>=-eps&&!(w.dir>0&&Relay.gaveBack(lead.price,w.base,w.peak));
    const unknown=!known||n<w.minimum;
    // Even a sample covering half the group can be inconclusive if all
    // missing rear names together could still supply the required breadth.
    const ambiguous=w.dir>0&&held&&up<w.needed&&up+w.total-n>=w.needed;
-   return {n,up,down,held,unknown,ambiguous,time,ok:!unknown&&held&&up>=w.needed}
+   return {n,up,down,held,known,unknown,ambiguous,time,ok:!unknown&&held&&up>=w.needed}
  }
  // Progress is descriptive only. In particular the 15/30 second checks
  // do not emit a second alert or change the user's confirmation window.
@@ -139,9 +145,9 @@ const ThemeRisk=(()=>{
    if(g.bad?.kind!==kind)emit(g,i,now,risk,events);
    g.bad=risk;g.reference=w;g.recovered=null
  }
- function repair(g,i,now,end,wait,events){
-   const e=g.starts.get(i);
-   if(e&&Three.toSec(e.time)<=now){
+ function repair(g,i,now,end,wait,events,final){
+   const e=g.starts.get(now);
+   if(e){
      const w=startWatch(g,e,i,end,wait);
      if(w)g.watches.push(w)
    }
@@ -153,11 +159,12 @@ const ThemeRisk=(()=>{
      // A blank observation window is not proof that the rear did not
      // participate. Allow one missed poll, not an entire feed outage.
      if(now>due+6){g.watches.splice(n--,1);continue}
-     const proof=evidence(w,i,now>=due?due:w.start);
+     const proof=evidence(w,i,now>=due?due:w.start,now);
      const tick=proof.unknown?now:Math.min(now,proof.time);
      if(tick-w.last>6)w.invalid=true;
      if(w.invalid)proof.unknown=true;
      progress(g,w,i,tick,proof);
+     if(w.dir<0&&proof.known&&!proof.held){g.watches.splice(n--,1);continue}
      if(proof.unknown){
        w.falling=null;
        if(w.invalid&&tick>=due)g.watches.splice(n--,1);
@@ -166,7 +173,6 @@ const ThemeRisk=(()=>{
      w.last=tick;
      if(w.dir<0){
        // A fresh selloff needs a fresh lead after the old one reverses.
-       if(!proof.held){g.watches.splice(n--,1);continue}
        accelerate(g,w,i,tick,proof,events)
      }else if(proof.held&&!proof.ambiguous&&proof.down>=w.minimum&&proof.up<w.needed)w.falling??=tick;
      else w.falling=null;
@@ -176,19 +182,19 @@ const ThemeRisk=(()=>{
      }
    }
    if(g.crash){
-     const w=g.fall,p=evidence(w,i,w.start);
+     const w=g.fall,p=evidence(w,i,w.start,now);
      const uncertain=p.unknown||p.held&&p.down<w.minimum&&p.down+w.total-p.n>=w.minimum;
      if(uncertain||p.held&&p.down>=w.minimum)g.easing=null;
      else g.easing??=p.time;
      if(g.easing!=null&&p.time-g.easing>=15)g.crash=g.fall=null;
-     else add(g,i,{...g.crash,unknown:uncertain,reason:g.crash.reason+(g.easing!=null?' · 缓解待确认':'')})
+     else if(final)add(g,i,{...g.crash,unknown:uncertain,reason:g.crash.reason+(g.easing!=null?' · 缓解待确认':'')})
    }
    if(!g.bad)return;
-   const proof=evidence(g.reference,i,g.reference.start);
+   const proof=evidence(g.reference,i,g.reference.start,now);
    if(!proof.ok)g.recovered=null;
    else g.recovered??=proof.time;
    if(g.recovered!=null&&proof.time-g.recovered>=15){g.bad=g.reference=null;return}
-   add(g,i,{...g.bad,unknown:proof.unknown||proof.ambiguous,reason:g.bad.reason+(proof.ok?' · 跟随恢复待确认':'')})
+   if(final)add(g,i,{...g.bad,unknown:proof.unknown||proof.ambiguous,reason:g.bad.reason+(proof.ok?' · 跟随恢复待确认':'')})
  }
  function compile(market,flows,config={}){
    const gap=config.gap>0?+config.gap:1.5,wait=config.wait>0?+config.wait:60;
@@ -198,7 +204,7 @@ const ThemeRisk=(()=>{
      if(!rows)continue;
      const flow=flows?.groups?.get(theme),cores=flow?.cores||[],states=[],progress=[],starts=new Map();
      // Relay events' i values may refer to a coarser display clock.
-     for(const e of flow?.events||[])if(e.kind==='核心急涨'||e.kind==='核心急跌')starts.set(Three.index(e.time,true),e);
+     for(const e of flow?.events||[])if(e.kind==='核心急涨'||e.kind==='核心急跌')starts.set(Three.toSec(e.time),e);
      const coreIds=new Set(cores.map(r=>r.code));
      const rear=rows.filter(r=>!coreIds.has(r.code));
      groups.set(theme,{states,progress});
@@ -220,7 +226,8 @@ const ThemeRisk=(()=>{
          for(const p of g.pairs)p.start=null
        }
        split(g,i,now,end,gap,events);
-       repair(g,i,now,end,wait,events)
+       if(g.watches.length||g.crash||g.bad||g.starts.has(now)||g.starts.has(now-1)||g.starts.has(now-2))
+         for(const t of Relay.moments(g.rows,i,now))repair(g,i,t,end,wait,events,t===now)
      }
    }
    return {groups,events}

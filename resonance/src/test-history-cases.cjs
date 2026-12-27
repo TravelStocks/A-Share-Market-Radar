@@ -8,7 +8,7 @@ const mem=new Map(),localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k
 const names=data('stock-names.json'),seed=data('review-seed.json'),reviews=data('review-history.json');
 const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource}=new Function('localStorage','STOCK_NAMES','Date',code+
   ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource}')(localStorage,names,class extends Date{static now(){return Date.parse('2099-01-01')}});
-const proofs=[];
+const proofs=[],leaderProofs=[];
 const focus=['000158','002261','600410','002467'],cases=[];
 const days=data('../history/index.json');
 for(const item of days){
@@ -43,6 +43,19 @@ for(const item of days){
    const prev=changes.findLast(([at])=>at<=t);
    if(t>=46800&&!(prev?.[0]>=46800))return null;
    return prev?.[1]??l.open??l.p?.[0]??null
+ }
+ for(const e of flows.events){
+   if(!['核心急涨','核心急跌'].includes(e.kind)||!tape.stocks[e.c]?.length)continue;
+   const at=Three.toSec(e.time),start=at-e.span,from=rawPrice(e.c,start),to=rawPrice(e.c,at);
+   assert.equal(from,e.basePrice);
+   assert.equal(to,e.triggerPrice);
+   assert(e.span>=12&&e.span<=18);
+   assert(tape.stocks[e.c].some(([t,p])=>t===at&&p===to)||at===54000&&s.lines[e.c].p?.[241]===to,
+     'signal without an actual trade at '+day+' '+e.c+' '+e.time);
+   assert(Math.abs(e.rate-100*(to-from)/from)<1e-8);
+   assert(Math.abs(e.rate)>=.8-1e-8&&Math.abs(to-from)>=.03-1e-8);
+   leaderProofs.push({day,theme:e.theme,code:e.c,name:e.name,kind:e.kind,time:e.time,start:Three.hms(start),
+     from,to,rate:e.rate,span:e.span,grid:Three.hms(Three.at(Three.index(e.time,true)))})
  }
  const follow=PhaseReview.compile(m,normal,phases.events.concat(normal.events),'15:00:00');
  for(const entry of follow){
@@ -191,8 +204,10 @@ opt.remember('分笔核对',{day,time:'10:00:01',code:'000158',stage:'fall',obse
 opt.remember('分笔核对',{day,time:'10:00:05',code:'000158',stage:'rise',observedOnly:false});
 assert.deepEqual(Discipline.get(day,'分笔核对',false).lock,{day,time:'10:00:01',code:'000158',stage:'fall',observedOnly:false});
 if(process.env.RADAR_SHOTS){
+ fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'leader-evidence.json'),JSON.stringify(leaderProofs,null,2));
  fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'dated-cases.json'),JSON.stringify(cases,null,2));
  fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'phase-evidence.json'),JSON.stringify(proofs,null,2))
 }
+console.log('Leader times verified against real dated trades',leaderProofs.length,'off grid',leaderProofs.filter(x=>x.time!==x.grid).length);
 console.log('Date-bounded theme signals verified against raw price changes',proofs.length);
 console.log('Dated coverage, replay, limit timestamps, same-day lock, next session and archive isolation passed.');

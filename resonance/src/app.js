@@ -158,22 +158,31 @@ function snapshotQuotes(){
  if(reviewMode)for(const g of watchGroups)for(const r of g.stocks)codes.add(r.code);
  for(const c of codes){
    const line=s.lines[c];
-   if(line?.time)lastQuotes.set(c,{time:line.time,price:line.time>='15:00:00'?line.p?.[241]:line.tick?.price})
+   if(line?.time)lastQuotes.set(c,{time:line.time,price:line.time>='15:00:00'?line.p?.[241]:line.tick?.price,
+     repair:line.repair})
  }
 }
 function freshMoves(){
- // Only advancing quotes can alert. Late minute backfills cannot.
+ // A repaired negative may have already reversed by the next snapshot.
+ // Require a new timed print on the affected stock, not a minute fill.
  const before=lastQuotes;
  snapshotQuotes();
  if(!before)return [];
- const relay=flows?.events.filter(e=>[e.c,...(e.followers||[]).map(r=>r.code)].some(c=>{
-   const prev=before.get(c),next=lastQuotes.get(c);
-   return prev&&e.time>prev.time&&e.time===next?.time&&(next.price-prev.price)*e.dir>0
- }))||[];
- return relay.concat(cache.velocity.events.filter(e=>{
-   const prev=before.get(e.c),next=lastQuotes.get(e.c);
-   return prev&&e.time>prev.time&&e.time===next?.time&&(next.price-prev.price)*e.rate>0
- }))
+ const moves=[];
+ for(const list of [flows?.events||[],cache.velocity.events])for(const e of list){
+   const direction=e.type==='relay'?e.dir:e.rate;
+   let advanced=false,repairedAt=0;
+   for(const c of [e.c,...(e.followers||[]).map(r=>r.code)]){
+     const prev=before.get(c),next=lastQuotes.get(c);
+     if(!prev||!next)continue;
+     if(e.time>prev.time&&e.time===next.time&&(next.price-prev.price)*direction>0)advanced=true;
+     const repair=next.repair;
+     if(direction<0&&repair&&repair!==prev.repair&&repair.times.includes(e.time))
+       repairedAt=Math.max(repairedAt,repair.received)
+   }
+   if(repairedAt||advanced)moves.push(repairedAt?{...e,repairedAt}:e)
+ }
+ return moves
 }
 function notify(e){
  if(historical)return;
@@ -225,12 +234,23 @@ function announce(){
    const line=s.lines[e.c];
    const limit=e.hot?line?.down:signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
    const change=e.change??Model.pct(e.price||limit,line?.base);
-   alerts.push({...e,market,change})
+   const later=e.repairedAt&&line?.tick?.time>e.time&&['核心急跌','快速下杀','持仓回撤'].includes(e.kind)?
+     line.tick:null;
+   const role=later&&PlanMonitor.guarded.get(e.c);
+   alerts.push({...e,market,change,...(later?{later,planLabel:role?(role.planLabel||'交易计划'):e.planLabel}:{})})
  }
  if(!alerts.length)return;
  RiskRail.remember(alerts);
- FastRisk.announced(alerts);
- presentAlerts(alerts)
+ // Keep each affected theme on the rail. One core on several ladders
+ // still has just one price, one visible warning and one delivery time.
+ const drops=new Map();
+ for(const e of alerts)if(e.kind==='核心急跌'){
+   const key=e.c+'/'+e.time;
+   if(!drops.has(key)||e.theme===theme)drops.set(key,e)
+ }
+ const notices=alerts.filter(e=>e.kind!=='核心急跌'||drops.get(e.c+'/'+e.time)===e);
+ FastRisk.announced(notices);
+ presentAlerts(notices)
 }
 function report(p){
  info=p;if(!s)return;
@@ -263,7 +283,8 @@ function rebuild(data){
    cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day));
    return cycle
  });
- if(!historical)stream.guard(s.day,PlanMonitor.guarded);
+ if(!historical)stream.guard(s.day,PlanMonitor.guarded,
+   cycle?[...cycle.groups.values()].flatMap(g=>g.monitors.map(r=>r.code)):[]);
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
@@ -307,7 +328,8 @@ function calculate(){
  const color=new Map();let k=0;
  for(const r of sets.flat()){if(!color.has(r.code))color.set(r.code,palette[k++%palette.length]);r.color=color.get(r.code)}
  const stats=sets.map(rs=>timeline.stat(rs,max));
- const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus);
+ const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus,
+   historical?historical.tape:TRADE_TAPE);
  const signals=timeline.signals(sets,stats,max);
  if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
  cache={sets,stats,velocity,signals};
@@ -721,7 +743,7 @@ document.addEventListener('keydown',e=>{
    else{stop();seek=null;pin='';render()}
  }
 });
-const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample,FastRisk.recovered);
+const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample,FastRisk.recovered,FastRisk.turn);
 function viewArchive(record){
  FastRisk.clear();
  stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;highFirst();

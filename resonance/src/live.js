@@ -1,5 +1,5 @@
 /* One browser tab samples public pools and quotes. No request is a trade. */
-function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
+function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const {clock,idx,index,times,eq}=Model;
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
  const pending=new Set(),lastFetch=new Map(),preferred=new Set(),tradeFetch=new Map();
@@ -8,7 +8,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
- let protectedDay='',protectedCodes=[],inspectDay='',inspectCodes=[];
+ let protectedDay='',protectedCodes=[],coreCodes=[],inspectDay='',inspectCodes=[];
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -208,6 +208,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    l.repair={times:filled,received};
    schedule(true);
    if(hit)recovered(c,hit,to);
+    else if(impulse&&onTurn){
+      // Use only the prints accepted above, never a rejected same-second
+      // conflict or an undated high/low. The latest snapshot stays intact.
+      const path=ticks.filter(([t])=>filled.includes(t));
+      if(path.length&&onTurn(s,c,from,to,impulse.prev,path,received))waitForPaint()
+    }
    return true
  }
  // After a missed priority request, a replacement snapshot may already be
@@ -257,8 +263,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    };
    return finish
  }
- // Recheck near-floor names first. Only during a new theme impulse,
- // also inspect up to three leaders for a hidden adverse print.
+ // A changed daily extreme can justify a lookup, never a timestamp.
+ // Compare two valid snapshots. The closing price alone already handles
+ // a move that is still at the extreme. A small new low is not a probe.
+ function newTurn(l,prev,next){
+   const {low,high,price}=next;
+   return low>0&&low<prev.low&&low<price&&low<prev.price&&
+     (prev.price-low>=.02-1e-8&&low<=prev.price*.992+1e-8||prev.price>l.base*.95&&low<=l.base*.95)||
+     prev.high>0&&high>prev.high&&high>price&&high>prev.price&&
+     high-price>=.02-1e-8&&price<=high*.992+1e-8
+ }
+ // Two risk lookups, floor first, then holdings, plans and cores.
+ // Keep the other three places for an ongoing theme verification.
  const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),awaited=new Set();
  let probePause=0;
  function checkIntervals(before,day){
@@ -266,18 +282,25 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    if(!now.active||day!==now.day||s.day!==day||start<probePause)return;
    const candidates=urgentCodes().filter(c=>current.lines[c]?.downSeenAt);
    if(inspectDay===day)for(const c of inspectCodes)if(!candidates.includes(c))candidates.push(c);
+    const turns=new Set();
+    if(protectedDay===day)for(const c of [...protectedCodes,...coreCodes]){
+      const l=current.lines[c],prev=before.get(c);
+      if(!prev||!l?.tick||!watched.has(c)||!newTurn(l,prev,l.tick))continue;
+      turns.add(c);
+      if(!candidates.includes(c))candidates.push(c)
+    }
    for(const c of candidates){
      const prev=before.get(c),l=current.lines[c],next=l?.tick;
      if(!prev||!next||probing.has(c)||start<(probeAfter.get(c)||0))continue;
      const floor=l.downSeenAt&&l.down>0&&prev.price>l.down&&next.price>l.down&&
        (Math.min(prev.price,next.price)-l.down<=l.base*.02+1e-8||l.downSeenAt===next.time);
-     if(floor?probing.size-waveProbes.size>=2:
-       inspectDay!==day||!inspectCodes.includes(c)||probing.size>=3)continue;
+     const wave=!floor&&inspectDay===day&&inspectCodes.includes(c);
+     if(wave?waveProbes.size>=3:(!floor&&!turns.has(c))||probing.size-waveProbes.size>=2)continue;
      const from=prev.time,to=next.time,span=Three.toSec(to)-Three.toSec(from);
      if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
         to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
      const impulse=floor?null:{prev:prev.price,next:next.price};
-     if(impulse)waveProbes.add(c);
+     if(wave)waveProbes.add(c);
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
@@ -405,6 +428,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      if(q.time>='15:00:00')l.p[241]=q.price;
      else if(q.time<'09:30:00'||idx.has(q.time.slice(0,5))){
        l.tick={i,price:q.price,time:q.time};
+       if(watched.has(c)){
+         if(Number.isFinite(q.low)&&q.low>0&&q.low<=q.price&&(!lower||q.low>=lower))l.tick.low=q.low;
+         if(Number.isFinite(q.high)&&q.high>=q.price&&(!upper||q.high<=upper))l.tick.high=q.high
+       }
        (l.samples??={})[index(q.time,true)]=q.price
      }
      const tm=times[i];if(tm>maxTime)maxTime=tm;
@@ -718,8 +745,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      }
      return pending
    },
-   guard(day,plans){
+   guard(day,plans,cores=[]){
      protectedDay=day;
+     coreCodes=[...new Set(cores)];
      protectedCodes=[...plans.values()].sort((a,b)=>Number(!!b.planLabel)-Number(!!a.planLabel)).map(p=>p.code)
    },
    start(){

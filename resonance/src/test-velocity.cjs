@@ -87,4 +87,17 @@ const close=three([['14:59:50',10],['14:59:58',10.01]],{p:{241:9.85}});
 assert.equal(scan(close,Three,'14:59:58').rates[Three.last].t,53998);
 assert.equal(scan(close,Three).rates[Three.last].t,54000);
 assert.equal(scan(close,Three).events[0].time,'15:00:00');
+for(const clock of [Three,Ten,Model]){
+ const samples=three([['09:30:03',10],['09:30:06',10],['09:30:09',10],['09:30:12',10]]);
+ const edges=[['09:30:10',9.8],['09:30:11',10]];
+ for(const field of ['extra3','recentEdges']){
+   const result=scan({...samples,[field]:edges},clock,'09:30:12');
+   assert.equal(result.events.length,1);
+   assert.equal(result.events[0].time,'09:30:10');
+   assert.equal(result.events[0].kind,'快速下杀');
+   assert.equal(result.rates[clock.index('09:30:12',true)].t,34212);
+   assert.equal(scan({...samples,[field]:edges},clock,'09:30:09').events.length,0)
+ }
+ assert.equal(scan({...samples,extra3:edges,recentEdges:[['09:30:10',10]]},clock,'09:30:12').events.length,0)
+}
 console.log('Velocity 3s, legacy frames, cross-display reversals, thresholds, timing, session boundaries and tape passed.');
