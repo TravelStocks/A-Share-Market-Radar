@@ -11,6 +11,26 @@ assert.equal(age('13:00:20','11:29:58'),Infinity);
 assert.equal(age('15:00:03','14:59:12'),null);
 const lead={code:'600001',name:'测试甲',role:'中军'},other={code:'600002',name:'测试乙',role:'后排'};
 const stock={code:'600003',name:'持仓',theme:'组一',heldOnly:true,planLabel:'持仓处理计划'};
+{
+ // No seconds observed from 09:30:06 through 09:31:00. A minute-only
+ // recovery must not rewrite the clock or silently clear a holding risk.
+ for(const [initial,loss,minute,id] of [[10,9.4,9.6,'deep'],[11,10.8,11,'broken']]){
+   const line={base:10,up:11,down:9,p:[initial,minute],frames3:[initial,loss]};
+   line.frames3[21]=minute;
+   const s={day,stamp:'09:31',asof:'09:31:03',up:[],down:[],yest:[],lines:{[stock.code]:line}};
+   const plans=new Map([[stock.code,stock]]),m=Three.compile(s,false,false,null,[{title:'组一',stocks:[stock]}],[stock]);
+   const cycle=Cycle.compile(m,s,Relay.compile(m,Three,plans),Three,m.end);
+   const book=Guard.compile(m,s,plans,cycle,PlanRisk.compile(m,Three,[stock],cycle));
+   const at=i=>Guard.at(book,i,null,s.lines)[0];
+   const alarm=i=>at(i).causes.find(x=>x.id===id);
+   assert(alarm(1)&&alarm(2).unknown&&alarm(19).unknown);
+   assert(alarm(20).unknown&&at(20).missing);
+   assert.equal(at(20).lastQuote,'09:30:03');
+   assert.equal(alarm(20).since,'09:30:03');
+   assert(!alarm(21));
+   assert.equal(at(21).lastQuote,'09:31:03')
+ }
+}
 function build(lines,stocks=[lead,other],plans=[stock]){
  const titles=[{title:'组一',stocks}],roster=new Map(plans.map(p=>[p.code,p]));
  const s={day,prevDay:'2026-12-21',stamp:'09:33',up:[],down:[],yest:[],lines:{}};

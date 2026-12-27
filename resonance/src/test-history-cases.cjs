@@ -74,13 +74,27 @@ for(const item of days){
    assert(phases.groups.get(q).events.some(e=>e.time==='09:30:39'&&e.kind==='回流启动'));
    assert.deepEqual(status,['tape','tape','tape','tape']);
    assert.equal(hits[0],'14:16:42');assert.deepEqual(lockTimes,['14:16:42','14:16:42'])
-   assert.deepEqual(trio.slice(0,3).map(e=>[e.kind,e.time]),[['水下修复','09:34:27'],['回流启动','09:49:48'],['强回流','09:50:06']]);
+   assert.deepEqual(trio.slice(0,5).map(e=>[e.kind,e.time]),[['水下修复','09:34:27'],['核心回落','09:34:51'],
+     ['回流启动','09:49:48'],['强回流','09:50:06'],['题材分歧','09:50:39']]);
+   const [bounce,firstDrop,restart,strong,split]=trio;
+   assert.equal(firstDrop.focus,'000158');
+   assert.match(firstDrop.reason,/常山北明 9 秒 -1\.36%/);
+   assert.match(split.reason,/华胜天成 \+1\.70%、常山北明 -0\.84%/);
+   const hwPhase=phases.groups.get(hw);
+   assert(restart.recovering&&!strong.recovering);
+   assert(hwPhase.reversals[Three.index('09:50:00')]);
+   assert(!hwPhase.reversals[Three.index('09:50:03')]);
    assert(trio.some(e=>e.kind==='题材分歧'&&e.time==='09:53:18'));
-   assert.deepEqual(new Set(trio[2].leaders.map(r=>r.code)),new Set(focus.slice(0,3)));
+   const turn=trio.find(e=>e.kind==='核心回落'&&e.time==='09:51:48');
+   assert.equal(turn?.focus,'000158');
+   assert.equal(m.byCode.get(turn.focus).p[turn.i-5],17.98);
+   assert.equal(m.byCode.get(turn.focus).p[turn.i],17.83);
+   assert.match(turn.reason,/常山北明 15 秒 -0\.83%/);
+   assert.deepEqual(new Set(strong.leaders.map(r=>r.code)),new Set(focus.slice(0,3)));
    // Assertions below use later observations only for evaluation.
    // They must never enter the trigger criteria.
-   assert(focus.slice(0,3).every(c=>m.byCode.get(c).p[trio[0].i+20]<m.byCode.get(c).p[trio[0].i]));
-   assert(focus.slice(0,3).every(c=>m.byCode.get(c).p[trio[1].i+20]>m.byCode.get(c).p[trio[1].i]));
+   assert(focus.slice(0,3).every(c=>m.byCode.get(c).p[bounce.i+20]<m.byCode.get(c).p[bounce.i]));
+   assert(focus.slice(0,3).every(c=>m.byCode.get(c).p[restart.i+20]>m.byCode.get(c).p[restart.i]));
  }
  const row={day,groups:groups.length,hw,status,hits,lock:lockTimes[0],quantum:events.map(e=>[e.kind,e.time]),
    signals:trio.map(e=>[e.kind,e.time]),phases:phases.events.map(e=>[e.theme,e.kind,e.time])};

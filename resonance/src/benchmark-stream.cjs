@@ -9,13 +9,17 @@ const {Three,Discipline}=new Function(read('model.js')+'\n'+read('discipline.js'
 const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review-history.json'));
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
-const fault=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial'].includes(fault),'choose --stall or --partial');
+const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
+assert(['','stall','partial','confirm'].includes(mode),'choose --stall, --partial or --confirm');
+const fault=mode==='confirm'?'stall':mode;
 const selected=process.argv.slice(2).find(s=>!s.startsWith('--'));
 const cases=[
  ['2026-12-22','09:32:03','量子科技','集体退潮','二六三'],
+ ['2026-12-25','09:34:51','华为算力','核心回落'],
  ['2026-12-25','09:49:48','华为算力','回流启动'],
  ['2026-12-25','09:50:06','华为算力','强回流'],
+ ['2026-12-25','09:50:39','华为算力','题材分歧'],
+ ['2026-12-25','09:51:48','华为算力','核心回落'],
  ['2026-12-25','09:53:18','华为算力','题材分歧'],
  ['2026-12-25','14:16:42','华为算力','周期禁做','常山北明']
 ];
@@ -71,14 +75,14 @@ async function run(browser,[day,time,theme,kind,stock]){
        constructor(...params){super(...(params.length?params:[now()]))}
        static now(){return now()}
      };
-     const log=window.bench={calls:[],repairs:[],errors:[]};
+     const log=window.bench={calls:[],repairs:[],errors:[],strongShown:false};
      const fetch=window.fetch.bind(window);
      window.fetch=async(url,opts)=>{
        if(fault==='stall'&&log.failure&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          const data=(trades[c]||[]).filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
-         log.repairs.push({c,at,rows:data.length});
+         log.repairs.push({c,at,rows:data.length,hasTarget:(trades[c]||[]).some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
          await new Promise(resolve=>setTimeout(resolve,140));
          return Response.json({code:0,data:{date:day.replaceAll('-',''),code:sym,data}})
        }
@@ -89,7 +93,7 @@ async function run(browser,[day,time,theme,kind,stock]){
        const rows=[],syms=String(url).split('=')[1].split(',');
        // Remove the decisive print, e.g. the first move through +3%
        // rather than a laggard that was already below -3% last poll.
-       const focus=kind==='集体退潮'?'002467':kind==='题材分歧'?'600410':'000158';
+       const focus=kind==='集体退潮'?'002467':kind==='题材分歧'&&new RealDate(goal+28800000).toISOString().slice(11,19)==='09:53:18'?'600410':'000158';
        const inject=fault&&slots===0&&syms.some(sym=>sym.slice(2)===focus)&&!log.failure;
        if(inject)log.failure=fault;
        for(const sym of syms){
@@ -114,6 +118,12 @@ async function run(browser,[day,time,theme,kind,stock]){
        return new Response(rows.join('\n'))
      };
      document.addEventListener('DOMContentLoaded',()=>{
+       // Include even transient positives on the main chart or notice stack.
+       const track=new MutationObserver(()=>{
+         if(document.querySelector('#phaseState b')?.textContent==='强回流'||
+           document.querySelector('#flashes [data-kind="强回流"]'))log.strongShown=true
+       });
+       for(const id of ['phaseState','flashes'])track.observe(document.getElementById(id),{childList:true,subtree:true});
        for(const [id,word] of [['phaseState',kind],['fastLine',stock]]){
          if(!word)continue;
          const el=document.getElementById(id);
@@ -136,7 +146,11 @@ async function run(browser,[day,time,theme,kind,stock]){
      })
    },{...fixture(day,time),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault});
    await p.goto(base);await p.locator('[data-theme="'+theme+'"]').click();
-   await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:10800}).catch(()=>{});
+   const incomplete=mode==='confirm'&&kind==='强回流';
+   if(incomplete){
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received>5200),null,{timeout:13000});
+     await p.waitForTimeout(500)
+   }else await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:10800}).catch(()=>{});
    const result=await p.evaluate(()=>({...window.bench,phase:document.getElementById('phaseState').innerText,
      mode:document.getElementById('state').innerText}));
    assert.deepEqual(errors,[]);
@@ -149,12 +163,25 @@ async function run(browser,[day,time,theme,kind,stock]){
      if(fault==='stall'){
        assert(bad.aborted-bad.poll>=840&&before.poll>=bad.aborted);
        assert(before.slots>=1,'the replacement reads the newer market snapshot')
-       assert(result.repairs.length<=3);
+       assert(result.repairs.length<=5);
+       assert.equal(new Set(result.repairs.map(x=>x.c)).size,result.repairs.length);
        if(kind==='题材分歧'){
-         assert.equal(result.repairs.length,3);
+         for(const c of ['000158','002261','600410'])assert(result.repairs.some(x=>x.c===c));
          assert(result.phaseState?.caption.includes(time),'recover the one-slot split at its original timestamp')
        }
      }else assert.equal(before.requested,1,'only the dropped symbol should be requested again')
+   }
+   if(mode==='confirm'){
+     for(const c of ['000158','002261','600410']){
+       const part=result.repairs.find(r=>r.c===c);
+       assert(part,'each core must be checked');
+       assert.equal(part.hasTarget,!incomplete||c!=='600410','use only dated price changes');
+     }
+     if(incomplete){
+       assert(!result.phaseState&&!result.strongShown,'do not infer sustained strength from an unchanged prior price');
+       assert.doesNotMatch(result.phase,/强回流/);
+       return {day,time,kind,withheld:true,...result}
+     }
    }
    for(const entry of stock?[result.fastLine,result.phaseState]:[result.phaseState]){
      assert(entry&&entry.submitted>=before.received,'no missing, stale or future signal for '+kind);
@@ -162,6 +189,11 @@ async function run(browser,[day,time,theme,kind,stock]){
    }
    if(kind==='强回流'||kind==='回流启动')for(const name of ['常山北明','拓维信息','华胜天成'])assert(result.phaseState.caption.includes(name));
    if(kind==='周期禁做')assert.match(await p.locator('#cycleBar').innerText(),/当日锁定/);
+   if(kind==='核心回落'){
+     assert.match(result.phaseState.caption,time==='09:34:51'?/常山北明 9 秒 -1\.36%/:/常山北明 15 秒 -0\.83%/);
+     assert(await p.locator('#riskList [data-kind="核心回落"]').count()>0)
+   }
+   if(kind==='回流启动')assert.match(result.phaseState.caption,/回落风险未解除/);
    if(kind==='集体退潮')assert.match(await p.locator('#cycleBar').innerText(),/仓位＜2成/);
    return {day,time,kind,...result}
  }finally{await p.close()}
@@ -171,10 +203,10 @@ async function run(browser,[day,time,theme,kind,stock]){
  const results=[];
  try{
    for(const item of cases)if((!selected||selected===item[1])&&
-      (fault!=='stall'||!['回流启动','强回流'].includes(item[3]))){
+      (fault!=='stall'||['回流启动','强回流'].includes(item[3])===(mode==='confirm'))){
      try{results.push(await run(browser,item))}catch(e){console.error(e);process.exitCode=1}
    }
    assert(results.length,'no benchmark scenarios ran');
-   if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'stream'+(fault?'-'+fault:'')+'.json'),JSON.stringify(results,null,2))
+   if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'stream'+(mode?'-'+mode:'')+'.json'),JSON.stringify(results,null,2))
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

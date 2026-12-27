@@ -5,6 +5,7 @@ function signalStyle(kind){
    case '逼近跌停':case '触跌停已撬':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
    case '题材分歧':return {tone:'amber',rank:2,ms:7000,risk:'slide'};
+   case '核心回落':return {tone:'down',rank:3,ms:8500,risk:'rush'};
    case '水下修复':return {tone:'blue',rank:1,ms:3000};
    case '强回流':return {tone:'up',rank:3,ms:6500};
    case '回流启动':case '题材启动':return {tone:'up',rank:2,ms:4500};
@@ -118,7 +119,8 @@ function createSpotlight(onMount){
    if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
    const batch=new Map();
    for(const e of events){
-     const id=e.type==='cycle'?'cycle/'+e.theme:e.type==='watch'&&!e.c?e.kind+'/'+e.theme:e.c||e.kind,style=signalStyle(e.kind);
+     const id=e.type==='cycle'?'cycle/'+e.theme:e.type==='watch'&&!e.c?e.kind+'/'+e.theme:e.c||e.kind;
+     const style=e.recovering?{tone:'amber',rank:1,ms:4500}:signalStyle(e.kind);
      const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.

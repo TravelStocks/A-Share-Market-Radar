@@ -30,6 +30,22 @@ function input(env,end,fn,past=false){
 }
 {
  const x=rig();
+ const shock=(j,i)=>i<5?10:i<7||j!==0?10.5:i<10?10.05:i===12?null:10.3;
+ input(x,6,shock);
+ const batch=input(x,7,shock),drop=batch.find(e=>e.kind==='核心回落');
+ assert.equal(drop?.time,'09:30:21');
+ assert.match(drop.reason,/关联持仓 样本5.*样本0 3 秒 -4\.29%/);
+ assert.equal(drop.planLabel,'关联持仓');
+ assert(!x.RiskWatch.showCycle({kind:'回流观察',slot:7,theme:'甲'}));
+ assert(!input(x,7,shock).some(e=>e.kind==='核心回落'));
+ input(x,19,shock);
+ const risk=i=>x.RiskWatch.extra(held.code,['甲'],i).find(r=>r.label==='核心回落');
+ assert(risk(12)?.unknown);
+ assert.equal(risk(17)?.since,'09:30:21');
+ assert(!risk(18));
+}
+{
+ const x=rig();
  const price=(j,i)=>j?10:i<5?9.7:9.8;
  const late=(j,i)=>!j&&i>=25?null:price(j,i);
  assert.equal(input(x,24,price).length,0);

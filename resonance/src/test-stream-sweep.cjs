@@ -78,7 +78,8 @@ function audit(entry){
    result.phases=phases.events.map(e=>[e.theme,e.kind,e.time]);
    if(day==='2026-12-22'||day==='2026-12-25'){
      const expected=day==='2026-12-22'?[['集体退潮','09:32:03','量子科技']]:
-       [['回流启动','09:49:48','华为算力'],['强回流','09:50:06','华为算力'],['题材分歧','09:53:18','华为算力']];
+       [['核心回落','09:34:51','华为算力'],['回流启动','09:49:48','华为算力'],['强回流','09:50:06','华为算力'],
+        ['题材分歧','09:50:39','华为算力'],['核心回落','09:51:48','华为算力'],['题材分歧','09:53:18','华为算力']];
      for(const [kind,time,theme] of expected){
        const found=(kind==='集体退潮'?normal.events:phases.events).find(e=>e.theme===theme&&e.kind===kind&&
          Three.toSec(e.time)-Three.toSec(time)===(3-offset)%3);

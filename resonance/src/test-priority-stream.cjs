@@ -63,6 +63,26 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,get peak(){return peak}}
 }
 async function main(){
+ for(const current of [true,false]){
+   const x=rig({wait:15000,delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,
+     stamp:at=>at===6850?7000:at});
+   await x.until(5900);
+   x.stream.prefer(watched.slice(0,6));
+   // The plan is listed first, the holding is off chart and would fall
+   // outside the first 80. Only the active session is allowed to reorder.
+   const book=[watched[7],watched[8],{...watched.at(-1),planLabel:'持仓处理计划'}];
+   x.stream.guard(current?day:priorDay,new Map(book.map(p=>[p.code,p])));
+   const repairs=[];
+   x.feeds.recent=async(code,day)=>{
+     repairs.push(code);return {code,day,points:[[time(6000),9]]}
+   };
+   await x.until(8000);
+   const chart=watched.slice(0,3).map(r=>r.code);
+   assert.deepEqual(repairs,current?[...chart,tail,watched[7].code]:chart);
+   assert.equal(x.stream.session.lines[tail]?.repair!=null,current);
+   assert.deepEqual(x.collisions,[]);
+   x.stream.stop()
+ }
  for(const mode of ['ok','expired','stopped','bad-date','bad-code','no-boundary','bad-price']){
    const x=rig({wait:15000,delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,
      stamp:at=>at===6850?7000:at,omit:(c,at)=>mode==='no-boundary'&&at===6850&&c===leader});

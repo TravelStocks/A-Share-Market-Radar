@@ -8,6 +8,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
+ let protectedDay='',protectedCodes=[];
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -140,21 +141,23 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  // After a missed priority request, a replacement snapshot may already be
  // past a brief split or floor. In parallel, ask for actual prints on at
- // most three selected priority names. Accept only the bounded hole between
+ // most three chart names and two additional holdings/plans. Accept only the bounded hole between
  // two valid quotes. Do not change quote time or fabricate flat samples.
  function recoverPrints(missing,day){
    if(!Feeds.recent||day!==s.day||!clock().active)return;
    const current=s,id=epoch,selected=new Set(missing);
-   const codes=urgentCodes().filter(c=>selected.has(c)&&preferred.has(c)&&current.lines[c]?.time);
+   const eligible=c=>{
+     if(!selected.has(c)||!watched.has(c)||!current.lines[c]?.time)return false;
+     const base=Three.toSec(current.lines[c].time),age=Three.toSec(clock().time)-base;
+     return base>=34200&&(base<41400||base>=46800&&base<53820)&&age>=Three.step&&age<=12
+   };
+   const codes=urgentCodes().filter(c=>preferred.has(c)&&eligible(c)).slice(0,3);
+   if(protectedDay===day)codes.push(...protectedCodes.filter(c=>!codes.includes(c)&&eligible(c)).slice(0,2));
+   if(!codes.length)return;
    const start=Date.now();
    let pendingSave=false;
-   const tasks=codes.slice(0,3).map(async c=>{
+   const tasks=codes.map(async c=>{
      const l=current.lines[c],from=l.time;
-     const base=Three.toSec(from);
-     if(base<34200||base>=41400&&base<46800||base>=53820)return;
-     // A single delayed response must not cause an unbounded backfill.
-     const age=Three.toSec(clock().time)-base;
-     if(age<Three.step||age>12)return;
      try{
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500)return;
@@ -391,7 +394,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    s={day,prevDay:'',up:[],yest:[],down:[],lines:{},stamp:'',log:[]};
    quoteTime='';yTry=0;nextConceptCheck=0;slow=0;network=false;
  }
- const urgentCodes=()=>[...urgent].filter(c=>watched.has(c));
+ const urgentCodes=()=>[...new Set([...(protectedDay===clock().day?protectedCodes:[]),...urgent])]
+   .filter(c=>urgent.has(c)&&watched.has(c));
  function ensurePriority(){
    if(!urgent.size)return;
    for(const group of [priority,following])if(!group.timer&&!group.reading)
@@ -574,6 +578,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
+   guard(day,plans){
+     protectedDay=day;
+     protectedCodes=[...plans.values()].sort((a,b)=>Number(!!b.planLabel)-Number(!!a.planLabel)).map(p=>p.code)
+   },
    start(){
      started=true;paused=false;
      if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;

@@ -58,7 +58,7 @@ const CyclePanel=(()=>{
    const st=quick?{...currentState,lock:instant,reason:instant.reason,level:2}:currentState;
    const {level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
-   const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧';
+   const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧'||phase?.kind==='核心回落';
    const focus=g.monitors.filter(r=>r.priority);
    if(phase||focus.length||st.retreat||st.lock){
      const weak=!phase&&!level&&!st.retreat&&st.deepWatch;
@@ -69,7 +69,7 @@ const CyclePanel=(()=>{
        weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
-     box.hidden=false;box.dataset.tone=st.lock||st.retreat||weak||split||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
+     box.hidden=false;box.dataset.tone=st.lock||st.retreat||weak||split||phase?.recovering||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
      set('phaseState','<b>'+kind+(pending?' · 待核':'')+'</b>'+
        '<time>'+esc(st.lock?.time||st.retreat?.since||phase?.since||'')+'</time>'+
        names.map(r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>').join('')+
@@ -96,7 +96,7 @@ const CyclePanel=(()=>{
    const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
    const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
    const decision=st.lock?'当日锁定 · 整组禁做':level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
-     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length||split||st.retreat?'修复待核':
+     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length||split||st.retreat||phase?.recovering?'修复待核':
      RiskReport.expired(theme).length?'核心待核':
      st.returning||!expanding?st.label:'题材扩散';
    const personal=choice.stage==='fall'?'退潮禁做':choice.stage==='range'?'反弹不追':choice.stage==='shock'?'不做套利':'';

@@ -84,7 +84,9 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
          if(step===3&&bucket[i]>x&&bucket[i]-x<3){
            extra??=new Map();
            const before=extra.get(i);
-           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v)})
+           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v),
+             lowAt:before&&before.low<v?before.lowAt:x,high:Math.max(before?.high??v,v),
+             highAt:before&&before.high>v?before.highAt:x})
          }
        }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');

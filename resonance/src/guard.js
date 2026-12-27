@@ -22,7 +22,10 @@ const Guard=(()=>{
    let deep=false,broken=false,previous=new Map(),lastQuote='';
    for(let i=0;i<=market.end;i++){
      const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
-     const price=row.v[i],quoted=Three.num(price)&&row.quality[i]!==3;
+     const price=row.v[i],quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
+     // A minute close can expose a loss, but can't stand in for a new
+     // live quote when the second-level feed has gone missing.
+     if(Three.num(price)&&price<=-5+1e-9&&row.quality[i]===1)deep=true;
      if(quoted){
        lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
        if(price<=-5+1e-9)deep=true;
@@ -37,8 +40,9 @@ const Guard=(()=>{
      for(const e of board.get(i)||[]){
        if(e.kind==='跌停'||e.kind==='再跌停')hit=e.time;
        if(e.kind==='炸板'){broken=true;breakAt=e.time}
-       if(e.kind==='回封'||e.kind==='涨停')broken=false
+       if((e.kind==='回封'||e.kind==='涨停')&&e.source!=='分钟价')broken=false
      }
+     if(broken&&quoted&&Three.eq(row.p[i],line.up||market.memberships.get(code)?.[0]?.limit))broken=false;
      if(floor.risk){
        const reason=!floor.known?'曾触跌停，等待新报价核实':floor.sealed?'最新有效报价处于跌停价':
          floor.holding?'已离开跌停 1 个百分点，修复还需 '+(60-floor.elapsed)+' 秒':'日内曾触跌停，尚未确认修复';
@@ -59,8 +63,8 @@ const Guard=(()=>{
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
        add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown)
      }
-     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，回升至 −4.5% 以上解除',null,!quoted&&row.quality[i]!==3);
-     if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted&&row.quality[i]!==3,breakAt);
+     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted);
+     if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);
      previous=next;
      causes.sort((a,b)=>b.rank-a.rank||a.since.localeCompare(b.since));
      states.push({causes,checks,lastQuote,price,missing:!Three.num(price)})

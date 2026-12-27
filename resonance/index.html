@@ -9051,7 +9051,9 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
          if(step===3&&bucket[i]>x&&bucket[i]-x<3){
            extra??=new Map();
            const before=extra.get(i);
-           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v)})
+           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v),
+             lowAt:before&&before.low<v?before.lowAt:x,high:Math.max(before?.high??v,v),
+             highAt:before&&before.high>v?before.highAt:x})
          }
        }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
@@ -9886,7 +9888,7 @@ const CyclePanel=(()=>{
    const st=quick?{...currentState,lock:instant,reason:instant.reason,level:2}:currentState;
    const {level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
-   const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧';
+   const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧'||phase?.kind==='核心回落';
    const focus=g.monitors.filter(r=>r.priority);
    if(phase||focus.length||st.retreat||st.lock){
      const weak=!phase&&!level&&!st.retreat&&st.deepWatch;
@@ -9897,7 +9899,7 @@ const CyclePanel=(()=>{
        weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
-     box.hidden=false;box.dataset.tone=st.lock||st.retreat||weak||split||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
+     box.hidden=false;box.dataset.tone=st.lock||st.retreat||weak||split||phase?.recovering||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
      set('phaseState','<b>'+kind+(pending?' · 待核':'')+'</b>'+
        '<time>'+esc(st.lock?.time||st.retreat?.since||phase?.since||'')+'</time>'+
        names.map(r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>').join('')+
@@ -9924,7 +9926,7 @@ const CyclePanel=(()=>{
    const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
    const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
    const decision=st.lock?'当日锁定 · 整组禁做':level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
-     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length||split||st.retreat?'修复待核':
+     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length||split||st.retreat||phase?.recovering?'修复待核':
      RiskReport.expired(theme).length?'核心待核':
      st.returning||!expanding?st.label:'题材扩散';
    const personal=choice.stage==='fall'?'退潮禁做':choice.stage==='range'?'反弹不追':choice.stage==='shock'?'不做套利':'';
@@ -10121,6 +10123,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
+ let protectedDay='',protectedCodes=[];
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -10253,21 +10256,23 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  // After a missed priority request, a replacement snapshot may already be
  // past a brief split or floor. In parallel, ask for actual prints on at
- // most three selected priority names. Accept only the bounded hole between
+ // most three chart names and two additional holdings/plans. Accept only the bounded hole between
  // two valid quotes. Do not change quote time or fabricate flat samples.
  function recoverPrints(missing,day){
    if(!Feeds.recent||day!==s.day||!clock().active)return;
    const current=s,id=epoch,selected=new Set(missing);
-   const codes=urgentCodes().filter(c=>selected.has(c)&&preferred.has(c)&&current.lines[c]?.time);
+   const eligible=c=>{
+     if(!selected.has(c)||!watched.has(c)||!current.lines[c]?.time)return false;
+     const base=Three.toSec(current.lines[c].time),age=Three.toSec(clock().time)-base;
+     return base>=34200&&(base<41400||base>=46800&&base<53820)&&age>=Three.step&&age<=12
+   };
+   const codes=urgentCodes().filter(c=>preferred.has(c)&&eligible(c)).slice(0,3);
+   if(protectedDay===day)codes.push(...protectedCodes.filter(c=>!codes.includes(c)&&eligible(c)).slice(0,2));
+   if(!codes.length)return;
    const start=Date.now();
    let pendingSave=false;
-   const tasks=codes.slice(0,3).map(async c=>{
+   const tasks=codes.map(async c=>{
      const l=current.lines[c],from=l.time;
-     const base=Three.toSec(from);
-     if(base<34200||base>=41400&&base<46800||base>=53820)return;
-     // A single delayed response must not cause an unbounded backfill.
-     const age=Three.toSec(clock().time)-base;
-     if(age<Three.step||age>12)return;
      try{
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500)return;
@@ -10504,7 +10509,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    s={day,prevDay:'',up:[],yest:[],down:[],lines:{},stamp:'',log:[]};
    quoteTime='';yTry=0;nextConceptCheck=0;slow=0;network=false;
  }
- const urgentCodes=()=>[...urgent].filter(c=>watched.has(c));
+ const urgentCodes=()=>[...new Set([...(protectedDay===clock().day?protectedCodes:[]),...urgent])]
+   .filter(c=>urgent.has(c)&&watched.has(c));
  function ensurePriority(){
    if(!urgent.size)return;
    for(const group of [priority,following])if(!group.timer&&!group.reading)
@@ -10687,6 +10693,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
+   guard(day,plans){
+     protectedDay=day;
+     protectedCodes=[...plans.values()].sort((a,b)=>Number(!!b.planLabel)-Number(!!a.planLabel)).map(p=>p.code)
+   },
    start(){
      started=true;paused=false;
      if(s.day===seed.day)for(const l of Object.values(s.lines))l.complete=true;
@@ -11500,7 +11510,7 @@ const Watch = (()=>{
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
@@ -12216,10 +12226,10 @@ const ThemeRisk=(()=>{
 // of different intraday lows. Everything here uses the native 3-second clock.
 const PhaseScan=(()=>{
  const eps=1e-9,windows=[1,2,5,10,20],hold=9;
- const launch='题材启动',split='题材分歧',returning='回流启动',strong='强回流',bounce='水下修复';
+ const launch='题材启动',split='题材分歧',returning='回流启动',strong='强回流',bounce='水下修复',pullback='核心回落';
  function scan(title,rows,cores,market,cycle,pressure,options){
-   const states=[],events=[],n=rows.length,c=cores.length,rear=n-c;
-   if(!c||n<3)return {states,events};
+   const states=[],events=[],reversals=[],n=rows.length,c=cores.length,rear=n-c;
+   if(!c||n<3)return {states,events,reversals};
    const ids=new Set(cores.map(r=>r.code)),tracks=rows.map(r=>({r,core:ids.has(r.code),
      monitor:r.priority==='risk'&&r.core!==false,last:-Infinity}));
    const breadth=Math.max(3,Math.floor(n/2)+1),confirmed=Math.max(3,Math.ceil(2*n/3));
@@ -12228,7 +12238,7 @@ const PhaseScan=(()=>{
    const prior=options.priorSplit?.(title);
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
    let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
-   let barrier=-1;
+   let barrier=-1,warning=null,rising=null;
    // A complete trade tape stores changes only. A minute bar or a price
    // extended for drawing must never fill in for a missing observation.
    function observe(i,start){
@@ -12317,35 +12327,129 @@ const PhaseScan=(()=>{
      const scope=a.k<0?'较昨收':'较 '+Three.times[a.k];
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
-     const stage=kind===bounce?'核心尚未翻红 · ':kind===returning?'强度待确认 · ':'';
+     const recovering=!!warning&&!bad;
+     const stage=recovering?'回落风险未解除，等待守稳 15 秒 · ':kind===bounce?'核心尚未翻红 · ':kind===returning?'强度待确认 · ':'';
      // A risk can be visible with one anchor up to three seconds behind.
      // Identify these prices so a staggered comparison isn't read as simultaneous.
      const lag=bad?tracks.filter(x=>x.ok&&x.held&&x.core).map(x=>x.r.name+' '+Three.hms(x.last)):[];
      const reason=(lag.length?'沿用上次报价 '+lag.join('、')+'，等待更新 · ':'')+stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
        (bad?a.down+' 只走弱':support);
-     return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false}
+     return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false,recovering}
    }
    function emit(i,state){
      events.push({...state,theme:title,time:state.since,i})
    }
+   // A late follower cannot substitute for the leader that already
+   // retraced. Seed each peak from the *same* comparison interval,
+   // including the period before a theme first qualified as a group.
+   function lostPeak(i,k,starting){
+     for(const x of tracks){
+       if(!x.core)continue;
+       const r=x.r,base=k<0?r.base:r.p[k];
+       if(starting){x.peak=base;x.peakSlot=k}
+       for(let j=starting?k+1:i;j<=i;j++){
+         if(!r.history&&r.quality[j]!==2)continue;
+         const peak=Math.max(r.p[j],r.extra?.get(j)?.high||0);
+         if(peak>=x.peak){x.peak=peak;x.peakSlot=j}
+       }
+       const gain=x.peak-base;
+       if(gain>=.03-eps&&Three.pct(x.peak,base)>=Relay.threshold-eps&&r.p[i]-base+eps<gain*.5)return x.peakSlot
+     }
+     return -1
+   }
+   // Compare each anchor with its own observations. Two flat winners
+   // must not conceal a third anchor giving back its entire impulse.
+   function reversal(i){
+     const hits=[];
+     for(const x of tracks){
+       if(!x.core||!x.ok||x.held)continue;
+       const r=x.r,now=x.last,extra=r.extra?.get(i);
+       let hit;
+       function check(peak,from,price,at){
+         const minMove=at-from<=4 ? .02 : .03;
+         if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
+         const rate=Three.pct(price,peak);
+         if(rate>-Relay.threshold+eps||hit&&hit.rate<=rate)return;
+         hit={r,at,rate,span:at-from,half:(peak+price)/2}
+       }
+       for(let k=i;k>=Math.max(rising.i,i-5);k--){
+         if(k!==i&&!r.history&&r.quality[k]!==2)continue;
+         const old=r.extra?.get(k);
+         const price=old?.high>r.p[k]?old.high:r.p[k];
+         const at=old?.high>r.p[k]?old.highAt:r.history?Three.at(k):r.bucket[k];
+         if(extra)check(price,at,extra.low,extra.lowAt);
+         check(price,at,r.p[i],now)
+       }
+       if(hit)hits.push(hit)
+     }
+     if(!hits.length)return null;
+     hits.sort((a,b)=>a.rate-b.rate);
+     const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
+     const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+
+       hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
+     const state={kind:pullback,since:Three.hms(Math.max(...hits.map(h=>h.at))),reason,
+       leaders:leaders.slice(0,3),focus:leaders[0].code,rate:leaders[0].rate,unknown:false};
+     return {hits,state}
+   }
+   function stillWeak(i){
+     let missing=false,ready=true;
+     for(const h of warning.hits){
+       const r=h.r,t=r.history?Math.min(limit,Three.at(i)):r.bucket[i];
+       const valid=r.p[i]>0&&t>=(i>Three.mid?46800:34200)&&(r.history||r.quality[i]===2);
+       if(!valid||t-h.last>5||r.p[i]<h.half-eps)h.recovered=null;
+       if(!valid)missing=true;
+       else{
+         if(r.p[i]>=h.half-eps)h.recovered??=t;
+         h.last=t
+       }
+       if(h.recovered==null||t-h.recovered<15)ready=false
+     }
+     if(ready)return false;
+     warning.testing=warning.hits.every(h=>h.recovered!=null);
+     reversals[i]={...warning.state,unknown:missing,reason:warning.state.reason+
+       (missing?' · 报价待核':' · 等待收复一半跌幅并保持 15 秒')};
+     return true
+   }
    for(let i=0;i<=market.end;i++){
-     if(i===Three.mid+1){divided=calm=wave=weak=null;barrier=i}
+     // Lunch resets positive holds and comparison baselines, never an
+     // unresolved split. The afternoon must supply its own recovery quotes.
+     if(i===Three.mid+1){calm=wave=weak=rising=null;barrier=i}
      const start=i<=Three.mid?0:Three.mid+1;
      const f=observe(i,Three.at(start)),t=f.latest;
      const a=cycle.native.state(title,i),q=a?.quality;
      const gated=f.missingMonitor||options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
-     const blocked=gated||f.deep;
+     // Losing the positive label must not stop the fall detector one
+     // sample before it crosses the alert threshold.
+     if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
+     const turn=rising?reversal(i):null;
+     if(turn){
+       if(warning)for(const old of warning.hits){
+         const repeat=turn.hits.find(h=>h.r===old.r);
+         if(repeat)repeat.half=Math.max(repeat.half,old.half);
+         else turn.hits.push(old)
+       }
+       warning=turn;rising=wave=calm=null;barrier=i;
+       weak={i,at:t,why:'核心回落后修复'};
+       if(!f.enough)emit(i,turn.state)
+     }
+     // Keep the risk until the full 15-second hold. A fresh group
+     // impulse after the half-recovery can start a provisional watch,
+     // but cannot confirm strength while any hold is outstanding.
+     if(warning&&!stillWeak(i))warning=null;
+     const blocked=gated||f.deep||warning&&!warning.testing;
      // A rise completed under a veto is not a fresh move when it expires.
      // Leaving deep water itself requires a real price change, so that
      // rebound may still be measured from the preceding low.
      if(gated)barrier=i;
      if(!f.enough){
        if(divided)states[i]={...divided,unknown:true};
+       else if(warning)states[i]=reversals[i];
        wave=calm=null;
        continue
      }
-     if(weak&&t-weak.at>900)weak=null;
+     if(weak&&!warning&&t-weak.at>900)weak=null;
+     if(divided&&!weak)weak={i,at:t,why:'分歧后修复'};
      let signal=null;
      if(f.spread){
        opened=true;
@@ -12367,8 +12471,18 @@ const PhaseScan=(()=>{
        const x=compare(i,k);
        if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))signal=x
      }
+     if(signal?.rise&&!blocked){
+       const lost=lostPeak(i,signal.k,true);
+       if(lost>=0){
+         // When later starters oppose the first leader, use its actual
+         // peak as the common reference, without waiting for a fixed window.
+         const opposite=compare(i,lost);
+         signal=opposite.clash?opposite:null;
+         barrier=i
+       }
+     }
      if(signal?.clash){
-       wave=calm=null;
+       wave=calm=rising=null;
        const fresh=!divided;
        if(fresh)weak={i,at:t,why:'分歧后修复'};
        const since=divided?.since||Three.hms(t);
@@ -12378,6 +12492,14 @@ const PhaseScan=(()=>{
        if(fresh)emit(i,divided);
        states[i]=divided;
        continue
+     }
+     if(warning){
+       if(turn)emit(i,turn.state);
+       states[i]=reversals[i];
+       if(!warning.testing){
+         if(wave)barrier=i;
+         wave=null;continue
+       }
      }
      if(signal?.fall){
        if(!weak||wave)weak={i,at:t,why:'同步回落后修复'};
@@ -12398,15 +12520,16 @@ const PhaseScan=(()=>{
        const why=weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强');
        const state=describe(kind,signal,Three.hms(t),why);
        emit(i,state);
-       wave={i,at:t,k:signal.k,state,why,peak:signal.max,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
+       wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
+       rising={i,kind,until:t+15};
        divided=weak=calm=null;lastUp=t;
        states[i]=state;
        continue
      }
      if(!wave)continue;
      const x=compare(i,wave.k);
-     if(!x.rise||x.max+eps<wave.peak*.5||t-wave.at>90){wave=null;continue}
-     wave.peak=Math.max(wave.peak,x.max);
+     if(!x.rise||t-wave.at>90){wave=null;continue}
+     if(lostPeak(i,wave.k,false)>=0){wave=null;barrier=i;continue}
      if(!f.corePositive&&wave.state.kind!==bounce){wave=null;continue}
      if(f.corePositive&&wave.state.kind===bounce){
        wave.state=describe(returning,x,Three.hms(t),'水下修复后核心翻红');
@@ -12417,14 +12540,15 @@ const PhaseScan=(()=>{
      const decisive=x.decisive&&f.corePositive&&f.green*2>n;
      if(!decisive)wave.ready=null;
      else wave.ready??=t;
-     if(wave.state.kind===returning&&decisive&&f.earliest-wave.ready>=hold){
+     if(!warning&&wave.state.kind===returning&&decisive&&f.earliest-wave.ready>=hold){
        wave.state=describe(strong,x,Three.hms(t),wave.why+' · 广度持续 '+hold+' 秒');
        emit(i,wave.state)
      }else if(wave.state.kind===strong&&!decisive){wave=null;continue}
      else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why);
+     rising={i:wave.i,kind:wave.state.kind,until:t+15};
      states[i]=wave.state
    }
-   return {states,events}
+   return {states,events,reversals}
  }
  function compile(market,flows,cycle,themes,options={}){
    const groups=new Map(),events=[];
@@ -12946,6 +13070,9 @@ const RiskWatch=(()=>{
      const state=snapshot.phases.groups.get(area)?.states[i];
      if(state?.kind==='题材分歧')causes.push({id:'split/'+area,rank:1,label:state.kind,area,
        reason:state.reason,since:state.since,unknown:state.unknown})
+     const drop=snapshot.phases.groups.get(area)?.reversals?.[i];
+     if(drop)causes.push({id:'reversal/'+area,rank:2,label:drop.kind,area,
+       reason:drop.reason,since:drop.since,unknown:drop.unknown})
    }
    for(const area of areas)for(const src of [snapshot.linked,snapshot.themes])
      for(const r of src.groups.get(area)?.states[i]||[]){
@@ -12983,6 +13110,7 @@ const RiskWatch=(()=>{
  // Evaluate at the event's native slot even when the chart uses minutes.
  // The underlying first-board and floor checks remain independent.
  const showCycle=e=>e.kind!=='回流观察'||!snapshot?.themes.groups.get(e.theme)?.states[e.slot]?.length&&
+   !snapshot?.phases.groups.get(e.theme)?.reversals?.[e.slot]&&
    snapshot?.phases.groups.get(e.theme)?.states[e.slot]?.kind!=='题材分歧';
  function draw(){
    $('riskWatch').hidden=!snapshot;
@@ -13114,7 +13242,10 @@ const Guard=(()=>{
    let deep=false,broken=false,previous=new Map(),lastQuote='';
    for(let i=0;i<=market.end;i++){
      const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
-     const price=row.v[i],quoted=Three.num(price)&&row.quality[i]!==3;
+     const price=row.v[i],quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
+     // A minute close can expose a loss, but can't stand in for a new
+     // live quote when the second-level feed has gone missing.
+     if(Three.num(price)&&price<=-5+1e-9&&row.quality[i]===1)deep=true;
      if(quoted){
        lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
        if(price<=-5+1e-9)deep=true;
@@ -13129,8 +13260,9 @@ const Guard=(()=>{
      for(const e of board.get(i)||[]){
        if(e.kind==='跌停'||e.kind==='再跌停')hit=e.time;
        if(e.kind==='炸板'){broken=true;breakAt=e.time}
-       if(e.kind==='回封'||e.kind==='涨停')broken=false
+       if((e.kind==='回封'||e.kind==='涨停')&&e.source!=='分钟价')broken=false
      }
+     if(broken&&quoted&&Three.eq(row.p[i],line.up||market.memberships.get(code)?.[0]?.limit))broken=false;
      if(floor.risk){
        const reason=!floor.known?'曾触跌停，等待新报价核实':floor.sealed?'最新有效报价处于跌停价':
          floor.holding?'已离开跌停 1 个百分点，修复还需 '+(60-floor.elapsed)+' 秒':'日内曾触跌停，尚未确认修复';
@@ -13151,8 +13283,8 @@ const Guard=(()=>{
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
        add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown)
      }
-     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，回升至 −4.5% 以上解除',null,!quoted&&row.quality[i]!==3);
-     if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted&&row.quality[i]!==3,breakAt);
+     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted);
+     if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);
      previous=next;
      causes.sort((a,b)=>b.rank-a.rank||a.since.localeCompare(b.since));
      states.push({causes,checks,lastQuote,price,missing:!Three.num(price)})
@@ -13580,6 +13712,7 @@ function signalStyle(kind){
    case '逼近跌停':case '触跌停已撬':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
    case '题材分歧':return {tone:'amber',rank:2,ms:7000,risk:'slide'};
+   case '核心回落':return {tone:'down',rank:3,ms:8500,risk:'rush'};
    case '水下修复':return {tone:'blue',rank:1,ms:3000};
    case '强回流':return {tone:'up',rank:3,ms:6500};
    case '回流启动':case '题材启动':return {tone:'up',rank:2,ms:4500};
@@ -13693,7 +13826,8 @@ function createSpotlight(onMount){
    if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
    const batch=new Map();
    for(const e of events){
-     const id=e.type==='cycle'?'cycle/'+e.theme:e.type==='watch'&&!e.c?e.kind+'/'+e.theme:e.c||e.kind,style=signalStyle(e.kind);
+     const id=e.type==='cycle'?'cycle/'+e.theme:e.type==='watch'&&!e.c?e.kind+'/'+e.theme:e.c||e.kind;
+     const style=e.recovering?{tone:'amber',rank:1,ms:4500}:signalStyle(e.kind);
      const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.
@@ -14124,7 +14258,7 @@ const FastRisk=(()=>{
    if(!day||day!==s.day||historical)return;
    for(const e of events){
      if(seek!=null&&!e.planLabel)continue;
-     if(!['集体退潮','周期禁做','题材分歧','水下修复','回流启动','强回流','题材启动','退潮加速','风险传导','核心跌停','首板集体炸板',
+     if(!['集体退潮','周期禁做','题材分歧','核心回落','水下修复','回流启动','强回流','题材启动','退潮加速','风险传导','核心跌停','首板集体炸板',
        '退潮预警','持仓回撤','核心急跌','跟跌扩散','快速下杀','题材退潮','集体负反馈','后排无板','炸板'].includes(e.kind))continue;
      const id=[e.theme,e.c,e.kind,e.time].join('/');
      if(rendered.has(id))continue;
@@ -14255,7 +14389,7 @@ function presentAlerts(events,replay=false,manual=false){
  events=events.filter(e=>e.type!=='cycle'||!covered.has(e.theme)&&!(e.kind==='核心跌停'&&critical.has(e.focus)));
  events=events.filter(e=>!hot.has(e.c)||e.kind==='退潮预警'||e.hot&&!critical.has(e.c));
  spotlight.show(events,replay);
- alertSound.notify(events,manual)
+ alertSound.notify(events.filter(e=>!e.recovering),manual)
 }
 const globalPool=j=>!reviewMode&&theme!=='全市场'&&(j===1||j===2)&&!!(+$('compare').value & (1<<(j-1)));
 function updateWatch(){
@@ -14416,10 +14550,11 @@ function rebuild(data){
    cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day));
    return cycle
  });
+ if(!historical)stream.guard(s.day,PlanMonitor.guarded);
  GuardPanel.compile(native);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
- cache=null;render();announce()
+ cache=null;render();spotlight.prune(RiskWatch.discard);announce()
 }
 function visible(r){return timeline.visible(r,top,max)}
 function changeStep(step){
@@ -14755,7 +14890,8 @@ function help(){
      '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
      '<p><b>核心观察</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端可比至少 3 只且覆盖本组一半，至少三分之二同向，平均变化达到 ±0.50 个百分点，去掉该方向变动最大一只后其余仍平均同向变化至少 0.20 个百分点，才记录同步走强或回落。图中沿用超过 6 秒的旧价不计入可比样本。样本不足不会解除去重，反向信号可以立即触发。</p>'+
-     '<p><b>分歧与回流</b>　比较同一时段内的 3、6、15、30、60 秒价格。两个核心反向急动、核心与同组个股明显反向或核心强弱分化，提示分歧。至少 3 只且超过半数组员同步走强，核心领涨并有后排参与，才提示启动。核心仍未翻红时单列水下修复。开盘走弱、同步回落或分歧后的启动，先报回流启动。强回流需要连续 9 秒全组有可核数据、至少三分之二走强、多数在昨收之上、无同窗明显走弱，且没有题材风险阻断。仅有三核心时会注明后排未覆盖。核心满 5 秒没有新报价时，暂停确认走强，已确认的风险保留。新报的日内最低价证明曾触跌停但现价已离板时，首触秒数待核。</p>'+
+     '<p><b>分歧与回流</b>　比较同一时段内的 3、6、15、30、60 秒价格。两个核心反向急动、核心与同组个股明显反向或核心强弱分化，提示分歧。至少 3 只且超过半数组员同步走强，核心领涨并有后排参与，才提示启动。核心仍未翻红时只报水下修复。开盘走弱、同步回落或分歧后的启动，先报回流启动。强回流需要连续 9 秒全组有可核数据、至少三分之二走强、多数在昨收上方，且没有同窗明显走弱或题材风险。仅有三核心时注明后排未覆盖。</p>'+
+     '<p><b>核心回落</b>　从共同起点涨幅达到 0.8% 且至少 3 分的核心，须各自守住一半涨幅。启动或修复中及结束后 15 秒内，任一核心在 15 秒内回撤至少 0.8%，价差达到 3 分（4 秒内为 2 分），中断走强并预警。触发的核心均须收复触发跌幅的一半并保持 15 秒，缺报价或跨午休会重计。守稳期间如有新的同步拉升，仅显示观察提示，风险解除前不确认强回流。核心满 5 秒无新报价暂停确认走强，保留已确认风险。仅有日低证明触跌停时，首触时刻待核。</p>'+
      '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
      '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。超过 5 秒的报价另标迟到，实测用时见行情完整度。</p>'+
      '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。确认走强另需连续采样。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。个股撬板修复独立计时。</p>'+

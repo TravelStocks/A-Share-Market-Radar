@@ -96,7 +96,9 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}=
  assert.deepEqual(x.events.map(e=>e.time),['09:30:00','09:30:09']);
  assert.match(x.events[0].reason,/前日分歧/);
  assert.deepEqual(kinds(sample((j,i)=>i===2&&j===2?null:gap(j),{prior:true})),['回流启动']);
- assert.deepEqual(kinds(sample((j,i)=>i<2?gap(j):10,{prior:true})),['回流启动']);
+ const failed=sample((j,i)=>i<2?gap(j):10,{prior:true});
+ assert.deepEqual(kinds(failed),['回流启动','核心回落']);
+ assert.match(failed.events[1].reason,/3\/3 只核心回落/);
  assert.deepEqual(kinds(sample(gap,{prior:true,lock:true})),[]);
 }
 {
@@ -204,6 +206,78 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}=
  assert.deepEqual(kinds(noRear),[],'when rear exists it must actually participate');
  const noise=sample((j,i)=>10+Math.round(3*Math.sin(i*.1+j))/100,{stocks:group,end:350});
  assert.deepEqual(kinds(noise),[],'minor opposite oscillations are not genuine divergence');
+}
+{
+ // A pullback is measured from the affected anchor, including when
+ // the other two are still near their highs and their average is green.
+ const shock=(j,i)=>i<5?10:i<7||j!==0?10.50:10.05;
+ const early=sample(shock,{prior:true});
+ assert.deepEqual(kinds(early),['回流启动','核心回落']);
+ assert.equal(early.events[1].time,'09:30:21');
+ assert.equal(early.events[1].focus,'000158');
+ assert.match(early.events[1].reason,/常山北明 3 秒 -4\.29%/);
+ assert.equal(early.states.at(-1).kind,'核心回落');
+ for(const clock of [Three,Ten,Model])for(const j of [0,1,2]){
+   const delayed=(k,i)=>i<5?10:i<10||k!==j?10.5:10.3;
+   const post=sample(delayed,{prior:true,clock,delay:k=>k});
+   assert.deepEqual(kinds(post),['回流启动','强回流','核心回落']);
+   assert.equal(post.events.at(-1).time,Three.hms(34230-j));
+   assert.equal(post.events.at(-1).focus,trio[j].code);
+   assert.equal(post.states[10].kind,'核心回落')
+ }
+ const both=sample((j,i)=>i<5?10:i<10?10.5:10.3,{prior:true});
+ assert.deepEqual(kinds(both),['回流启动','强回流','核心回落']);
+ assert.match(both.events.at(-1).reason,/强回流中断 · 3\/3/);
+ const recover=(j,i)=>j===0&&i>=8?i===11?null:10.3:shock(j,i);
+ const held=sample(recover,{prior:true});
+ assert(held.states[11].unknown);
+ assert.equal(held.states[16].kind,'核心回落','a gap restarts the 15 second hold');
+ assert(!held.states[17]);
+ assert.deepEqual(kinds(held),['回流启动','核心回落'],'no delayed confirmation of the old move');
+ const rebound=sample((j,i)=>i<18?recover(j,i):[10.5,10.65,10.64][j],{prior:true});
+ assert.deepEqual(kinds(rebound),['回流启动','核心回落','回流启动','强回流']);
+ const noise=sample((j,i)=>i<5?10:i<7||j?10.50:10.43,{prior:true});
+ assert.deepEqual(kinds(noise),['回流启动','强回流']);
+ const lateJoin=(j,i)=>j===0?i<5?10:i<7?10.5:10.05:i<9?10:10.5;
+ const rejected=sample(lateJoin,{prior:true});
+ assert.deepEqual(kinds(rejected),['题材分歧'],'late followers cannot mask a 90% giveback');
+ assert.equal(rejected.events[0].time,'09:30:27');
+ assert.match(rejected.events[0].reason,/常山北明 -4\.29%/);
+ const soft=p=>sample((j,i)=>i<5?10:j===0&&i>=7?p:10.12,{prior:true});
+ assert.deepEqual(kinds(soft(10.05)),['回流启动'],'one leader below half invalidates the wave');
+ assert(!soft(10.05).states[7]);
+ assert.deepEqual(kinds(soft(10.06)),['回流启动','强回流'],'exactly half is still supported');
+ const second=(j,i)=>i<5?10:i<7?10.5:i<8?10.3:10.45;
+ const checking=sample(second,{prior:true});
+ assert.deepEqual(kinds(checking),['回流启动','核心回落','回流启动','强回流']);
+ assert(checking.states[8].recovering&&checking.states[12].recovering);
+ assert.equal(checking.events.at(-1).time,'09:30:39','9s strength cannot clear a 15s risk hold early');
+ const resumed=sample((j,i)=>i===12&&j===0?null:second(j,i),{prior:true});
+ assert(!kinds(resumed).includes('强回流'),'a break while testing cannot confirm the rebound');
+ const failedAgain=sample((j,i)=>i>=12&&j===0?10.35:second(j,i),{prior:true});
+ assert(!kinds(failedAgain).includes('强回流'));
+ assert.equal(failedAgain.states.at(-1).kind,'核心回落');
+ const missed=sample((j,i)=>j===2&&i>=7?null:shock(j,i),{prior:true});
+ assert.equal(missed.states[7].kind,'核心回落');
+ for(let end=4;end<=20;end++){
+   const before=sample(shock,{prior:true,end});
+   assert.deepEqual(before.events,early.events.filter(e=>e.i<=end));
+   assert.deepEqual(before.states[end],early.states[end])
+ }
+}
+{
+ const start=Three.mid-4;
+ const lunch=sample((j,i)=>i<2?10:i<5?[10.12,9.88,10][j]:i<8?null:10,{start,end:15});
+ assert.equal(lunch.states[start+4].kind,'题材分歧');
+ assert(lunch.states[start+5].unknown&&lunch.states[start+7].unknown,'lunch is not a recovery');
+ assert.equal(lunch.states[start+12].kind,'题材分歧');
+ assert(!lunch.states[start+13]);
+ assert.deepEqual(kinds(lunch),['题材分歧']);
+ const pause=sample((j,i)=>i<2?10:i<4||j?10.5:i===4?10.05:i<8?null:10.4,{start,end:15,prior:true});
+ assert.equal(pause.states[start+4].kind,'核心回落');
+ assert(pause.states[start+5].unknown&&pause.states[start+7].unknown);
+ assert.equal(pause.states[start+12].kind,'核心回落');
+ assert(!pause.states[start+13])
 }
 {
  // Dated exchange open and close checkpoints from the review's daily

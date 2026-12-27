@@ -92,6 +92,9 @@ const RiskWatch=(()=>{
      const state=snapshot.phases.groups.get(area)?.states[i];
      if(state?.kind==='题材分歧')causes.push({id:'split/'+area,rank:1,label:state.kind,area,
        reason:state.reason,since:state.since,unknown:state.unknown})
+     const drop=snapshot.phases.groups.get(area)?.reversals?.[i];
+     if(drop)causes.push({id:'reversal/'+area,rank:2,label:drop.kind,area,
+       reason:drop.reason,since:drop.since,unknown:drop.unknown})
    }
    for(const area of areas)for(const src of [snapshot.linked,snapshot.themes])
      for(const r of src.groups.get(area)?.states[i]||[]){
@@ -129,6 +132,7 @@ const RiskWatch=(()=>{
  // Evaluate at the event's native slot even when the chart uses minutes.
  // The underlying first-board and floor checks remain independent.
  const showCycle=e=>e.kind!=='回流观察'||!snapshot?.themes.groups.get(e.theme)?.states[e.slot]?.length&&
+   !snapshot?.phases.groups.get(e.theme)?.reversals?.[e.slot]&&
    snapshot?.phases.groups.get(e.theme)?.states[e.slot]?.kind!=='题材分歧';
  function draw(){
    $('riskWatch').hidden=!snapshot;
