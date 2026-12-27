@@ -20,16 +20,17 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await p.addInitScript(()=>{
      const day='2026-12-22',clock=t=>new Date(t+28800000).toISOString().slice(11,19);
      const trio=['000158','002261','600410'];
-     window.snapshots=[];window.delay=0;window.values={};window.prior=0;
+     window.snapshots=[];window.delay=0;window.values={};window.prior=0;window.lows={};
      const api={
        pools:async()=>({day,stamp:clock(Date.now()).slice(0,5),up:[],down:[]}),
        yesterday:async()=>({day:'2026-12-21',rows:[{code:'002583',name:'海能达',boards:3}]}),
        minute:async code=>({day,code,prev:10,points:[['09:30',trio.includes(code)?9.8:10]]}),
        quotes:async codes=>{
+         if(window.halt)return {};
          const t=Date.now();
          const result=Object.fromEntries(codes.map(c=>{
            const open=trio.includes(c)?9.8:10,price=window.values[c]??open;
-           return [c,{code:c,day,time:clock(t-window.prior),price,open,high:Math.max(open,price),low:Math.min(open,price),prev:10,up:11,down:9}]
+           return [c,{code:c,day,time:clock(t-window.prior),price,open,high:Math.max(open,price),low:window.lows[c]??Math.min(open,price),prev:10,up:11,down:9}]
          }));
          if(window.delay)await new Promise(resolve=>setTimeout(resolve,window.delay));
          return result
@@ -49,6 +50,14 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await change(high);await tick(3100);
    assert.match(await read('#phaseState'),/回流启动[\s\S]*常山北明[\s\S]*拓维信息[\s\S]*华胜天成/);
    await tick(9000);assert.match(await read('#phaseState'),/强回流/);
+   // A market-wide outage has no later quote to trigger a normal rebuild.
+   await p.evaluate(()=>window.halt=true);await tick(5100);
+   assert.match(await read('#feedAlert'),/5 秒无新报价/);
+   assert.match(await read('#phaseState'),/行情待核/);
+   assert.doesNotMatch(await read('#phaseState'),/强回流/);
+   assert.equal(await $('#flashes [data-kind="强回流"]').count(),0);
+   assert.doesNotMatch(await read('[data-theme="华为算力"]'),/强回流/);
+   await p.evaluate(()=>window.halt=false);
    await click('#cycleBar');await $('#cycleStage').selectOption('range');await click('#closeCycle');
    await change({...high,'000158':9},1650,2000);
    await tick(4800);
@@ -73,10 +82,32 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await tick(6350);assert.match(await read('#fastLine'),/迟到报价/);
    assert.equal(await $('#riskList [data-kind="逼近跌停"][data-stock="002261"]').count(),1);
    await click('#feedStatus');assert.match(await read('#reportContent'),/拓维信息 · 逼近跌停（到达 6.00 秒）\s*6\.\d+ 秒/);
+   assert.match(await read('#reportContent'),/到达已超时 [1-9]/);
    assert.match(await read('#reportContent'),/95% 的已测信号用时不超过\s*6\.\d+ 秒/);await click('#closeReport');
+   // The current price never hit the floor on a poll. Only an updated
+   // day low proves the touch. Do not invent a seal or a five-second hit.
+   await change(high);await tick(6800);
+   await click('[data-theme="量子科技"]');
+   await click('#cycleBar');await $('#cycleStage').selectOption('range');await click('#closeCycle');
+   await p.evaluate(()=>window.lows={'002467':9});await tick(3400);
+   assert.match(await read('#fastLine'),/二六三 触跌停已撬.*首触时刻待核/);
+   assert.match(await read('#cycleBar'),/当日锁定.*整组禁做/);
+   assert.match(await read('#phaseState'),/首触时刻待核/);
+   assert.equal(await $('#riskList [data-kind="跌停"][data-stock="002467"]').count(),0);
+   await click('#feedStatus');assert.match(await read('#reportContent'),/二六三 · 触跌停已撬（首触时刻待核）\s*未测/);await click('#closeReport');
+   await tick(6400);assert.equal(await $('#riskList [data-kind="触跌停已撬"][data-stock="002467"]').count(),1);
+   const metrics=await p.evaluate(()=>sessionStorage.getItem('theme-radar.tab-delay.v1'));
+   assert.doesNotMatch(metrics,/二六三|常山北明|002467|000158|持仓处理计划|华为算力/);
+   assert(JSON.parse(metrics).rows.some(r=>r.input===6000&&r.total>=6000));
+   assert(JSON.parse(metrics).rows.some(r=>r.kind==='触跌停已撬'&&r.observedOnly&&r.total===null));
+   await p.reload();await tick(1400);
+   await click('#feedStatus');assert.match(await read('#reportContent'),/刷新前 · 触跌停已撬（首触时刻待核）\s*未测/);
+   await click('#closeReport');
+   assert.match(await read('#cycleBar'),/当日锁定/);
    await p.goto(base+'?date=2026-12-22&focus=002467&at=09:32:03');await tick(1100);
    await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
    assert.equal(await read('#moment'),'09:32:03');
+   await click('#feedStatus');assert.doesNotMatch(await read('#reportContent'),/刷新前|5 秒监测/);await click('#closeReport');
    assert.match(await read('#archiveSummary'),/前日复盘 2026-12-21/);
    const seek=t=>$('#track').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},t);
    await seek(40);assert.doesNotMatch(await read('#cycleBar'),/两成|＜2成|禁做/);

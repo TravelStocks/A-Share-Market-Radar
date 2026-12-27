@@ -151,12 +151,15 @@ const Cycle=(()=>{
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
      const lockBefore=lock;
+     const indirect=c=>s.lines[c.code]?.downSeenAt&&!lastTouch.has(i+'/'+c.code)&&
+       seconds(s.lines[c.code].downSeenAt)<=t&&(!i||seconds(s.lines[c.code].downSeenAt)>Three.at(i-1))&&!c.sealed;
      if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
      if(!lock&&late){
        const hit=active.find(c=>!states[i-1]?.checks.some(old=>old.code===c.code&&old.risk)||
          lastTouch.has(i+'/'+c.code));
        if(hit){
-         lock={day:s.day,time:lastTouch.get(i+'/'+hit.code)||stamp(t),name:hit.name,code:hit.code,stage:policy.stage};
+         lock={day:s.day,time:lastTouch.get(i+'/'+hit.code)||stamp(t),name:hit.name,code:hit.code,stage:policy.stage,
+           observedOnly:!!indirect(hit)};
          options?.remember?.(title,lock)
        }
      }
@@ -190,7 +193,8 @@ const Cycle=(()=>{
        returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!ready?'首板待核':
        relay?'首板接力':repaired.length?'核心修复':firsts.length?'后排首板':'观察中';
      const names=active.map(c=>c.name).join('、');
-     const reason=[lock&&(lock.stage==='range'?'高位震荡':'退潮期')+' · '+lock.time+' '+lock.name+'触跌停，当日禁做，下一交易日重评',
+     const reason=[lock&&(lock.stage==='range'?'高位震荡':'退潮期')+' · '+lock.time+(lock.observedOnly?' 观测到 ':' ')+lock.name+
+       '触跌停'+(lock.observedOnly?'（首触时刻待核）':'')+'，当日禁做，下一交易日重评',
        names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
      const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat};
@@ -200,10 +204,11 @@ const Cycle=(()=>{
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
      if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,t,{severity:4});
-     if(lock&&!lockBefore)note('周期禁做',reason,lock.code,seconds(lock.time),{severity:4});
+     if(lock&&!lockBefore)note('周期禁做',reason,lock.code,seconds(lock.time),{severity:4,observedOnly:!!lock.observedOnly});
      const key=active.map(c=>c.code).join('/')+'|'+absent;
      if(!lock&&level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){
-       note(label,reason,active[0]?.code)
+       const observedOnly=active.some(indirect);
+       note(label,reason+(observedOnly?' · 首触时刻待核':''),active[0]?.code,t,{observedOnly})
      }else if(!level){
        if(returning&&!wasReturn)note('回流观察','核心撬板修复 · 组内后排首板接力',repaired[0].code);
        else if(wasRisk&&repaired.length&&states[i-1].checks.some(c=>c.risk))

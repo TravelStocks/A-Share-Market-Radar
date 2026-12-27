@@ -121,8 +121,20 @@ const GuardPanel=(()=>{
      $('graph').scrollIntoView({block:'nearest'})
    });
    RiskReport.init();
-   setInterval(()=>{if((book||reviewMode)&&!historical)draw()},1000);
-   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(book||reviewMode))draw()})
+   function heartbeat(){
+     if(historical||!s||!compiled||!book&&!reviewMode)return;
+     draw();
+     if(reviewMode&&seek==null){CyclePanel.draw();drawRelay();themes()}
+     spotlight.prune(RiskWatch.discard)
+   }
+   // Quote timestamps have second precision. Check at the exchange clock
+   // boundary, independently of poll callbacks, even if a request hangs.
+   function pulse(){
+     setTimeout(pulse,1000-Date.now()%1000);
+     heartbeat()
+   }
+   setTimeout(pulse,1000-Date.now()%1000);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat()})
  }
  return {init,compile,place,draw,take}
 })();

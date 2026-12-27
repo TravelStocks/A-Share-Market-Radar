@@ -56,6 +56,13 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
 }
 async function main(){
  {
+   const x=rig({price:(ms,c)=>c===leader&&ms===3000?8.5:10});
+   await x.until(8300);
+   assert.deepEqual(x.observed.filter(q=>q.c===leader).map(q=>q.time),['10:00:00','10:00:06'],
+     'impossible prices cannot become new quotes or false rapid falls');
+   x.stream.stop()
+ }
+ {
    const x=rig({delay:codes=>codes.includes(leader)?1750:4600,
      price:(ms,c)=>c===leader&&ms>=1000?9:10,stamp:ms=>ms===3000?1000:ms});
    await x.until(12500);

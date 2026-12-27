@@ -132,8 +132,10 @@ const Watch = (()=>{
      const state=cycle.state(title,top);
      const pressure=RiskWatch.forChart(title,top);
      const phase=RiskWatch.phase(title,top);
+     const paused=RiskReport.expired(title).length>0;
      const warning=state.level===2?'退潮 · 禁做':state.retreat?'集体退潮':state.level?'仓位＜2成':
-       state.quality.warning||state.quality.allBroken?state.label:pressure[0]?.kind||phase?.kind||(state.returning?'回流观察':'');
+       state.quality.warning||state.quality.allBroken?state.label:pressure[0]?.kind||phase?.kind||
+       (paused&&(!relay||relay.lead.dir>0)?'行情待核':state.returning?'回流观察':'');
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+

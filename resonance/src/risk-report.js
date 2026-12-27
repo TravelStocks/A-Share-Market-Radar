@@ -21,16 +21,17 @@ const RiskReport=(()=>{
    const time=Three.hms(Math.min(Three.at(i),Three.toSec(market.latest)));
    const status=new Map(),lost=[];
    for(const r of data.roster){
-     const line=s.lines[r.code],row=market.byCode.get(r.code),age=live?Guard.quoteAge(now,s.day,line?.time):null;
+     const line=s.lines[r.code],row=market.byCode.get(r.code),age=live?Guard.quoteAge(now,s.day,line?.time,0):null;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
+     const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);
      const delayed=age!=null&&age>=Guard.staleAfter&&
        (age!==Infinity||Date.now()-waiting.get(r.code)>=Guard.staleAfter*1000);
      const quoted=row?.p[i]>0&&(row.history&&row.bucket[i]>=(i>Three.mid?46800:34200)||row.quality[i]===2);
-     const usable=age!=null?age<=6&&line?.time&&!!row?.base:quoted;
+     const usable=age!=null?age<5&&line?.time&&!!row?.base:quoted;
      const why=age===Infinity?'等待本时段报价':delayed?'停更 '+age+' 秒':
        usable?'可核':age!=null?'延迟 '+age+' 秒':row?.p[i]>0?'缺秒级报价':'缺价';
-     status.set(r.code,{name:r.name,code:r.code,usable,delayed,why})
+     status.set(r.code,{name:r.name,code:r.code,usable,delayed,overdue,why})
    }
    const buckets=pools.map(([label,list])=>{
      const rows=list.map(p=>status.get(p.code));
@@ -53,9 +54,10 @@ const RiskReport=(()=>{
      return {title,board,pending,detail:a.covered+'/'+g.rear.length+' 后排可核',
        missing:data.market.groups.get(title)[3].map(r=>status.get(r.code)).filter(r=>!r.usable)}
    });
-   const late=unique(buckets.flatMap(b=>b.rows.filter(r=>r.delayed)));
+   const important=unique(buckets.flatMap(b=>b.rows));
+   const late=important.filter(r=>r.delayed),overdue=important.filter(r=>r.overdue);
    return {buckets,groups,time,gaps:[...status.values()].filter(r=>!r.usable).length,
-     late,delayed:late.length}
+     late,delayed:late.length,overdue,status}
  }
  function report(){
    if(data.cached?.asof===health.time)return data.cached;
@@ -84,11 +86,12 @@ const RiskReport=(()=>{
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
    return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
-     '<p>本页最近 500 条即时风险与题材信号。按行情时标到页面绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足各自判据的报价起算。</p>'+
-     (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 后台、遮挡或未确认上屏','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
+     '<p>按行情时标到可见绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足判据的报价起算。刷新后保留本标签页当日最近 500 条匿名耗时，后台、遮挡或没有确切时标的另列未测。</p>'+
+     (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.count?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
-     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+'（到达 '+timer(r.input)+'）',timer(r.total),r.total>5000||r.total==null)).join('')))+
-     '<p>持仓、交易计划与核心按代码分别核对。交易中以个股报价为准，超过 6 秒待核，满 15 秒单独提醒。午休和非交易时段不报停更。</p>'+
+     (metrics.count>metrics.met?line('超时分解','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint),true):'')+
+     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':'（到达 '+timer(r.input)+'）'),timer(r.total),r.total>5000||r.total==null)).join('')))+
+     '<p>个股报价满 5 秒未更新即提示待核，暂停过期的走强提示。满 15 秒单独提醒停更。午休和非交易时段不报停更。</p>'+
      health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
        rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
      '<h3>后排首板核查</h3><p>核对日内最高价用于判断是否触板。下方另列当前缺秒级报价的组内股票，含核心。</p>'+
@@ -133,9 +136,10 @@ const RiskReport=(()=>{
    const i=historical&&top<max?Three.index(times[top]):data.market.end;
    health=check(now,i);
    const banner=$('feedAlert');
-   banner.hidden=!health.delayed;
-   if(health.delayed)banner.textContent='报价停更 · '+health.late.slice(0,2).map(r=>r.name).join('、')+
-     (health.delayed>2?'等 '+health.delayed+' 只':'')+'　待核 ↗';
+   const lost=health.delayed?health.late:health.overdue;
+   banner.hidden=!lost.length;
+   if(lost.length)banner.textContent=(health.delayed?'报价停更':'5 秒无新报价')+' · '+lost.slice(0,2).map(r=>r.name).join('、')+
+     (lost.length>2?'等 '+lost.length+' 只':'')+'　待核 ↗';
    const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
    el.classList.toggle('incomplete',!!(health.gaps||pending));
    set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
@@ -163,5 +167,14 @@ const RiskReport=(()=>{
    $('closeReport').onclick=()=>$('riskReport').close();
    for(const b of $('reportTabs').children)b.onclick=()=>open(b.dataset.report)
  }
- return {update,draw,init}
+ // The price grid can stop advancing when the entire provider stalls.
+ // Use the independent heartbeat and keep confirmed negative events intact.
+ function expired(title,full=false){
+   if(!data||!health||historical||seek!=null)return [];
+   const g=data.cycle.groups.get(title);
+   if(!g)return [];
+   const list=full?data.market.groups.get(title)[3]:g.monitors;
+   return list.filter(r=>health.status.get(r.code)?.overdue)
+ }
+ return {update,draw,init,expired}
 })();

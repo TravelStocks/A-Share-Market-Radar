@@ -12,8 +12,9 @@ function evaluate(s,stocks,{tape,clock=Three,lock=false,prior=false,pressure,alt
  const m=Three.compile(s,false,false,tape,[{title,stocks}]);
  const end=clock.index(m.latest,true),f=Relay.compile(m,clock,new Map(),end);
  const cycle=Cycle.compile(m,s,f,clock,end),theme=ThemeRisk.compile(m,f);
- if(pressure)theme.groups.get(title).states=Array(m.end+1).fill([{kind:pressure}]);
- if(alter)for(const state of cycle.groups.get(title).states)alter(state);
+ if(pressure)theme.groups.get(title).states=Array.from({length:m.end+1},(_,i)=>
+   typeof pressure==='function'?pressure(i):[{kind:pressure}]);
+ if(alter)cycle.groups.get(title).states.forEach(alter);
  const result=PhaseScan.compile(m,f,cycle,theme,{
    locked:(name,i)=>name===title&&(typeof lock==='function'?lock(i):lock),
    priorSplit:name=>name===title&&prior
@@ -90,6 +91,51 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}=
    assert.deepEqual(kinds(sample(turnaround,{alter})),[]);
  assert.deepEqual(kinds(sample(turnaround,{lock:i=>i>=3})),['回流启动']);
  assert.deepEqual(kinds(sample((j,i)=>i===2&&j===0?null:turnaround(j,i),{end:2})),[]);
+}
+{
+ const surge=(j,i)=>i<5?9.7:10.12;
+ const phases=[0,1,2];
+ for(const a of phases)for(const b of phases)for(const c of phases){
+   const delays=[a,b,c],delay=j=>delays[j];
+   const x=sample(surge,{delay,end:10});
+   const at=Three.at(5)-Math.min(...delays);
+   assert.deepEqual(kinds(x),['回流启动','强回流']);
+   assert.equal(Three.toSec(x.events[0].time),at);
+   assert.equal(x.events[1].i,a===b&&b===c?8:9,'count the hold from the last starter to the earliest confirmation');
+ }
+ for(const delay of [0,(j,i)=>i===6?2:0,(j,i)=>i===4?2:0]){
+   const hole=sample((j,i)=>i===5&&j===0?null:surge(j,i),{delay});
+   assert.deepEqual(kinds(hole),[],'a missing cell cannot establish a shared impulse even with clock jitter');
+ }
+ const jitter=sample(surge,{delay:(j,i)=>(i+j)%2*2});
+ assert.deepEqual(kinds(jitter),['回流启动','强回流'],'adjacent cells up to 5s apart are valid');
+ const veto=i=>[{lock:k=>k===i},{pressure:k=>k===i?[{kind:'退潮加速'}]:null},
+   {alter:(a,k)=>{if(k===i)a.quality={...a.quality,warning:true}}},{alter:(a,k)=>{if(k===i)a.level=2}}];
+ for(const opts of veto(5))assert.deepEqual(kinds(sample(surge,opts)),[],'no delayed replay of a vetoed move');
+ for(const opts of veto(8))assert.deepEqual(kinds(sample(surge,opts)),['回流启动'],'veto beats confirmation');
+ for(const opts of veto(9)){
+   const x=sample(surge,opts);
+   assert.equal(x.states[8].kind,'强回流');
+   assert(!x.states[9]&&!x.states[10],'risk immediately cancels the active strong return');
+ }
+ const fresh=sample((j,i)=>i<8?surge(j,i):10.26,{lock:i=>i===5});
+ assert.equal(fresh.events[0].time,'09:30:24','a genuine post-veto move can rearm');
+ const opposed=(j,i)=>i<5?10:[10.11,9.89,10][j];
+ const split=sample(opposed,{lock:true,delay:j=>j});
+ assert.deepEqual(kinds(split),['题材分歧'],'two opposite core shocks with a flat third anchor');
+ assert.equal(split.events[0].time,'09:30:15');
+ assert.equal(split.states[12]?.kind,'题材分歧','the slowest quote has not finished 15s of calm');
+ assert(!split.states[13]);
+ const again=sample((j,i)=>i<13?opposed(j,i):10,{end:14});
+ assert.deepEqual(again.events.map(e=>e.time),['09:30:15','09:30:39'],'a fresh split after calm has its own warning');
+ const skew=sample((j,i)=>opposed(j,i-(j===1?1:0)),{delay:j=>j});
+ assert.equal(skew.events[0].time,'09:30:18','opposing shocks can straddle a grid boundary');
+ const hole=sample((j,i)=>j===1&&i===5?null:opposed(j,i));
+ assert.deepEqual(kinds(hole),['题材分歧'],'a short gap vetoes rises, not observable adverse moves');
+ assert.equal(hole.events[0].time,'09:30:18');
+ const moved=sample((j,i)=>surge(j,i-(j===1?1:0)),{delay:j=>j});
+ assert.deepEqual(kinds(moved),['回流启动','强回流']);
+ assert.equal(moved.events[0].time,'09:30:18','wait for all three quotes across a boundary');
 }
 {
  const rotate=(j,i)=>i<6?10:i<8?(j===0?10.11:j>=3?9.94:10):

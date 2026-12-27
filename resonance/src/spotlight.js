@@ -2,7 +2,7 @@
 function signalStyle(kind){
  switch(kind){
    case '瞬时急杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
-   case '逼近跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
+   case '逼近跌停':case '触跌停已撬':return {tone:'down',rank:3,ms:8000,risk:'limit'};
    case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
    case '题材分歧':return {tone:'amber',rank:2,ms:7000,risk:'slide'};
    case '水下修复':return {tone:'blue',rank:1,ms:3000};
@@ -141,5 +141,11 @@ function createSpotlight(){
    }
    fill()
  }
- return {show,clear,get visible(){return !box.hidden}}
+ function prune(discard){
+   const old=x=>!x.replay&&discard(x.e);
+   const obsolete=active.filter(old),keep=waiting.filter(x=>!old(x));
+   if(!obsolete.length&&keep.length===waiting.length)return;
+   waiting=keep;obsolete.forEach(remove);fill()
+ }
+ return {show,clear,prune,get visible(){return !box.hidden}}
 }

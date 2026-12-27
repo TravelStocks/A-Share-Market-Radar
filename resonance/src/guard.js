@@ -2,10 +2,10 @@
 // timers, the selected chart group and the historical event log.
 const Guard=(()=>{
  const staleAfter=15;
- function quoteAge(now,day,time){
+ function quoteAge(now,day,time,grace=staleAfter){
    if(!now.active||day!==now.day)return null;
    const t=Three.toSec(now.time),start=t>=46800?46800:34200;
-   if(t<start+staleAfter||t>41400&&t<46800||t>=54000)return null;
+   if(t<start+grace||t>41400&&t<46800||t>=54000)return null;
    if(!time||Three.toSec(time)<start)return Infinity;
    const age=t-Three.toSec(time);
    return age<0?Infinity:age

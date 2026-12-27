@@ -46,7 +46,7 @@ const CyclePanel=(()=>{
      const note=st.lock?st.reason:st.retreat?st.retreat.reason:phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
-     box.hidden=false;box.dataset.tone=st.lock||st.retreat||split?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
+     box.hidden=false;box.dataset.tone=st.lock||st.retreat||split||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
      set('phaseState','<b>'+kind+(pending?' · 待核':'')+'</b>'+
        '<time>'+esc(st.lock?.time||st.retreat?.since||phase?.since||'')+'</time>'+
        names.map(r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>').join('')+
@@ -74,6 +74,7 @@ const CyclePanel=(()=>{
    const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
    const decision=st.lock?'当日锁定 · 整组禁做':level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
      q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length||split||st.retreat?'修复待核':
+     RiskReport.expired(theme).length?'核心待核':
      st.returning||!expanding?st.label:'题材扩散';
    const personal=choice.stage==='fall'?'退潮禁做':choice.stage==='range'?'反弹不追':choice.stage==='shock'?'不做套利':'';
    const reminder=exit?other.name+' · 三进四退出':personal;

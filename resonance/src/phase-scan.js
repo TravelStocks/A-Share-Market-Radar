@@ -1,7 +1,7 @@
 // Compare all participants against a common observation, never a collection
 // of different intraday lows. Everything here uses the native 3-second clock.
 const PhaseScan=(()=>{
- const eps=1e-9,windows=[1,5,10,20],hold=9;
+ const eps=1e-9,windows=[1,2,5,10,20],hold=9;
  const launch='题材启动',split='题材分歧',returning='回流启动',strong='强回流',bounce='水下修复';
  function scan(title,rows,cores,market,cycle,pressure,options){
    const states=[],events=[],n=rows.length,c=cores.length,rear=n-c;
@@ -12,7 +12,8 @@ const PhaseScan=(()=>{
    const limit=Three.toSec(market.latest);
    const prior=options.priorSplit?.(title);
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
-   let divided=null,calm=null,wave=null,lastUp=-Infinity,lastSplit=-Infinity,opened=false;
+   let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
+   let barrier=-1;
    // A complete trade tape stores changes only. A minute bar or a price
    // extended for drawing must never fill in for a missing observation.
    function observe(i,start){
@@ -23,8 +24,12 @@ const PhaseScan=(()=>{
        x.ok=r.p[i]>0&&r.base>0&&r.bucket[i]>=start&&(r.history||r.quality[i]===2);
        if(!x.ok)continue;
        const t=r.history?Math.min(Three.at(i),limit):r.bucket[i];
+       // Adjacent 3s cells can be 1–5s apart. A missed poll can be
+       // only 4s apart with jitter. Never bridge missing slots on a
+       // rise. Keep a six-second tolerance for adverse changes.
+       if(x.slot!==i-1||t-x.last>=6)x.continuous=i;
        if(t-x.last>6)x.since=i;
-       x.last=t;count++;
+       x.slot=i;x.last=t;count++;
        if(x.core){
          const v=r.v[i];
          coreCount++;if(v<=-5+eps)deep=true;
@@ -44,13 +49,14 @@ const PhaseScan=(()=>{
    // opening gap or an already pronounced split between current core quotes.
    function compare(i,k){
      const open=k<0,lead=open?1.5:.8,follow=open ? .6 : .4;
-     let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0;
+     let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
      for(const x of tracks){
        const r=x.r;
        x.rate=null;
        if(!x.ok||!open&&(x.since>k||!r.history&&r.quality[k]!==2))continue;
        const base=open?r.base:r.p[k];
        if(!(base>0))continue;
+       if(!open&&x.continuous>k)gap=true;
        count++;if(x.core)known++;
        const p=r.p[i],rate=Three.pct(p,base);
        if(Math.abs(rate)<follow-eps||Math.abs(p-base)<.02-eps)continue;
@@ -66,9 +72,11 @@ const PhaseScan=(()=>{
      }
      const enough=known===c&&count>=confirmed;
      const side=Math.max(2,Math.ceil(n/4));
-     const opposed=fastUp&&down>=side||fastDown&&up>=side;
+     // The same shock can land in adjacent cells for different symbols.
+     // Accept opposite core shocks even when a third anchor is flat.
+     const opposed=!open&&i-k<=2&&fastUp&&fastDown||fastUp&&down>=side||fastDown&&up>=side;
      const clash=enough&&opposed;
-     const rise=enough&&!cd&&!clash&&fastUp>0&&cu>=Math.ceil(c/2)&&
+     const rise=enough&&!gap&&k>=barrier&&!cd&&!clash&&fastUp>0&&cu>=Math.ceil(c/2)&&
        up>=breadth&&up-cu>=neededRear&&down*4<n;
      const fall=enough&&!clash&&fastDown>0&&down>=breadth;
      const decisive=rise&&count===n&&fastUp>=Math.min(c,2)&&max>=1-eps&&up>=confirmed&&!down;
@@ -96,18 +104,23 @@ const PhaseScan=(()=>{
      events.push({...state,theme:title,time:state.since,i})
    }
    for(let i=0;i<=market.end;i++){
-     if(i===Three.mid+1){divided=calm=wave=weak=null}
+     if(i===Three.mid+1){divided=calm=wave=weak=null;barrier=i}
      const start=i<=Three.mid?0:Three.mid+1;
      const f=observe(i,Three.at(start)),t=f.latest;
+     const a=cycle.native.state(title,i),q=a?.quality;
+     const gated=options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
+       a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
+     const blocked=gated||f.deep;
+     // A rise completed under a veto is not a fresh move when it expires.
+     // Leaving deep water itself requires a real price change, so that
+     // rebound may still be measured from the preceding low.
+     if(gated)barrier=i;
      if(!f.enough){
        if(divided)states[i]={...divided,unknown:true};
        wave=calm=null;
        continue
      }
      if(weak&&t-weak.at>900)weak=null;
-     const a=cycle.native.state(title,i),q=a?.quality;
-     const blocked=f.deep||options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
-       a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
      let signal=null;
      if(f.spread){
        opened=true;
@@ -131,10 +144,13 @@ const PhaseScan=(()=>{
      }
      if(signal?.clash){
        wave=calm=null;
-       if(!divided)weak={i,at:t,why:'分歧后修复'};
+       const fresh=!divided;
+       if(fresh)weak={i,at:t,why:'分歧后修复'};
        const since=divided?.since||Three.hms(t);
        divided=describe(split,signal,since,f.spread?'核心强弱分化':'核心与同组个股分化');
-       if(t-lastSplit>=30&&since===Three.hms(t)){emit(i,divided);lastSplit=t}
+       // One alert per uninterrupted split. Re-arm only after a genuine
+       // recovery or 15 seconds of complete, calm observations.
+       if(fresh)emit(i,divided);
        states[i]=divided;
        continue
      }
@@ -148,7 +164,7 @@ const PhaseScan=(()=>{
          calm=null;continue
        }
        calm??=t;
-       if(t-calm>=15)divided=null;
+       if(f.earliest-calm>=15)divided=null;
        else states[i]=divided
      }
      if(blocked){wave=null;continue}
@@ -158,7 +174,7 @@ const PhaseScan=(()=>{
        const state=describe(kind,signal,Three.hms(t),why);
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,peak:signal.max,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
-       divided=weak=calm=null;lastUp=t;lastSplit=-Infinity;
+       divided=weak=calm=null;lastUp=t;
        states[i]=state;
        continue
      }

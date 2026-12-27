@@ -99,7 +99,19 @@ const RiskWatch=(()=>{
  }
  const forChart=(title,i)=>snapshot?.themes.groups.get(title)?.states[point(i)]||[];
  const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
- const phase=(title,i)=>snapshot?.phases.groups.get(title)?.states[point(i)];
+ const positive=new Set(['题材启动','水下修复','回流启动','强回流']);
+ function phase(title,i){
+   const state=snapshot?.phases.groups.get(title)?.states[point(i)];
+   if(!state||!positive.has(state.kind))return state;
+   const missing=RiskReport.expired(title,state.kind==='强回流');
+   if(!missing.length)return state;
+   return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 超过 5 秒未更新，暂停确认走强',leaders:state.leaders}
+ }
+ function discard(e){
+   if(!positive.has(e.kind)||e.type!=='watch'||historical||seek!=null)return false;
+   const state=phase(e.theme,max);
+   return !state||state.kind!==e.kind||state.since!==e.time
+ }
  function transmission(code,i){
    if(!snapshot)return;
    for(const [theme,g] of snapshot.linked.groups){
@@ -214,6 +226,6 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
    })
  }
- return {init,compile,draw,extra,forChart,progress,phase,transmission,showCycle,rail,get events(){return log},
+ return {init,compile,draw,extra,forChart,progress,phase,discard,transmission,showCycle,rail,get events(){return log},
    get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();

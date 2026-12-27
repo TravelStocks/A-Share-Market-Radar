@@ -23,8 +23,15 @@ function marketStream(seed,show,info,signal,onSample){
  function keepDay(){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
- let paintJob;
- const schedule=()=>{if(!paused&&!paintJob)paintJob=setTimeout(()=>{paintJob=0;if(!paused)show(s)},160)};
+ let paintJob,paintAt=0;
+ function schedule(priorityQuote=false){
+   // Pull a pending market redraw forward for the priority batch. Never
+   // defer an already scheduled paint when more providers answer.
+   const delay=priorityQuote?48:160,target=Date.now()+delay;
+   if(paused||paintJob&&paintAt<=target)return;
+   clearTimeout(paintJob);paintAt=target;
+   paintJob=setTimeout(()=>{paintJob=0;if(!paused)show(s)},delay)
+ }
  // A full day can exceed localStorage quotas. The IndexedDB archive holds
  // the full grid. Keep over two minutes in the synchronous startup cache
  // to bridge the archive's one-minute checkpoints, including a hard reload.
@@ -165,6 +172,10 @@ function marketStream(seed,show,info,signal,onSample){
      if(!market.has(c)&&!watched.has(c))continue;
      if(!q?.time||!Number.isFinite(q.price)||q.price<=0||!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
        q.time<'09:25:00'||q.time>(s.day===now.day?now.time:'23:59:59'))continue;
+     // Ignore inconsistent packets before updating the freshness clock.
+     // No stated limits is a valid case and cannot imply a nominal 10% band.
+     const lower=q.down||s.lines[c]?.down,upper=q.up||s.lines[c]?.up;
+     if(lower>0&&q.price<lower-1e-6||upper>0&&q.price>upper+1e-6||lower>0&&upper>0&&lower>=upper)continue;
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
      if(l.time&&l.time>q.time||!eq(l.base,q.prev))continue;
      const changed=l.time!==q.time||(q.time>='15:00:00'?l.p?.[241]:l.tick?.price)!==q.price||
@@ -331,7 +342,7 @@ function marketStream(seed,show,info,signal,onSample){
      }
      putQuotes(q,prior);
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
-     if(automatic)schedule()
+     if(automatic)schedule(group===priority)
    }
    const task=Promise.resolve().then(()=>valid()?Feeds.quotes(list,day,{workers,onBatch:deliver}):{}).then(q=>{
      if(!valid())return;
