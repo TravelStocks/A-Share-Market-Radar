@@ -119,8 +119,11 @@ const Cycle=(()=>{
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
-   const lastTouch=new Map();
-   for(const e of market.events)if(e.kind==='跌停'||e.kind==='再跌停')lastTouch.set(e.i+'/'+e.c,e.time);
+   const firstTouch=new Map();
+   for(const e of market.events)if(e.kind==='跌停'||e.kind==='再跌停'){
+     const id=e.i+'/'+e.c;
+     if(!firstTouch.has(id)||e.time<firstTouch.get(id))firstTouch.set(id,e.time)
+   }
    let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
    const end=seconds(market.latest);
    for(let i=0;i<=market.end;i++){
@@ -151,14 +154,15 @@ const Cycle=(()=>{
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
      const lockBefore=lock;
-     const indirect=c=>s.lines[c.code]?.downSeenAt&&!lastTouch.has(i+'/'+c.code)&&
+     const indirect=c=>s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
        seconds(s.lines[c.code].downSeenAt)<=t&&(!i||seconds(s.lines[c.code].downSeenAt)>Three.at(i-1))&&!c.sealed;
+     const touchAt=c=>firstTouch.get(i+'/'+c.code)||(indirect(c)?s.lines[c.code].downSeenAt:stamp(t));
      if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
-     if(!lock&&late){
-       const hit=active.find(c=>!states[i-1]?.checks.some(old=>old.code===c.code&&old.risk)||
-         lastTouch.has(i+'/'+c.code));
+     if(!lock&&late&&active.length){
+       const hit=active.filter(c=>!states[i-1]?.checks.some(old=>old.code===c.code&&old.risk)||
+         firstTouch.has(i+'/'+c.code)).sort((a,b)=>touchAt(a).localeCompare(touchAt(b)))[0];
        if(hit){
-         lock={day:s.day,time:lastTouch.get(i+'/'+hit.code)||stamp(t),name:hit.name,code:hit.code,stage:policy.stage,
+         lock={day:s.day,time:touchAt(hit),name:hit.name,code:hit.code,stage:policy.stage,
            observedOnly:!!indirect(hit)};
          options?.remember?.(title,lock)
        }
@@ -166,17 +170,20 @@ const Cycle=(()=>{
      const level=lock?2:Number(active.length>0)+Number(absent);
      const previousRetreat=retreat;
      if(active.length||retreat){
-       const valid=rows.filter(r=>r.p[i]>0&&r.bucket[i]>=(i>Three.mid?46800:34200)&&
-         (r.history||r.quality[i]===2&&t-r.bucket[i]<=3));
+       const valid=rows.filter(r=>Three.recent(r,i,t));
        const deep=valid.filter(r=>r.v[i]<=-5+1e-8),red=valid.filter(r=>r.v[i]<0);
        const lead=active.find(c=>c.known&&c.sealed&&deep.some(r=>r.code===c.code));
        const enough=valid.length>=3&&valid.length*3>=rows.length*2;
        const hit=lead&&enough&&deep.length>=3&&red.length*2>valid.length;
        if(hit){
          const reason=lead.name+'跌停 · '+deep.length+'/'+valid.length+' 只深水（'+deep.map(r=>r.name).join('、')+'）';
-         retreat={since:retreat?.since||stamp(t),focus:lead.code,reason,unknown:false};clearAt=null
+         // Live snapshots carry exchange times. A later chart boundary or
+         // an unrelated symbol must not move the alert's clock forward.
+         const confirmed=Math.max(...valid.map(r=>r.history?t:r.bucket[i]));
+         retreat={since:retreat?.since||stamp(confirmed),focus:lead.code,reason,unknown:false};clearAt=null
        }else if(retreat){
-         const unknown=!enough||active.some(c=>!c.known)||valid.length<rows.length&&deep.length+rows.length-valid.length>=3&&!!active.length;
+         const unknown=!enough||active.some(c=>!c.known)||valid.some(r=>!r.history&&r.quality[i]!==2)||
+           valid.length<rows.length&&deep.length+rows.length-valid.length>=3&&!!active.length;
          if(unknown||i===Three.mid+1)clearAt=null;
          if(!unknown)clearAt??=t;
          if(clearAt!=null&&t-clearAt>=15)retreat=null;
@@ -187,6 +194,10 @@ const Cycle=(()=>{
      const relay=quality.sealed.length>0&&!quality.unknown.length&&!quality.warning&&
        firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
      const fading=repaired.some(c=>c.known&&!c.above);
+     // Passing the one-minute floor-repair rule does not imply that the
+     // monitored stock has recovered above the deep-water threshold.
+     const weakMonitor=monitors.find(r=>r.priority==='risk'&&Three.recent(r,i,t)&&r.v[i]<=-5+1e-8);
+     const deepWatch=weakMonitor?{code:weakMonitor.code,name:weakMonitor.name,rate:weakMonitor.v[i]}:null;
      const returning=!retreat&&level===0&&allKnown&&relay&&repaired.length>0&&!fading;
      const label=lock?'周期禁做':level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
        quality.allBroken?'后排全炸':quality.warning?'首板集体炸板':quality.unknown.length?'首板封板待核':
@@ -197,13 +208,13 @@ const Cycle=(()=>{
        '触跌停'+(lock.observedOnly?'（首触时刻待核）':'')+'，当日禁做，下一交易日重评',
        names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
-     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat};
+     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
-     if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,t,{severity:4});
+     if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,seconds(retreat.since),{severity:4});
      if(lock&&!lockBefore)note('周期禁做',reason,lock.code,seconds(lock.time),{severity:4,observedOnly:!!lock.observedOnly});
      const key=active.map(c=>c.code).join('/')+'|'+absent;
      if(!lock&&level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){

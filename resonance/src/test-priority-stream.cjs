@@ -56,6 +56,14 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
 }
 async function main(){
  {
+   const x=rig({stamp:ms=>ms===3000?1000:ms===6000?3000:ms,
+     price:ms=>ms===3000?9.7:10});
+   await x.until(7800);
+   assert.deepEqual(Array.from(x.stream.session.lines[leader].extra3,p=>Array.from(p)),[['10:00:01',9.7]],
+     'two priority snapshots in a cell must preserve the earlier observation');
+   x.stream.stop()
+ }
+ {
    const x=rig({price:(ms,c)=>c===leader&&ms===3000?8.5:10});
    await x.until(8300);
    assert.deepEqual(x.observed.filter(q=>q.c===leader).map(q=>q.time),['10:00:00','10:00:06'],

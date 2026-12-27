@@ -17,9 +17,21 @@ sys.path.insert(0, str(ROOT))
 from online import archive as radar
 from market import clock, request
 from minutes import fetch_minutes
+from review_archive import get_review, normalize
 
 TIMES = [f'{i//60:02}:{i%60:02}' for start in (570, 780) for i in range(start, start+121)]
 FOCUS = ('000158', '002261', '600410', '002467')
+
+
+def review_codes(s):
+    review = s.get('review')
+    if not review:
+        return set()
+    if review.get('day') != s.get('prevDay') or not s['prevDay'] < s['day']:
+        raise ValueError('复盘梯队不属于上一交易日')
+    # Match the browser's review filter, without altering the public market pools.
+    return {r['code'] for g in review['groups'] for r in g['stocks']
+            if not r['code'].startswith(('30', '68'))}
 
 
 def read(path):
@@ -138,6 +150,16 @@ def prepare(day, raw, prev, known, calendar, old, network):
     # so an ordinary trading day never makes it a market-pool member.
     s['focus'] = list(FOCUS)
     codes.update(FOCUS)
+    # Keep the first verified publication for this session. A later revision
+    # or a missing page must not change the constituency of a replay.
+    if s['prevDay']:
+        review = (old or {}).get('review') or get_review(s['prevDay'], network=network)
+        if review:
+            s['review'] = normalize(review, s['prevDay'])
+        elif network:
+            print('::warning::', day, '缺少上一交易日的复盘梯队', s['prevDay'])
+    reviewed = review_codes(s)
+    codes.update(reviewed)
     for c in sorted(codes):
         prior = old and old['lines'].get(c)
         if prior and c in prices and abs(prior['p'][-1]-prices[c]) >= .005:
@@ -162,7 +184,7 @@ def prepare(day, raw, prev, known, calendar, old, network):
                     return line(m, day, c, prices.get(c))
                 except Exception as exc:
                     print('缺分时', day, c, str(exc)[:80])
-        missing = sorted(codes - s['lines'].keys(), key=lambda c: (c not in FOCUS, c))
+        missing = sorted(codes - s['lines'].keys(), key=lambda c: (c not in FOCUS, c not in reviewed, c))
         with ThreadPoolExecutor(4) as pool:
             for c, item in zip(missing, pool.map(fetch, missing)):
                 if item:
@@ -192,20 +214,28 @@ def describe(s, stocks):
     codes = {r['code'] for k in ('up','down','yest') for r in s[k]}
     codes.update(r['code'] for r in s.get('hot', {}).get('stocks', []))
     codes.update(s.get('focus', []))
+    reviewed = review_codes(s)
+    codes.update(reviewed)
     coverage = {c: 'tape' if c in stocks else 'minute' if c in s['lines'] else 'none' for c in FOCUS}
+    detail = {'review': dict(total=len(reviewed), ten=len(reviewed & stocks.keys()),
+                             minutes=len(reviewed & s['lines'].keys()))} if reviewed else {}
     return dict(day=s['day'], prevDay=s['prevDay'], total=len(codes), minutes=len(s['lines']),
                 ten=len(stocks), yest=len(s['yest']), up=len(s['up']), down=len(s['down']),
-                warnings=len(s.get('warnings', [])), focus=coverage)
+                warnings=len(s.get('warnings', [])), focus=coverage, **detail)
 
 
 def save(dest, s, stocks, old=None):
     day = s['day']
+    if s.get('review') and s['review'] != normalize(s['review'], s['prevDay']):
+        raise ValueError('复盘归档只能包含公开题材字段')
     if old and (old['session']['day'] != day or old['tape']['day'] != day):
         raise ValueError('拒绝合并不同交易日')
     if not s['lines'] or not stocks.keys() <= s['lines'].keys():
         raise ValueError('缺分时或分笔代码不符')
     include_touches(s, stocks)
     if old:
+        if old['session'].get('review') and old['session']['review'] != s.get('review'):
+            raise ValueError('拒绝改变已存的复盘梯队')
         for k in ('up', 'down', 'yest'):
             if not {r['code'] for r in old['session'][k]} <= {r['code'] for r in s[k]}:
                 raise ValueError('拒绝缩减已有股池')
@@ -256,7 +286,8 @@ def run(offline, budget):
         # Persist the minute fallback before any long-running tape requests.
         if day == latest and budget and not offline and (not calendar or day == calendar[-1]):
             import ten_archive
-            merged = ten_archive.collect(s, dict(stocks), budget_seconds=budget)
+            merged = ten_archive.collect(s, dict(stocks), budget_seconds=budget,
+                                         reviewed=review_codes(s))
             if merged != stocks:
                 save(DEST, s, merged, stored)
             if len(merged) < len(s['lines']):

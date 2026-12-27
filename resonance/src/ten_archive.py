@@ -128,7 +128,7 @@ def validate(quotes, line):
     return changes
 
 
-def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=False):
+def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=False, reviewed=()):
     """Extend already verified stocks for this day, without changing the input.
 
     The scheduler passes only this day's existing stocks, never an undated cache.
@@ -160,7 +160,7 @@ def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=Fa
         return changes
 
     priority = set(session.get('focus', []))
-    codes = iter(sorted(lines.keys() - stocks.keys(), key=lambda c: (c not in priority, c)))
+    codes = iter(sorted(lines.keys() - stocks.keys(), key=lambda c: (c not in priority, c not in reviewed, c)))
     failures = 0
     pending = {}
     pool = futures.ThreadPoolExecutor(max_workers=3)

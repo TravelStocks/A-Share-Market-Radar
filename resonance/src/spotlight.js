@@ -22,6 +22,7 @@ function signalStyle(kind){
    case '核心急跌':return {tone:'down',rank:2,ms:6000,risk:'rush'};
    case '跟跌扩散':return {tone:'down',rank:2,ms:7500,risk:'rush'};
    case '集体负反馈':case '退潮预警':return {tone:'amber',rank:4,ms:12000,risk:'critical'};
+   case '重点股深水':
    case '深水':return {tone:'down',rank:2,ms:7000,risk:'drop'};
    case '快速下杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
    case '快速拉升':return {tone:'up',rank:2,ms:3200};

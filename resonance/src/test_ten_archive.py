@@ -76,6 +76,16 @@ class TapeTests(unittest.TestCase):
             self.assertEqual(tape.collect(data, {}), {})
             self.assertLessEqual(request.call_count, 8)
 
+    def test_focus_then_review_before_ordinary_market(self):
+        codes = [str(600000+k) for k in range(8)]
+        s = session(*codes)
+        s['focus'] = [codes[-1]]
+        with patch.object(tape.Source, 'paged_details', return_value=QUOTES) as retrieve, \
+                patch.object(tape.futures, 'ThreadPoolExecutor', return_value=tape.futures.ThreadPoolExecutor(1)):
+            self.assertEqual(len(tape.collect(s, {}, reviewed={codes[-2]})), len(codes))
+        self.assertEqual([call.args[0] for call in retrieve.call_args_list[:3]],
+                         ['sh600007','sh600006','sh600000'])
+
     def test_keep_completed_stocks_at_deadline(self):
         release = threading.Event()
 

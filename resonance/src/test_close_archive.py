@@ -85,6 +85,29 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             archive.east_prior(FRIDAY, THURSDAY, FRIDAY)
 
+    def test_fixed_review_is_separate_and_coverage_is_unique(self):
+        s = session()
+        group = dict(title='样本', stocks=[dict(code=c,name='样本'+c,role='后排')
+                                        for c in [CODE, '600001','600002','300110','688001']])
+        url = 'https://travelstocks.github.io/daily-trading-review/pages/2026-12-17.html#review-ladders'
+        s['review'] = dict(day=THURSDAY, url=url, groups=[group,dict(title='重叠', stocks=group['stocks'][:1])])
+        s['lines']['600001'] = dict(base=10, down=9, p=[9]*242)
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = archive.save(Path(tmp), s, {CODE:[[34200,10]]})
+            item = json.loads((Path(tmp)/'index.json').read_bytes())[0]
+            self.assertEqual(item['review'], dict(total=3, ten=1, minutes=2))
+            self.assertEqual(item['total'], 3)
+            self.assertEqual(s['down'], [])
+            with self.assertRaisesRegex(ValueError, '公开题材字段'):
+                archive.save(Path(tmp), dict(s, review=dict(s['review'], plans=[])), {})
+            changed = deepcopy(s)
+            del changed['review']
+            with self.assertRaisesRegex(ValueError, '复盘梯队'):
+                archive.save(Path(tmp), changed, snapshot['tape']['stocks'], snapshot)
+            changed['review'] = dict(day=FRIDAY, groups=[group])
+            with self.assertRaisesRegex(ValueError, '上一交易日'):
+                archive.describe(changed, {})
+
 
 if __name__ == '__main__':
     unittest.main()

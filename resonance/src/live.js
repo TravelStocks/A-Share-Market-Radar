@@ -41,6 +41,7 @@ function marketStream(seed,show,info,signal,onSample){
    for(const [c,line] of Object.entries(s.lines)){
      if(!line.frames3){lines[c]=line;continue}
      const {frames3,delays3,...rest}=line,start=Math.max(0,frames3.length-44);
+     if(rest.extra3)rest.extra3=rest.extra3.filter(([t])=>Three.index(t,true)>=start);
      lines[c]={...rest,tail3:[start,frames3.slice(start),delays3.slice(start)]}
    }
    return {...s,lines}
@@ -53,7 +54,7 @@ function marketStream(seed,show,info,signal,onSample){
      const prev=old.lines[c];
      if(!prev?.frames3||!eq(prev.base,l.base))continue;
      const merged=localArchive.mergeLine(prev,l);
-     l.frames3=merged.frames3;l.delays3=merged.delays3
+     l.frames3=merged.frames3;l.delays3=merged.delays3;l.extra3=merged.extra3
    }
    schedule()
  }
@@ -189,6 +190,14 @@ function marketStream(seed,show,info,signal,onSample){
          if(eq(q.high,q.up))l.upSeenAt??=q.time
        }else if(l.highFrom&&q.time!==l.noHigh?.at(-1))(l.noHigh??=[]).push(q.time);
        if(eq(q.low,q.down)&&q.low<=q.price)l.downSeenAt??=q.time
+     }
+     // Two successive HTTP snapshots can fall in one 3s cell, leaving the
+     // next one blank. Keep both exchange times for the review universe.
+     const priorTick=l.tick;
+     if(watched.has(c)&&priorTick?.time>='09:30:00'&&priorTick.time<q.time&&
+        Three.index(priorTick.time,true)===Three.index(q.time,true)&&
+        Three.toSec(q.time)-Three.toSec(priorTick.time)<3){
+       (l.extra3??=[]).push([priorTick.time,priorTick.price])
      }
      sampleFrame(l,q.time,q.price);
      const i=index(q.time);

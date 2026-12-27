@@ -44,6 +44,10 @@ function startHistory(){
       (!local&&(data.version!==1||x.stamp!=='15:00'||tape?.day!==day||!tape.stocks)))
       throw Error('档案交易日或内容校验失败');
    const codes=new Set([...x.up,...x.down,...x.yest].map(r=>r.code));
+   if(!local&&x.review){
+     if(x.review.day!==x.prevDay||x.prevDay>=day||!ReviewSource.valid(x.review))throw Error('前日复盘名单校验失败');
+     for(const g of x.review.groups)for(const r of g.stocks)if(!/^(30|68)/.test(r.code))codes.add(r.code)
+   }
    for(const code of focus)if(x.focus?.includes(code))codes.add(code);
    if(HotSource.valid(x.hot,day))for(const r of x.hot.stocks)codes.add(r.code);
    if(!local){
@@ -87,11 +91,14 @@ function startHistory(){
      const local=e.source==='local',active=historical?.session.day===e.day&&historical?.source===e.source;
      const coverage=local?'至 '+e.stamp+' · 采样 '+e.frames+' 只':e.ten?'分笔 '+e.ten+'/'+e.total+' 只':'仅分钟线';
      const label=local?'本机采样':sourceName[e.source];
+     const r=e.review;
      const detail=local?'监测 '+e.total+' 只'+(e.frames3?' · 3 秒采样 '+e.frames3+' 只':''):
        '分钟 '+e.minutes+'/'+e.total+' 只 · '+(e.yest?'昨封 '+e.yest+' 只':'无昨封档案');
+     const review=!local&&r&&[r.ten,r.minutes,r.total].every(Number.isInteger)?
+       '<br>复盘股 '+r.total+' 只 · 分笔 '+r.ten+' · 仅分钟 '+(r.minutes-r.ten)+' · 缺行情 '+(r.total-r.minutes):'';
      return '<button data-day="'+esc(e.day)+'" data-source="'+e.source+'" aria-current="'+active+'">'+
        '<span><b>'+esc(e.day)+'</b><small>'+label+'</small></span><span>'+esc(coverage)+
-       '<small>'+esc(detail)+
+       '<small>'+esc(detail)+review+
        '</small></span>'+icon('right')+focusCoverage(e)+'</button>'
    }).join('');
    navigation()

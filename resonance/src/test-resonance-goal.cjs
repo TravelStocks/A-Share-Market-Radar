@@ -132,12 +132,18 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    if(process.env.RADAR_SHOTS)await $('#mainchart').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-huawei.png')});
    await seek(396);assert.match(await read('#phaseState'),/回流启动/);
    await seek(466);assert.match(await read('#phaseState'),/题材分歧/);
+   await click('[data-theme="量子科技与AI安全"]');await seek(174);
+   assert.match(await read('#phaseState'),/重点股深水[\s\S]*二六三 -6\.56%/);
+   assert.doesNotMatch(await read('#phaseState'),/回流启动|强回流/);
+   await click('[data-theme="华为算力"]');
    await click('#cycleBar');await $('#cycleStage').selectOption('fall');await click('#closeCycle');
    await seek(3934);assert.doesNotMatch(await read('#cycleBar'),/整组禁做/);
    await seek(3935);assert.match(await read('#cycleBar'),/当日锁定 · 整组禁做/);
    await seek(4801);assert.match(await read('#cycleBar'),/当日锁定 · 整组禁做/);
    await click('#historyButton');
    assert.match(await read('[data-day="2026-12-22"][data-source="cloud"] .focusCoverage'),/华胜天成\s*仅分钟/);
+   assert.match(await read('[data-day="2026-12-25"][data-source="cloud"]'),/复盘股 17 只 · 分笔 17 · 仅分钟 0 · 缺行情 0/);
+   assert.match(await read('[data-day="2026-12-23"][data-source="cloud"]'),/复盘股 42 只 · 分笔 9 · 仅分钟 33 · 缺行情 0/);
    if(process.env.RADAR_SHOTS)await $('#historyDialog').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-history.png')});
    assert.deepEqual(errors,[]);
    console.log('Rendered launch, split, return, lock, latency, outlier, dated quantum retreat and responsive checks passed.')

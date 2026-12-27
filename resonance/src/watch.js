@@ -75,10 +75,15 @@ const Watch = (()=>{
    source=liveSource;
    if(!record){status(busy?'同步中':'最新名单');return}
    const prior=[liveSource,REVIEW_SEED,REVIEW_HISTORY[day]].find(r=>r?.day===day&&ReviewSource.valid(r));
+   const saved=record.session.review;
+   const fixed=saved?.day===day&&day<archiveDay&&ReviewSource.valid(saved)?saved:null;
    const show=r=>{
-     if(r)source=r;
-     const label=r?'前日复盘':'名单待核';
-     const detail=label+' '+source.day+(r?'':'，仅按现有名单对照');
+     // Supplement an exact-day public ladder with same-day plans only. Never
+     // score an older archive with a newer day's themes while fetching it.
+     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups}:
+       r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
+     const label=r||fixed?'前日复盘':'名单待核';
+     const detail=label+' '+source.day+(r||fixed?'':'，只显示固定观察组');
      status(label,detail);
      record.summary=record.summaryBase+' · '+detail
    };
@@ -135,7 +140,7 @@ const Watch = (()=>{
      const paused=RiskReport.expired(title).length>0;
      const warning=state.level===2?'退潮 · 禁做':state.retreat?'集体退潮':state.level?'仓位＜2成':
        state.quality.warning||state.quality.allBroken?state.label:pressure[0]?.kind||phase?.kind||
-       (paused&&(!relay||relay.lead.dir>0)?'行情待核':state.returning?'回流观察':'');
+       (paused&&(!relay||relay.lead.dir>0)?'行情待核':state.deepWatch?'重点股深水':state.returning?'回流观察':'');
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+

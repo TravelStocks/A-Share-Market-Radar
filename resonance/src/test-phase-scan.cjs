@@ -19,7 +19,41 @@ function evaluate(s,stocks,{tape,clock=Three,lock=false,prior=false,pressure,alt
    locked:(name,i)=>name===title&&(typeof lock==='function'?lock(i):lock),
    priorSplit:name=>name===title&&prior
  });
- return {events:result.events,states:result.groups.get(title).states}
+ return {events:result.events,states:result.groups.get(title).states,cycle:cycle.events}
+}
+// The clock can alternate between cells even with no dropped HTTP batches.
+// Build from observed times up to the cutoff, never from later snapshots.
+function alternating(move,stop=45,{collisions=true,skip=()=>false}={}){
+ const lines={};
+ for(const [j,r] of trio.entries()){
+   const line=lines[r.code]={frames3:[],delays3:[],extra3:[],base:10,up:11,down:9};
+   for(let t=0;t<=stop;t++){
+     if(t&&!(j===1?[1,3]:[4,0]).includes(t%6)||skip(j,t))continue;
+     const i=Math.ceil(t/3);
+     if(collisions&&line.frames3[i])line.extra3.push([Three.hms(34200+3*i-line.delays3[i]),line.frames3[i]]);
+     line.frames3[i]=move(j,t);line.delays3[i]=3*i-t
+   }
+ }
+ return evaluate({day,asof:Three.hms(34200+stop),stamp:'09:30',up:[],yest:[],down:[],lines},trio,{prior:true})
+}
+{
+ const opposed=(j,t)=>t<30?10:[10.12,9.88,10][j];
+ assert.deepEqual(kinds(alternating(opposed,30)),[]);
+ const first=alternating(opposed,31);
+ assert.deepEqual(kinds(first),['题材分歧']);
+ assert.equal(first.events[0].time,'09:30:31');
+ for(const collisions of [true,false])assert.deepEqual(kinds(alternating(opposed,45,{collisions})),['题材分歧']);
+ const halt=(j,t)=>j===2&&t>24;
+ assert.deepEqual(kinds(alternating(opposed,45,{skip:halt})),[],'do not count a stalled third core');
+ const rally=(j,t)=>t<30?10:10.12;
+ assert.deepEqual(kinds(alternating(rally,45,{collisions:false})),[],'a chart carry alone cannot prove an impulse');
+ assert.deepEqual(kinds(alternating(rally,45,{skip:halt})),[]);
+ const wave=alternating(rally,48);
+ assert.deepEqual(kinds(wave),['回流启动','强回流']);
+ assert(Three.toSec(wave.events[1].time)>=34240,'nine real seconds from the last starter');
+ const sell=(j,t)=>t<30?10:[9,9.4,9.3][j];
+ assert(alternating(sell,31).cycle.some(e=>e.kind==='集体退潮'&&e.time==='09:30:31'));
+ assert(!alternating(sell,45,{skip:halt}).cycle.some(e=>e.kind==='集体退潮'));
 }
 // Synthetic ticks exercise the detector, not claims about a past session.
 function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}={}){

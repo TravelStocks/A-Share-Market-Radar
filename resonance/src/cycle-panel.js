@@ -40,13 +40,15 @@ const CyclePanel=(()=>{
    const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧';
    const focus=g.monitors.filter(r=>r.priority);
    if(phase||focus.length||st.retreat||st.lock){
+     const weak=!phase&&!level&&!st.retreat&&st.deepWatch;
      const names=st.lock||st.retreat?focus:phase?.leaders||focus;
-     const kind=st.lock?'周期禁做':st.retreat?'集体退潮':phase?.kind||'重点跟踪';
+     const kind=st.lock?'周期禁做':st.retreat?'集体退潮':weak?'重点股深水':phase?.kind||'重点跟踪';
      const pending=st.retreat?.unknown||phase?.unknown;
-     const note=st.lock?st.reason:st.retreat?st.retreat.reason:phase?.reason||
+     const note=st.lock?st.reason:st.retreat?st.retreat.reason:weak?
+       weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
-     box.hidden=false;box.dataset.tone=st.lock||st.retreat||split||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
+     box.hidden=false;box.dataset.tone=st.lock||st.retreat||weak||split||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
      set('phaseState','<b>'+kind+(pending?' · 待核':'')+'</b>'+
        '<time>'+esc(st.lock?.time||st.retreat?.since||phase?.since||'')+'</time>'+
        names.map(r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>').join('')+

@@ -26,6 +26,13 @@ const band=v=>!num(v)?null:v>5+1e-9?1:v< -5-1e-9?-1:0;
 const seconds=t=>t.length===5?t+':00':t;
 const mean=a=>a.length?a.reduce((v,x)=>v+x,0)/a.length:null;
 const norm=x=>String(x||'').trim().replace(/概念$/,'').replace(/\s+/g,'')||'未分类';
+// For risk comparisons only, a real observation in the adjacent cell
+// remains evidence within three seconds. Never admit a carried minute.
+function recent(r,i,t){
+ const at=r.bucket[i];
+ return r.p[i]>0&&at>=(i>mid?46800:34200)&&at<=t&&(r.history||
+   t-at<=3&&(r.quality[i]===2||r.quality[i]===3&&r.quality[i-1]===2))
+}
 const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
 function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
@@ -46,6 +53,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      if(x>=bucket[i]){bucket[i]=x;p[i]=price;quality[i]=qualityCode}
    }
    const history=tape?.[code];
+   let extra;
    if(history){
      if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
      for(const [t,price] of history){
@@ -69,6 +77,16 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
            if(price>0)sample(hms(source.at(i)-(delays?.[i]||0)),price,2,source.step+' 秒采样')
          }
        }
+       for(const [t,v] of L.extra3||[]){
+         const x=toSec(t),i=eventIndex(t);
+         if(!(v>0)||x>cutoff||x<34200||x>41400&&x<46800||x>54000)continue;
+         sample(t,v,2,'实时采样');
+         if(step===3&&bucket[i]>x&&bucket[i]-x<3){
+           extra??=new Map();
+           const before=extra.get(i);
+           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v)})
+         }
+       }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
        for(const [t,v] of L.alertSamples||[])sample(t,v,2,'实时采样')
      }
@@ -85,7 +103,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        }
      }
    }
-   return {code,name,p,quality,bucket,raw,history:!!history,open:pct(L.open,L.base),v:p.map(x=>pct(x,L.base)),base:L.base}
+   return {code,name,p,quality,bucket,raw,extra,history:!!history,open:pct(L.open,L.base),v:p.map(x=>pct(x,L.base)),base:L.base}
  }
  // Review membership is explicit and fixed from the open. It is independent
  // of concept labels and of the first intraday touch of either price limit.
@@ -309,6 +327,6 @@ function stockInfo(market,code,i,latest){
  const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
  return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
 }
-return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent}
 }
 const Model=createModel(60),Ten=createModel(10),Three=createModel(3);

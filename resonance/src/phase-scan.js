@@ -6,7 +6,8 @@ const PhaseScan=(()=>{
  function scan(title,rows,cores,market,cycle,pressure,options){
    const states=[],events=[],n=rows.length,c=cores.length,rear=n-c;
    if(!c||n<3)return {states,events};
-   const ids=new Set(cores.map(r=>r.code)),tracks=rows.map(r=>({r,core:ids.has(r.code),last:-Infinity}));
+   const ids=new Set(cores.map(r=>r.code)),tracks=rows.map(r=>({r,core:ids.has(r.code),
+     monitor:r.priority==='risk'&&r.core!==false,last:-Infinity}));
    const breadth=Math.max(3,Math.floor(n/2)+1),confirmed=Math.max(3,Math.ceil(2*n/3));
    const neededRear=Math.min(rear,Math.max(2,Math.ceil(rear/2)));
    const limit=Three.toSec(market.latest);
@@ -18,21 +19,26 @@ const PhaseScan=(()=>{
    // extended for drawing must never fill in for a missing observation.
    function observe(i,start){
      let count=0,coreCount=0,green=0,corePositive=false,deep=false,latest=0,earliest=Infinity;
-     let best=-Infinity,worst=Infinity,lagging=0;
+     let best=-Infinity,worst=Infinity,lagging=0,complete=true,fresh=false,missingMonitor=false;
+     const boundary=Math.min(Three.at(i),limit);
      for(const x of tracks){
        const r=x.r;
-       x.ok=r.p[i]>0&&r.base>0&&r.bucket[i]>=start&&(r.history||r.quality[i]===2);
-       if(!x.ok)continue;
-       const t=r.history?Math.min(Three.at(i),limit):r.bucket[i];
-       // Adjacent 3s cells can be 1–5s apart. A missed poll can be
-       // only 4s apart with jitter. Never bridge missing slots on a
-       // rise. Keep a six-second tolerance for adverse changes.
-       if(x.slot!==i-1||t-x.last>=6)x.continuous=i;
-       if(t-x.last>6)x.since=i;
+       x.ok=r.base>0&&r.bucket[i]>=start&&Three.recent(r,i,boundary);
+       if(!x.ok){if(x.monitor)missingMonitor=true;continue}
+       const t=r.history?boundary:r.bucket[i],held=!r.history&&r.quality[i]===3;
+       const extra=r.extra?.get(held?i-1:i);
+       if(!held)fresh=true;
+       // A second distinct print in the previous cell is evidence of
+       // sampling jitter. An ordinary carry cannot bridge a positive move.
+       const first=held?t:extra?.first??t;
+       if(x.slot!==i-1||first-x.last>=6)x.continuous=i;
+       if(held&&!extra){x.continuous=i+1;complete=false;if(x.monitor)missingMonitor=true}
+       if(first-x.last>6)x.since=i;
        x.slot=i;x.last=t;count++;
+       if((x.core||x.monitor)&&(r.v[i]<=-5+eps||!held&&extra?.low<=r.base*.95+eps))deep=true;
        if(x.core){
          const v=r.v[i];
-         coreCount++;if(v<=-5+eps)deep=true;
+         coreCount++;
          if(v>0)corePositive=true;
          best=Math.max(best,v);worst=Math.min(worst,v);
          if(v<=-2+eps)lagging++
@@ -43,7 +49,7 @@ const PhaseScan=(()=>{
      // A sealed leader can stay flat for hours while the other anchors
      // diverge. A wide cross-sectional split requires losses as well as gains.
      const spread=best>=3-eps&&best-worst>=6-eps&&lagging>=Math.ceil(c/3);
-     return {enough:count>=confirmed&&coreCount===c,full:count===n,green,corePositive,deep,latest,earliest,spread}
+     return {enough:fresh&&count>=confirmed&&coreCount===c,full:complete&&count===n,green,corePositive,deep,missingMonitor,latest,earliest,spread}
    }
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
@@ -53,10 +59,10 @@ const PhaseScan=(()=>{
      for(const x of tracks){
        const r=x.r;
        x.rate=null;
-       if(!x.ok||!open&&(x.since>k||!r.history&&r.quality[k]!==2))continue;
+       if(!x.ok||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
        const base=open?r.base:r.p[k];
        if(!(base>0))continue;
-       if(!open&&x.continuous>k)gap=true;
+       if(open?x.continuous>i:x.continuous>k)gap=true;
        count++;if(x.core)known++;
        const p=r.p[i],rate=Three.pct(p,base);
        if(Math.abs(rate)<follow-eps||Math.abs(p-base)<.02-eps)continue;
@@ -85,7 +91,8 @@ const PhaseScan=(()=>{
    function describe(kind,a,since,why){
      const bad=kind===split;
      const leaders=[];
-     for(const {r,core,rate} of tracks){
+     for(const {r,core,rate,monitor} of tracks){
+       if(!bad&&monitor&&!core)continue;
        if(rate==null||!bad&&rate<0||!core&&(r.core===false||Math.abs(rate)<a.lead-eps))continue;
        leaders.push({code:r.code,name:r.name,rate,core})
      }
@@ -108,7 +115,7 @@ const PhaseScan=(()=>{
      const start=i<=Three.mid?0:Three.mid+1;
      const f=observe(i,Three.at(start)),t=f.latest;
      const a=cycle.native.state(title,i),q=a?.quality;
-     const gated=options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
+     const gated=f.missingMonitor||options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
      const blocked=gated||f.deep;
      // A rise completed under a veto is not a fresh move when it expires.

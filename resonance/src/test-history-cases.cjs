@@ -14,8 +14,17 @@ for(const item of days){
  const {day,prevDay}=item;
  const {session:s,tape}=JSON.parse(z.gunzipSync(fs.readFileSync(path.join(__dirname,'../history',day+'.json.gz'))));
  assert.equal(s.day,day);assert.equal(tape.day,day);
- const roster=prevDay===seed.day?seed:reviews[prevDay];
+ const published=prevDay===seed.day?seed:reviews[prevDay];
+ const roster=s.review?{...published,...s.review}:published;
  if(roster)assert(ReviewSource.valid(roster),prevDay);
+ if(s.review){
+   assert.equal(s.review.day,prevDay);
+   assert.deepEqual(Object.keys(s.review).sort(),['day','groups','url']);
+   if(published)assert.deepEqual(s.review.groups,published.groups);
+   const selected=[...new Set(s.review.groups.flatMap(g=>g.stocks.map(r=>r.code)).filter(c=>!/^(30|68)/.test(c)))];
+   assert.deepEqual(item.review,{total:selected.length,ten:selected.filter(c=>tape.stocks[c]).length,
+     minutes:selected.filter(c=>s.lines[c]).length});
+ }
  const groups=Discipline.roster(roster?.groups||[],names).map(g=>({...g,stocks:g.stocks.filter(p=>!/^(30|68)/.test(p.code))}));
  const trades=ReviewSource.plans(roster,names).filter(p=>(!p.executionDay||p.executionDay===day)&&!/^(30|68)/.test(p.code));
  const status=focus.map(c=>tape.stocks[c]?.length?'tape':s.lines[c]?'minute':'none');
@@ -54,6 +63,15 @@ for(const item of days){
    assert.equal(lockTimes.length,2)
  }
  if(day==='2026-12-25'){
+   assert(tape.stocks['000559']?.length);
+   assert.equal(item.review.ten,item.review.total);
+   assert(phases.events.some(e=>e.theme==='机器人'&&e.kind==='题材分歧'&&e.time==='09:30:12'));
+   const q='量子科技与AI安全',slot=Three.index('09:38:42'),state=normal.native.state(q,slot);
+   assert(state.checks.some(c=>c.code==='002467'&&c.repaired&&!c.risk));
+   assert.equal(state.deepWatch.code,'002467');
+   assert.equal(state.deepWatch.rate.toFixed(2),'-6.56');
+   assert(!phases.groups.get(q).events.some(e=>e.i===slot&&e.kind==='回流启动'));
+   assert(phases.groups.get(q).events.some(e=>e.time==='09:30:39'&&e.kind==='回流启动'));
    assert.deepEqual(status,['tape','tape','tape','tape']);
    assert.equal(hits[0],'14:16:42');assert.deepEqual(lockTimes,['14:16:42','14:16:42'])
    assert.deepEqual(trio.slice(0,3).map(e=>[e.kind,e.time]),[['水下修复','09:34:27'],['回流启动','09:49:48'],['强回流','09:50:06']]);
