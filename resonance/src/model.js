@@ -44,16 +44,34 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  const tape=fine&&archive?.day===s.day?archive.stocks:null;
  function series(code,name,L){
    const p=Array(N).fill(null),raw=[],quality=new Uint8Array(N),bucket=new Int32Array(N);
+   let extra;
+   // At most two earlier seconds can share a right-closed 3s cell. Keep
+   // their actual order for risk checks, independently of the chart close.
+   function remember(i,t,value,snapshot){
+     if(t<34200||t>41400&&t<46800||t>54000)return;
+     extra??=new Map();
+     const cell=extra.get(i)||{points:new Map()};
+     const old=cell.points.get(t);
+     cell.points.set(t,old===undefined||old===value?value:null);
+     if(snapshot)cell.jitter=true;
+     extra.set(i,cell)
+   }
    // 1 minute source, 2 live or trade observation, 3 last known price, 4 dated trade tape.
-   function sample(time,price,qualityCode,source){
+   function sample(time,price,qualityCode,source,snapshot=false){
      if(!(price>0))return;
      const x=toSec(time),i=eventIndex(time);
      if(i<0||i>end||fine&&x>cutoff)return;
      raw.push({i,time,price,source});
-     if(x>=bucket[i]){bucket[i]=x;p[i]=price;quality[i]=qualityCode}
+     const old=bucket[i];
+     if(step===3&&quality[i]>=2&&qualityCode>=2&&old!==x&&Math.abs(old-x)<3)
+       remember(i,Math.min(old,x),old<x?p[i]:price,snapshot);
+     // A delayed minute backfill must not erase an observed quote at
+     // :58 or :59. The original minute series remains independent.
+     if(x>=old||step===3&&qualityCode===2&&quality[i]===1){
+       bucket[i]=x;p[i]=price;quality[i]=qualityCode
+     }
    }
    const history=tape?.[code];
-   let extra;
    if(history){
      if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
      for(const [t,price] of history){
@@ -78,21 +96,24 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
          }
        }
        for(const [t,v] of L.extra3||[]){
-         const x=toSec(t),i=eventIndex(t);
+         const x=toSec(t);
          if(!(v>0)||x>cutoff||x<34200||x>41400&&x<46800||x>54000)continue;
-         sample(t,v,2,'实时采样');
-         if(step===3&&bucket[i]>x&&bucket[i]-x<3){
-           extra??=new Map();
-           const before=extra.get(i);
-           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v),
-             lowAt:before&&before.low<v?before.lowAt:x,high:Math.max(before?.high??v,v),
-             highAt:before&&before.high>v?before.highAt:x})
-         }
+         sample(t,v,2,'实时采样',true)
        }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
        for(const [t,v] of L.alertSamples||[])sample(t,v,2,'实时采样')
      }
      if(L.tick?.time&&end<last&&(fine||L.tick.i===end))sample(L.tick.time,L.tick.price,2,'最新报价')
+   }
+   if(extra)for(const [i,cell] of extra){
+     cell.points=[...cell.points].filter(([,v])=>v>0).sort(([a],[b])=>a-b);
+     if(!cell.points.length){extra.delete(i);continue}
+     cell.first=cell.points[0][0];
+     cell.low=Infinity;cell.high=-Infinity;
+     for(const [t,v] of cell.points){
+       if(v<cell.low){cell.low=v;cell.lowAt=t}
+       if(v>cell.high){cell.high=v;cell.highAt=t}
+     }
    }
    if(fine){
      let prev=-1;

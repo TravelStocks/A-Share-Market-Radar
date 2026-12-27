@@ -68,6 +68,33 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,get peak(){return peak}}
 }
 async function main(){
+ for(const changed of [false,true]){
+   const x=rig({wait:400,delay:()=>180});
+   let minuteDone;
+   x.feeds.minute=async(code,day)=>{
+     if(code!==leader)return {};
+     await x.sleep(1600);minuteDone=true;
+     return changed?{day,code,prev:10,points:[['09:30',10.01]]}:{}
+   };
+   await x.until(2900);
+   assert(minuteDone);
+   assert.equal(x.paints.filter(p=>p.at>=2000).length,Number(changed),
+     'a changed minute schedules one rebuild, no additional refresh on batch completion');
+   x.stream.stop()
+ }
+ {
+   // Both trades stay inside the same price band. A detail lookup must
+   // retain the earlier high as well as the dip when the quote then rises.
+   const x=rig({wait:5100,delay:()=>180,price:ms=>ms>=6000?10.48:10.12});
+   x.stream.prefer([watched[0]]);
+   x.feeds.recent=async(code,day)=>({day,code,points:code===leader?[
+     [time(4000),10.45],[time(5000),10.20]]:[]});
+   await x.until(6900);
+   const {m}=x.scan(),r=m.byCode.get(leader),i=m.end;
+   assert.deepEqual(Array.from(r.extra.get(i).points,row=>Array.from(row)),[[36004,10.45],[36005,10.20]]);
+   assert.equal(r.p[i],10.48);
+   x.stream.stop()
+ }
  {
    // Background details already contain the floor AND a later break
    // before the next quote arrives. Do not wait an extra poll to warn.

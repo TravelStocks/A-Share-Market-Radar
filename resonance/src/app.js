@@ -264,7 +264,7 @@ function rebuild(data){
    return cycle
  });
  if(!historical)stream.guard(s.day,PlanMonitor.guarded);
- GuardPanel.compile(native);
+ GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();spotlight.prune(RiskWatch.discard);announce()
@@ -310,7 +310,11 @@ function calculate(){
  const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus);
  const signals=timeline.signals(sets,stats,max);
  if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
- cache={sets,stats,velocity,signals};if(!historical)stream.prefer(sets.flat())
+ cache={sets,stats,velocity,signals};
+ if(!historical){
+   stream.prefer(sets.flat());
+   stream.inspect(s.day,RiskWatch.inspecting(reviewMode?theme:null))
+ }
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
 function drawRelay(){

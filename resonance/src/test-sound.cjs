@@ -10,9 +10,16 @@ const base='https://radar.test/resonance/';
  try{
   const p=await browser.newPage(),errors=[];
   p.on('pageerror',e=>errors.push(String(e)));p.setDefaultTimeout(6000);
-  await p.clock.setFixedTime(new Date('2026-12-22T02:00:01Z'));
   await p.route('**/*',r=>r.request().url()===base?r.fulfill({body:html,contentType:'text/html; charset=utf-8'}):r.abort());
   await p.addInitScript(()=>{
+   // Only pin the trading day and quote time. Keep browser callbacks,
+   // performance.now and WebAudio on the same real, uninterrupted clock.
+   const RealDate=Date;
+   window.exchangeClock=RealDate.parse('2026-12-22T02:00:01Z');
+   window.Date=class extends RealDate{
+     constructor(...args){super(...(args.length?args:[window.exchangeClock]))}
+     static now(){return window.exchangeClock}
+   };
    const raw=AudioNode.prototype.connect,analysers=new Map();
    window.audioProbe={peak:0,connections:0,starts:[]};
    const start=OscillatorNode.prototype.start;
@@ -48,8 +55,11 @@ const base='https://radar.test/resonance/';
   const audible=async action=>{await clear();await action();await p.waitForFunction(()=>audioProbe.peak>.001);return p.evaluate(()=>audioProbe.peak)};
   const silent=async action=>{await clear();await action();await p.waitForTimeout(1200);assert((await p.evaluate(()=>audioProbe.peak))<.0001)};
   const fresh=async prices=>{
-   await p.clock.setFixedTime(new Date('2026-12-22T02:00:21Z'));
-   await p.evaluate(x=>window.prices=x,prices);await click('#refresh')
+   await p.evaluate(x=>{
+     window.exchangeClock=Date.parse('2026-12-22T02:00:21Z');
+     window.prices=x
+   },prices);
+   await click('#refresh')
   };
   await p.goto(base);await p.waitForTimeout(1800);
   assert.equal(await $('#sound').getAttribute('aria-pressed'),'false');

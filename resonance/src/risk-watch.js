@@ -14,7 +14,7 @@ const RiskWatch=(()=>{
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
  const stamp=e=>[e.kind,e.theme,e.c||e.focus,e.i].join('/');
- function compile(market,flows,plans,risks,cycle){
+ function compile(market,flows,plans,risks,cycle,checking){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
    if(!market){RiskReport.update(null);return}
@@ -57,8 +57,23 @@ const RiskWatch=(()=>{
    for(const c of times.keys())if(s.lines[c]?.repair)repairs.set(c,s.lines[c].repair);
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
+   // The final snapshot can arrive before its auxiliary trades. Never
+   // flash "strong" while an earlier dip may still be in flight. Only
+   // the matching positive is held; every negative is delivered normally.
+   const verifying=new Map();
+   if(checking&&ongoing)for(const [area,group] of phases.groups){
+     const state=group.states[market.end];
+     if(state?.kind!=='强回流')continue;
+     const priorCheck=prior.verifying.get(area);
+     if(priorCheck!==state.since&&!RiskLink.fresh({theme:area,time:state.since},market,prior,times))continue;
+     if(!checking(day,flows.groups.get(area).cores))continue;
+     verifying.set(area,state.since);
+     group.states[market.end]={kind:'行情待核',leaders:state.leaders,since:state.since,
+       reason:'正在核对核心股采样间成交，暂缓确认走强'}
+   }
    if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
    for(const event of list){
+     if(event.kind==='强回流'&&verifying.get(event.theme)===event.time)continue;
      const e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
      if(e.type==='cycle'){
        if(e.planLabel)linkedCycles.push(e)
@@ -71,14 +86,16 @@ const RiskWatch=(()=>{
      // Only a new negative for that participant and slot may bypass the
      // clock-advance gate. A historical fill alone cannot announce a rally.
      const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
-     if(repaired||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
+     const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&
+       phases.groups.get(e.theme)?.states[market.end]?.since===e.time;
+     if(repaired||released||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,phases,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+   snapshot={themes,phases,flows,verifying,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs};
    RiskReport.update({market,flows,cycle,risks,plans,log})
  }
@@ -109,6 +126,29 @@ const RiskWatch=(()=>{
  const forChart=(title,i)=>snapshot?.themes.groups.get(title)?.states[point(i)]||[];
  const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
  const positive=new Set(['题材启动','水下修复','回流启动','强回流']);
+ // During qualification, check for adverse prints between two successful
+ // polls too. Bound the scope to three cores, never the entire review list.
+ function inspecting(selected){
+   if(!snapshot||historical||!info.network)return [];
+   const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
+   for(const [area,group] of phases.groups){
+     // A different theme may have opened the next cell before our own
+     // core quotes arrive. Keep the last candidate for the remaining
+     // seconds of its original window, never an extra confirmation.
+     const state=group.states[end]||group.states[end-1];
+     if(!state||!positive.has(state.kind)||state.kind==='强回流')continue;
+     const age=Three.toSec(latest)-Three.toSec(state.since);
+     if(age<0||age>=9)continue;
+     const members=linked.groups.get(area)?.members||[];
+     if(area!==selected&&!members.length)continue;
+     const priority=members.some(p=>p.planLabel)?3:members.length?2:1;
+     for(const r of flows.groups.get(area)?.cores||[]){
+       const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);
+       targets.set(r.code,Math.max(targets.get(r.code)||0,score))
+     }
+   }
+   return [...targets].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([code])=>code)
+ }
  function phase(title,i){
    const state=snapshot?.phases.groups.get(title)?.states[point(i)];
    if(!state||!positive.has(state.kind))return state;
@@ -236,6 +276,6 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
    })
  }
- return {init,compile,draw,extra,forChart,progress,phase,discard,transmission,showCycle,rail,get events(){return log},
+ return {init,compile,draw,extra,forChart,progress,phase,inspecting,discard,transmission,showCycle,rail,get events(){return log},
    get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();

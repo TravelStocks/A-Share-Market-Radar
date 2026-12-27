@@ -44,7 +44,7 @@ const RiskLink=(()=>{
          const {r,lead,half}=f;
          const valid=r.p[i]>0&&(r.history&&r.bucket[i]>=(i>Three.mid?46800:34200)||r.quality[i]===2);
          const at=r.history?t:r.bucket[i];
-         if(!valid||r.p[i]<half||at-f.last>6)f.start=null;
+         if(!valid||r.p[i]<half||r.extra?.get(i)?.low<half||at-f.last>5)f.start=null;
          if(valid&&r.p[i]>=half){
            f.start??=at;
            if(at-f.start>=15){falling.delete(c);continue}

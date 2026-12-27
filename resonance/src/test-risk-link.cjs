@@ -4,21 +4,21 @@ const code=['model','relay','cycle','position-risk','theme-risk','phase-scan','r
  .map(f=>fs.readFileSync(path.join(__dirname,f+'.js'),'utf8')).join('\n');
 const rig=()=>new Function(code+`
  let historical=null,seek=null,reviewMode=true,info={network:true},s,max,timeline=Three,times=Three.times;
- const PlanMonitor={nextHoldings:[]},RiskReport={update(){}};
- return {Three,RiskWatch,RiskLink,run(session,groups,plans,risks,past){
+ const PlanMonitor={nextHoldings:[]},RiskReport={update(){},expired(){return []}};
+ return {Three,RiskWatch,RiskLink,run(session,groups,plans,risks,past,checking){
    s=session;historical=past;
    const m=Three.compile(s,false,false,null,groups,[...plans.values()]);
    max=m.end;
    const flows=Relay.compile(m,Three,plans);
    const cycle=Cycle.compile(m,s,flows,Three,m.end);
-   RiskWatch.compile(m,flows,plans,risks,cycle);
+   RiskWatch.compile(m,flows,plans,risks,cycle,checking);
    return RiskWatch.take()
  }}
 `)();
 const stocks=Array.from({length:6},(_,j)=>({name:'样本'+j,code:String(600000+j),core:j===0}));
 const groups=[{title:'甲',stocks:stocks.slice(0,5)}],held={...stocks[5],planLabel:'持仓处理计划',theme:'甲'};
 const plans=new Map([[held.code,held]]),risks=new Map([[held.code,{themes:['甲']}]]);
-function input(env,end,fn,past=false){
+function input(env,end,fn,past=false,checking){
  const lines={};
  for(const [j,r] of stocks.entries()){
    const frames3=Array.from({length:end+1},(_,i)=>fn(j,i));
@@ -26,7 +26,26 @@ function input(env,end,fn,past=false){
    lines[r.code]={time,base:10,up:11,down:9,frames3}
  }
  const asof=env.Three.times[end];
- return env.run({lines,day:'2026-12-22',asof,stamp:asof.slice(0,5),up:[],down:[],yest:[]},groups,plans,risks,past)
+ return env.run({lines,day:'2026-12-22',asof,stamp:asof.slice(0,5),up:[],down:[],yest:[]},groups,plans,risks,past,checking)
+}
+{
+ const x=rig(),rise=(j,i)=>j===5?10:i<5?9.8:10.15;
+ input(x,4,rise);
+ input(x,5,rise);
+ assert.deepEqual(x.RiskWatch.inspecting('乙'),['600000'],'linked holdings qualify even if the chart is different');
+ input(x,6,(j,i)=>i===6&&j<5?null:rise(j,i));
+ assert.deepEqual(x.RiskWatch.inspecting('乙'),['600000'],'another stock must not cancel an active check');
+ input(x,7,rise);
+ const wait=()=>input(x,8,rise,false,()=>true);
+ assert(!wait().some(e=>e.kind==='强回流'));
+ assert.equal(x.RiskWatch.phase('甲',8).kind,'行情待核');
+ assert(!wait().some(e=>e.kind==='强回流'));
+ assert(!x.RiskWatch.events.some(e=>e.kind==='强回流'));
+ const verified=input(x,8,rise,false,()=>false);
+ assert.deepEqual(verified.filter(e=>e.kind==='强回流').map(e=>e.time),['09:30:24']);
+ assert.equal(x.RiskWatch.phase('甲',8).kind,'强回流');
+ assert(!input(x,8,rise).some(e=>e.kind==='强回流'),'clean verification releases only once');
+ assert.deepEqual(x.RiskWatch.inspecting('甲'),[])
 }
 {
  const x=rig();

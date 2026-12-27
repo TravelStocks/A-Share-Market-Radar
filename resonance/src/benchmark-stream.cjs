@@ -10,8 +10,9 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst'].includes(mode),'choose --stall, --partial, --confirm, --touch, --burst or --breadth');
-const fault=mode==='confirm'?'stall':['touch','breadth','burst'].includes(mode)?'':mode;
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval'].includes(mode),'choose --stall, --partial, --confirm, --touch, --burst, --intra, --interval or --breadth');
+const fault=['confirm','intra'].includes(mode)?'stall':['touch','breadth','burst','interval'].includes(mode)?'':mode;
+const intra=['intra','interval'].includes(mode);
 const simultaneous=['600519','600036','601398','601288','000001','600030','600000'];
 const selected=process.argv.slice(2).find(s=>!s.startsWith('--'));
 const cases=[
@@ -38,7 +39,7 @@ function fixture(day,time,scenario){
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
  const review=reviews[s.prevDay],groups=Discipline.roster(review.groups,names);
  const roster=new Set([...groups.flatMap(g=>g.stocks),...review.plans].map(r=>r.code).filter(c=>!/^(30|68)/.test(c)));
- const target=Three.toSec(time),stop=target-9,asof=Three.hms(stop);
+ const target=Three.toSec(time)+(intra?1:0),stop=target-9,asof=Three.hms(stop);
  const lines={},prints={},trades={};
  for(const c of roster){
    const changes=tape.stocks[c],l=s.lines[c];if(!changes?.length||!l?.open)continue;
@@ -91,7 +92,18 @@ function fixture(day,time,scenario){
    prints[code]=prints['002467'].map(({t})=>({t,price:t<target?10:9,low:t<target?10:9,high:10}));
    trades[code]=[]
  }
- return {saved,review,prints,trades,target,day,burst:mode==='burst'?simultaneous:null}
+ if(intra)for(const c of ['000158','002261','600410']){
+   const frames3=Array(Three.index(asof)+1).fill(10);
+   if(stop===34215)frames3[5]=10.12;
+   lines[c]={base:10,open:10,down:9,up:11,frames3,delays3:frames3.map(()=>0),p:[10],
+     time:asof,highFrom:'09:30:00',tick:{time:asof,price:frames3.at(-1)}};
+   prints[c]=prints[c].map(({t})=>{
+     const price=t<34215?10:c!=='000158'||t<target?10.12:10.60;
+     return {t,price,high:price,low:10}
+   });
+   trades[c]=c==='000158'?[[target-2,Three.hms(target-2),10.50],[target-1,Three.hms(target-1),10.30]]:[]
+ }
+ return {saved,review,prints,trades,target:target-(intra?1:0),day,intra,burst:mode==='burst'?simultaneous:null}
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const p=await browser.newPage({viewport:{width:1560,height:1080}});
@@ -99,7 +111,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra})=>{
      if(burst){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:burst[0]}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify(burst.slice(1).map(stock=>({stock,entryDay:'12/22'}))))
@@ -118,7 +130,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      localStorage.setItem('theme-radar.session.3',JSON.stringify(saved));
      localStorage.setItem('theme-radar.review.v1',JSON.stringify(review));
-     if(synthetic)localStorage.setItem('theme-radar.cycle.v1.'+JSON.stringify([day,theme]),'{"priorSplit":true}');
+     if(synthetic||intra)localStorage.setItem('theme-radar.cycle.v1.'+JSON.stringify([day,theme]),'{"priorSplit":true}');
      if(kind==='周期禁做')localStorage.setItem('theme-radar.cycle.v1.'+JSON.stringify([day,theme]),'{"stage":"range"}');
      const goal=Date.parse(day+'T00:00:00+08:00')+target*1000;
      const RealDate=Date;
@@ -131,10 +143,16 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        constructor(...params){super(...(params.length?params:[now()]))}
        static now(){return now()}
      };
-     const log=window.bench={calls:[],repairs:[],errors:[],strongShown:false};
+     const log=window.bench={calls:[],repairs:[],errors:[],strongShown:false,longTasks:[]};
+     if(PerformanceObserver.supportedEntryTypes.includes('longtask')){
+       new PerformanceObserver(list=>{
+         for(const task of list.getEntries())if(start!=null&&task.duration>=100)
+           log.longTasks.push({at:Math.round(task.startTime-start-3400),duration:Math.round(task.duration)})
+       }).observe({type:'longtask'})
+     }
      const fetch=window.fetch.bind(window);
      window.fetch=async(url,opts)=>{
-       if((fault==='stall'&&log.failure||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
+       if((fault==='stall'&&log.failure||intra&&!fault||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          // The detail endpoint publishes the synthetic pair together.
          // Earlier background lookups have no data for this gap yet.
@@ -143,13 +161,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
          const response=log.repairs.at(-1);
-         await new Promise(resolve=>setTimeout(resolve,140));response.received=now()-goal;
+         await new Promise(resolve=>setTimeout(resolve,intra&&target===34223&&at>0?450:140));response.received=now()-goal;
          return Response.json({code:0,data:{date:day.replaceAll('-',''),code:sym,data}})
        }
        if(!String(url).startsWith('https://qt.gtimg.cn/q='))return fetch(url,opts);
        start??=performance.now();
-       const n=now(),slots=Math.floor((n-goal-(touch?2000:0))/3000),t=target+slots*3;
-       const stamp=new RealDate(goal+28800000+slots*3000+(touch?2000:0)).toISOString().slice(0,19).replace(/\D/g,'');
+       const offset=touch?2000:intra?1000:0;
+       const n=now(),slots=Math.floor((n-goal-offset)/3000),t=target+slots*3+(intra?1:0);
+       const stamp=new RealDate(goal+28800000+slots*3000+offset).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
        // Remove the decisive print, e.g. the first move through +3%
        // rather than a laggard that was already below -3% last poll.
@@ -241,6 +260,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForTimeout(500)
    }else await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:10800}).catch(()=>{});
    if(mode==='burst')await p.waitForFunction(()=>Object.keys(window.bench.simultaneous).length===15,null,{timeout:2000}).catch(()=>{});
+   if(intra){
+     // Continue beyond 09:30:24, when the old code incorrectly confirmed
+     // the rebound. Verify the risk still exists on the persistent rail.
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=2&&c.focus&&c.received),null,{timeout:8500});
+     await p.waitForTimeout(450)
+   }
    const result=await p.evaluate(()=>({...window.bench,phase:document.getElementById('phaseState').innerText,
      mode:document.getElementById('state').innerText}));
    assert.deepEqual(errors,[]);
@@ -262,7 +287,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      const bad=result.calls.find(x=>x.slots===0);
      if(fault==='stall'){
        assert(bad.aborted-bad.poll>=840&&before.poll>=bad.aborted);
-       assert(before.slots>=1,'the replacement reads the newer market snapshot')
+       if(mode!=='intra')assert(before.slots>=1,'the replacement reads the newer market snapshot')
        assert(result.repairs.length<=5);
        assert.equal(new Set(result.repairs.map(x=>x.c)).size,result.repairs.length);
        if(kind==='题材分歧'){
@@ -295,6 +320,23 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert(entry&&entry.submitted>=evidence.received,'no missing, stale or future signal for '+kind);
      assert(entry.paint<=5000,kind+' took '+entry.paint+' ms in the controlled feed benchmark')
    }
+   if(intra){
+     const proof=result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&(mode!=='interval'||r.at>=before.received));
+     assert(proof&&proof.received<=result.phaseState.submitted);
+     if(mode==='interval'){
+       assert.equal(result.failure,undefined);
+       // Initial archive hydration can still be active before this quote
+       // arrives. Count the checks initiated by the triggering batch.
+       assert.deepEqual(result.repairs.filter(x=>x.at>=before.received&&x.at<5000).map(x=>x.c).sort(),
+         ['000158','002261','600410']);
+       assert(result.repairs.every(x=>x.at<=5000),'stop checking after the recoil')
+     }
+     assert.match(result.phaseState.caption,/常山北明 1 秒 -1\.90%/);
+     assert(!result.strongShown);
+     assert.match(result.phase,/核心回落/);
+     assert.equal(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count(),1);
+     return {day,time,kind,theme,synthetic:'intra',...result}
+   }
    if(scenario){
      assert.match(result.phaseState.caption,scenario.expected);
      if(scenario.path==='rear')assert(!result.strongShown);
@@ -320,7 +362,10 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='burst'){
+   if(intra){
+     results.push(await run(browser,['2026-12-25','09:30:17','华为算力','核心回落']))
+     if(mode==='interval')results.push(await run(browser,['2026-12-25','09:30:23','华为算力','核心回落']))
+   }else if(mode==='burst'){
      results.push(await run(browser,cases[0].slice(0,4)))
    }else if(mode==='touch'){
      for(const type of ['first','repeat'])results.push(await run(browser,cases.at(-1),type))

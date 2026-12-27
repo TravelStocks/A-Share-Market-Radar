@@ -3,7 +3,7 @@
 const GuardPanel=(()=>{
  let book=null,items=[],open=false,alerts=[];
  const source=p=>p.heldOnly?'持仓':p.planLabel?'持仓＋计划':'交易计划';
- function compile(native){
+ function compile(native,checking){
    const plans=PlanMonitor.guarded,prior=book;
    book=null;alerts=[];
    let fullCycle=cycle,nativeFlows=flows;
@@ -14,11 +14,11 @@ const GuardPanel=(()=>{
      fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end,Discipline.options(s.day,!!historical,s.day===Model.clock().day))
    }
    if(!plans.size){
-     items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle);return
+     items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle,checking);return
    }
    const nativeCycle=fullCycle.native;
    const risks=native===compiled?PlanMonitor.risks:PlanRisk.compile(native,Three,[...plans.values()],nativeCycle);
-   RiskWatch.compile(native,nativeFlows,plans,risks,fullCycle);
+   RiskWatch.compile(native,nativeFlows,plans,risks,fullCycle,checking);
    book=Guard.compile(native,s,plans,nativeCycle,risks);
    book.archived=!!historical;
    if(!prior||prior.day!==book.day||prior.archived!==book.archived){

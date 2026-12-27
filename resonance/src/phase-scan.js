@@ -31,9 +31,9 @@ const PhaseScan=(()=>{
        if(!held)fresh=true;
        // A second distinct print in the previous cell is evidence of
        // sampling jitter. An ordinary carry cannot bridge a positive move.
-       const first=held?t:extra?.first??t;
+       const first=held||!extra?.jitter?t:extra.first;
        if(x.slot!==i-1||first-x.last>=6)x.continuous=i;
-       if(held&&!extra){x.continuous=i+1;complete=false;if(x.monitor)missingMonitor=true}
+       if(held&&!extra?.jitter){x.continuous=i+1;complete=false;if(x.monitor)missingMonitor=true}
        if(first-x.last>6)x.since=i;
        x.slot=i;x.last=t;count++;
        if((x.core||x.monitor)&&(r.v[i]<=-5+eps||!held&&extra?.low<=r.base*.95+eps))deep=true;
@@ -54,18 +54,18 @@ const PhaseScan=(()=>{
    }
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
-   function compare(i,k){
+   function compare(i,k,frame){
      const open=k<0,lead=open?1.5:.8,follow=open ? .6 : .4;
      let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
-     for(const x of tracks){
-       const r=x.r;
+     for(let idx=0;idx<tracks.length;idx++){
+       const x=tracks[idx],r=x.r;
        x.rate=null;
-       if(!x.ok||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
+       if(!(frame?frame[idx].ok:x.ok)||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
        const base=open?r.base:r.p[k];
        if(!(base>0))continue;
        if(open?x.continuous>i:x.continuous>k)gap=true;
        count++;if(x.core)known++;
-       const p=r.p[i],rate=Three.pct(p,base);
+       const p=frame?frame[idx].price:r.p[i],rate=Three.pct(p,base);
        if(Math.abs(rate)<follow-eps||Math.abs(p-base)<.02-eps)continue;
        const fast=Math.abs(rate)>=lead-eps&&Math.abs(p-base)>=.03-eps;
        x.rate=rate;
@@ -150,21 +150,23 @@ const PhaseScan=(()=>{
      a.decisive&&=a.rise&&a.up>=confirmed;
      return -1
    }
-   function rearSplit(i,book){
+   function rearSplit(i,book,frame){
      if(rear<2)return;
      let fast=Infinity;
      const steady=[],losses=[];
      for(const [idx,x] of tracks.entries()){
        const r=x.r,b=book[idx];
-       if(!x.ok||x.held||!(b.base>0))continue;
+       const q=frame?frame[idx]:x;
+       if(!q.ok||q.held||!(b.base>0))continue;
+       const p=frame?q.price:r.p[i];
        if(x.core){
          if(b.lost)return;
-         const rate=Three.pct(r.p[i],b.base);
-         if(rate>=Relay.follow-eps&&r.p[i]-b.base>=.02-eps)steady.push(x.last);
-         if(rate>=Relay.threshold-eps&&r.p[i]-b.base>=.03-eps)fast=Math.min(fast,x.last)
-       }else if(b.lost&&b.peak-r.p[i]>=.03-eps){
-         const rate=Three.pct(r.p[i],b.peak);
-         if(rate<=-Relay.threshold+eps)losses.push({code:r.code,name:r.name,rate,core:false,time:x.last})
+         const rate=Three.pct(p,b.base);
+         if(rate>=Relay.follow-eps&&p-b.base>=.02-eps)steady.push(q.last);
+         if(rate>=Relay.threshold-eps&&p-b.base>=.03-eps)fast=Math.min(fast,q.last)
+       }else if(b.lost&&b.peak-p>=.03-eps){
+         const rate=Three.pct(p,b.peak);
+         if(rate<=-Relay.threshold+eps)losses.push({code:r.code,name:r.name,rate,core:false,time:q.last})
        }
      }
      if(!Number.isFinite(fast)||steady.length<Math.ceil(c/2)||losses.length<neededRear)return;
@@ -176,6 +178,52 @@ const PhaseScan=(()=>{
      const reason=steady.length+'/'+c+' 只核心仍走强 · 后排 '+losses.length+'/'+rear+' 只回吐过半 · 较本轮各自高点 '+
        leaders.map(x=>x.name+' '+x.rate.toFixed(2)+'%').join('、');
      return {kind:split,reason,leaders,focus:leaders[0].code,unknown:false,since:Three.hms(at)}
+   }
+   // Two different lows in the same chart cell need not be simultaneous.
+   // Inspect the group at each earlier observation, before updating peaks
+   // with the final prices. This path can veto strength, never create it.
+   function between(i){
+     if(!rising||!tracks.some(x=>x.r.extra?.has(i)))return;
+     const times=new Set();
+     for(const {r} of tracks){
+       if(r.quality[i]===2||r.history&&r.bucket[i]>Three.at(i-1))times.add(r.bucket[i]);
+       for(const [t] of r.extra?.get(i)?.points||[])times.add(t)
+     }
+     const ordered=[...times].sort((a,b)=>a-b);
+     ordered.pop();
+     const book=rising.peaks.map(b=>({...b}));
+     for(const at of ordered){
+       let green=0,positive=false,known=0;
+       const frame=tracks.map(({r,core},idx)=>{
+         let last=r.bucket[i-1],price=r.p[i-1];
+         let ok=Three.recent(r,i-1,at);
+         for(const [t,v] of r.extra?.get(i)?.points||[]){
+           if(t>at)break;
+           last=t;price=v;ok=true
+         }
+         if((r.history||r.quality[i]===2)&&r.p[i]>0&&r.bucket[i]>=Three.at(i)-2&&r.bucket[i]<=at){
+           last=r.bucket[i];price=r.p[i];ok=true
+         }
+         if(ok){
+           known++;
+           if(price>r.base){green++;if(core)positive=true}
+           const b=book[idx];
+           b.peak=Math.max(b.peak,price);b.lost=Relay.gaveBack(price,b.base,b.peak)
+         }
+         return {ok,price,last:r.history?at:last}
+       });
+       if(known<confirmed||tracks.some((x,j)=>x.core&&!frame[j].ok))continue;
+       const risk=rearSplit(i,book,frame);
+       if(risk)return risk;
+       if(wave&&known===n){
+         const a=compare(i,wave.k,frame);
+         const lost=supported(a,book);
+         if(lost>=0||!a.decisive||!positive||green*2<=n){
+           wave.ready=null;
+           if(wave.state.kind===strong)wave=null
+         }
+       }
+     }
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
@@ -189,16 +237,27 @@ const PhaseScan=(()=>{
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
-         if(rate>-Relay.threshold+eps||hit&&hit.rate<=rate)return;
-         hit={r,at,rate,span:at-from,half:(peak+price)/2}
+         if(rate>-Relay.threshold+eps)return;
+         const half=(peak+price)/2;
+         if(hit){
+           hit.half=Math.max(hit.half,half);
+           if(hit.at<at||hit.at===at&&hit.rate<=rate)return
+         }
+         hit={r,at,rate,span:at-from,half:hit?.half??half}
        }
-       for(let k=i;k>=Math.max(rising.i,i-5);k--){
-         if(k!==i&&!r.history&&r.quality[k]!==2)continue;
+       // Process points in timestamp order. A higher closing price must
+       // not erase an earlier peak followed by a sharp drop in this cell.
+       for(let k=i-1;k>=Math.max(rising.i,i-5);k--){
+         if(!r.history&&r.quality[k]!==2)continue;
          const old=r.extra?.get(k);
          const price=old?.high>r.p[k]?old.high:r.p[k];
          const at=old?.high>r.p[k]?old.highAt:r.history?Three.at(k):r.bucket[k];
-         if(extra)check(price,at,extra.low,extra.lowAt);
-         check(price,at,r.p[i],now)
+         if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
+         check(price,at,r.p[i],extra?r.bucket[i]:now)
+       }
+       if(extra)for(const [from,peak] of extra.points){
+         for(const [at,v] of extra.points)if(at>from)check(peak,from,v,at);
+         check(peak,from,r.p[i],r.bucket[i])
        }
        // Slow erosion can cross the half-gain guard without any one
        // 15-second window falling far enough to trigger a rapid drop.
@@ -250,6 +309,7 @@ const PhaseScan=(()=>{
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
+     const inside=between(i);
      if(rising)peaks(i,rising.k,rising.peaks);
      const turn=rising?reversal(i):null;
      if(turn){
@@ -328,8 +388,8 @@ const PhaseScan=(()=>{
      }
      // Preserve the original comparison while the split remains visible.
      // Flat prices after a collapse do not establish breadth again.
-     let fading;
-     if(!signal?.clash&&!turn&&rear>=2){
+     let fading=!turn&&inside;
+     if(!fading&&!signal?.clash&&!turn&&rear>=2){
        const book=rising?.peaks||initial;
        if(book)fading=rearSplit(i,book);
        if(fading)rearRisk=book;

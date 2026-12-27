@@ -9027,16 +9027,34 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  const tape=fine&&archive?.day===s.day?archive.stocks:null;
  function series(code,name,L){
    const p=Array(N).fill(null),raw=[],quality=new Uint8Array(N),bucket=new Int32Array(N);
+   let extra;
+   // At most two earlier seconds can share a right-closed 3s cell. Keep
+   // their actual order for risk checks, independently of the chart close.
+   function remember(i,t,value,snapshot){
+     if(t<34200||t>41400&&t<46800||t>54000)return;
+     extra??=new Map();
+     const cell=extra.get(i)||{points:new Map()};
+     const old=cell.points.get(t);
+     cell.points.set(t,old===undefined||old===value?value:null);
+     if(snapshot)cell.jitter=true;
+     extra.set(i,cell)
+   }
    // 1 minute source, 2 live or trade observation, 3 last known price, 4 dated trade tape.
-   function sample(time,price,qualityCode,source){
+   function sample(time,price,qualityCode,source,snapshot=false){
      if(!(price>0))return;
      const x=toSec(time),i=eventIndex(time);
      if(i<0||i>end||fine&&x>cutoff)return;
      raw.push({i,time,price,source});
-     if(x>=bucket[i]){bucket[i]=x;p[i]=price;quality[i]=qualityCode}
+     const old=bucket[i];
+     if(step===3&&quality[i]>=2&&qualityCode>=2&&old!==x&&Math.abs(old-x)<3)
+       remember(i,Math.min(old,x),old<x?p[i]:price,snapshot);
+     // A delayed minute backfill must not erase an observed quote at
+     // :58 or :59. The original minute series remains independent.
+     if(x>=old||step===3&&qualityCode===2&&quality[i]===1){
+       bucket[i]=x;p[i]=price;quality[i]=qualityCode
+     }
    }
    const history=tape?.[code];
-   let extra;
    if(history){
      if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
      for(const [t,price] of history){
@@ -9061,21 +9079,24 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
          }
        }
        for(const [t,v] of L.extra3||[]){
-         const x=toSec(t),i=eventIndex(t);
+         const x=toSec(t);
          if(!(v>0)||x>cutoff||x<34200||x>41400&&x<46800||x>54000)continue;
-         sample(t,v,2,'实时采样');
-         if(step===3&&bucket[i]>x&&bucket[i]-x<3){
-           extra??=new Map();
-           const before=extra.get(i);
-           extra.set(i,{first:Math.min(before?.first??x,x),low:Math.min(before?.low??v,v),
-             lowAt:before&&before.low<v?before.lowAt:x,high:Math.max(before?.high??v,v),
-             highAt:before&&before.high>v?before.highAt:x})
-         }
+         sample(t,v,2,'实时采样',true)
        }
        for(const [t,v] of L.recentEdges||[])sample(t,v,2,'腾讯成交明细');
        for(const [t,v] of L.alertSamples||[])sample(t,v,2,'实时采样')
      }
      if(L.tick?.time&&end<last&&(fine||L.tick.i===end))sample(L.tick.time,L.tick.price,2,'最新报价')
+   }
+   if(extra)for(const [i,cell] of extra){
+     cell.points=[...cell.points].filter(([,v])=>v>0).sort(([a],[b])=>a-b);
+     if(!cell.points.length){extra.delete(i);continue}
+     cell.first=cell.points[0][0];
+     cell.low=Infinity;cell.high=-Infinity;
+     for(const [t,v] of cell.points){
+       if(v<cell.low){cell.low=v;cell.lowAt=t}
+       if(v>cell.high){cell.high=v;cell.highAt=t}
+     }
    }
    if(fine){
      let prev=-1;
@@ -10173,7 +10194,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
- let protectedDay='',protectedCodes=[];
+ let protectedDay='',protectedCodes=[],inspectDay='',inspectCodes=[];
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -10189,20 +10210,24 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  function keepDay(){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
+ const elapsed=()=>typeof performance!=='undefined'?performance.now():Date.now();
  let paintJob,paintAt=0,paintPending=0,probeUntil=0;
  function schedule(priorityQuote=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
-   const delay=priorityQuote?48:160,target=Date.now()+delay;
-   if(paused||paintJob&&paintAt<=target)return;
+   const now=elapsed(),delay=priorityQuote?48:160,target=now+delay;
+   // A browser clock jump or suspended timer must not strand a pending
+   // quote. Replace an overdue callback immediately, keeping paint guards.
+   const overdue=paintJob&&now-paintAt>400;
+   if(paused||paintJob&&!overdue&&paintAt<=target)return;
    clearTimeout(paintJob);paintAt=target;
    const draw=()=>{
      // Give an urgent line two frames before a full-day chart rebuild.
      // Bound this wait even in throttled or minimized windows.
-     if(Date.now()<paintPending||probing.size&&Date.now()<probeUntil){paintJob=setTimeout(draw,16);return}
+     if(elapsed()<paintPending||probing.size&&elapsed()<probeUntil){paintJob=setTimeout(draw,16);return}
      paintJob=0;if(!paused)show(s)
    };
-   paintJob=setTimeout(draw,delay)
+   paintJob=setTimeout(draw,overdue?0:delay)
  }
  // A full day can exceed localStorage quotas. The IndexedDB archive holds
  // the full grid. Keep over two minutes in the synchronous startup cache
@@ -10296,11 +10321,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  // One price per 3-second close. The delay identifies the actual quote time
  // and prevents an older batch from overwriting a newer tick in the same slot.
- function sampleFrame(l,t,price){
+ function sampleFrame(l,t,price,edges){
    if(t<'09:30:00'||t>'11:30:00'&&t<'13:00:00'||t>='15:00:00'||!(price>0))return;
    const i=Three.index(t,true),age=Three.at(i)-Three.toSec(t);
    if(age<0||age>=Three.step)return;
    l.frames3??=[];l.delays3??=[];
+   // A detail lookup may supply a peak and a dip without crossing any
+   // fixed price band. Preserve the earlier second before the cell closes.
+   if(edges&&l.frames3[i]>0&&l.delays3[i]!==age){
+     const old=Three.hms(Three.at(i)-(l.delays3[i]||0));
+     if(t<old)edges.set(t,price);
+     else edges.set(old,l.frames3[i])
+   }
    if(l.frames3[i]==null||l.delays3[i]>=age){l.frames3[i]=price;l.delays3[i]=age}
    if(!s.asof||t>s.asof)s.asof=t
  }
@@ -10322,11 +10354,19 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)
    }
  }
- function mergeGap(c,l,from,to,points,received,near=false){
+ function mergeGap(c,l,from,to,points,received,near=false,impulse){
    const ticks=prints(l,points,from,to);
    // The extra near-limit probe may interrupt a repair but must not
    // manufacture bullish continuity when there is no adverse print.
-   if(!ticks.length||near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
+   if(!ticks.length)return false;
+   if(impulse){
+     let peak=impulse.prev;
+     const adverse=[...ticks.map(([,v])=>v),impulse.next].some(price=>{
+       peak=Math.max(peak,price);
+       return peak-price>=.02-1e-8&&price<=peak*.992+1e-8
+     });
+     if(!adverse)return false
+   }else if(near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
    const edges=new Map(l.recentEdges||[]),filled=[];
    let hit;
    for(const [t,v] of ticks){
@@ -10399,36 +10439,45 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    };
    return finish
  }
- // Once the daily low is at the floor it cannot reveal a second dip.
- // Probe only near it, in urgent order, without waiting in the quote lane.
- const probing=new Set(),probeAfter=new Map();
+ // Recheck near-floor names first. Only during a new theme impulse,
+ // also inspect up to three leaders for a hidden adverse print.
+ const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),awaited=new Set();
  let probePause=0;
- function checkFloors(before,day){
+ function checkIntervals(before,day){
    const now=clock(),start=Date.now(),id=epoch,current=s;
    if(!now.active||day!==now.day||s.day!==day||start<probePause)return;
-   for(const c of urgentCodes()){
-     if(probing.size>=2)break;
+   const candidates=urgentCodes().filter(c=>current.lines[c]?.downSeenAt);
+   if(inspectDay===day)for(const c of inspectCodes)if(!candidates.includes(c))candidates.push(c);
+   for(const c of candidates){
      const prev=before.get(c),l=current.lines[c],next=l?.tick;
-     if(!prev||!next||!l.downSeenAt||!(l.down>0)||prev.price<=l.down||next.price<=l.down||
-        (Math.min(prev.price,next.price)-l.down>l.base*.02+1e-8&&l.downSeenAt!==next.time)||
-        probing.has(c)||start<(probeAfter.get(c)||0))continue;
+     if(!prev||!next||probing.has(c)||start<(probeAfter.get(c)||0))continue;
+     const floor=l.downSeenAt&&l.down>0&&prev.price>l.down&&next.price>l.down&&
+       (Math.min(prev.price,next.price)-l.down<=l.base*.02+1e-8||l.downSeenAt===next.time);
+     if(floor?probing.size-waveProbes.size>=2:
+       inspectDay!==day||!inspectCodes.includes(c)||probing.size>=3)continue;
      const from=prev.time,to=next.time,span=Three.toSec(to)-Three.toSec(from);
      if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
         to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
+     const impulse=floor?null:{prev:prev.price,next:next.price};
+     if(impulse)waveProbes.add(c);
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
-     // A full-day rebuild can block an arriving detail response. Coalesce
-     // fast replies only. Slow providers cannot stall the regular chart.
-     probeUntil=start+180;
+     // Leave a short gap for the floor proof before doing a full-day
+     // chart rebuild. Immediate risk and the lock already paint directly.
+     // Never wait for the full network timeout or delay the next poll.
+     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180));
      const valid=()=>!paused&&id===epoch&&s===current&&watched.has(c)&&s.lines[c]===l&&clock().day===day;
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500)return;
-       if(mergeGap(c,l,from,to,reply.points,received,true))setTimeout(()=>{if(valid())save()},100)
+       if(mergeGap(c,l,from,to,reply.points,received,true,impulse))setTimeout(()=>{if(valid())save()},100)
      }).catch(e=>{
        if(!valid())return;
        if(e?.status===429||e?.status===403)probePause=Date.now()+100000;
        else probeAfter.set(c,Date.now()+12000)
-     }).finally(()=>probing.delete(c))
+     }).finally(()=>{
+       probing.delete(c);waveProbes.delete(c);
+       if(awaited.delete(c)&&valid())schedule(true)
+     })
    }
  }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
@@ -10461,7 +10510,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
              if(eq(price,l.down))hit??=t;
              latest={time:t,price}
            }
-           sampleFrame(l,t,price);
+           sampleFrame(l,t,price,edgeMap);
            const under=l.down>0&&(price-l.down)*100<l.base-1e-7;
            const key=Model.band(Model.pct(price,l.base))+'-'+eq(price,l.up)+'-'+eq(price,l.down)+'-'+under;
            if((previous!=null||under||eq(price,l.up))&&key!==previous&&!edgeMap.has(t))edgeMap.set(t,price);
@@ -10485,7 +10534,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  function waitForPaint(){
    if(typeof requestAnimationFrame!=='function')return;
-   const due=paintPending=Date.now()+120;
+   const due=paintPending=elapsed()+120;
    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
  }
  function putQuotes(map,prior){
@@ -10521,6 +10570,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
         Three.index(priorTick.time,true)===Three.index(q.time,true)&&
         Three.toSec(q.time)-Three.toSec(priorTick.time)<3){
        (l.extra3??=[]).push([priorTick.time,priorTick.price])
+     }
+     // The last detail may be newer than priorTick, which is deliberately
+     // the last snapshot. Do not lose that detail or count it as a poll.
+     if(watched.has(c)&&l.frames3){
+       const slot=Three.index(q.time,true);
+       if(l.frames3[slot]>0){
+         const earlier=Three.hms(Three.at(slot)-(l.delays3?.[slot]||0));
+         if(earlier<q.time&&earlier!==priorTick?.time&&!l.recentEdges?.some(([t])=>t===earlier))
+           (l.recentEdges??=[]).push([earlier,l.frames3[slot]])
+       }
      }
      sampleFrame(l,q.time,q.price);
      const i=index(q.time);
@@ -10586,6 +10645,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  function queueMinutes(){
    const day=s.day,now=Date.now(),end=index(s.stamp);
+   let updated=false;
    const todo=codes().filter(c=>{
     if(pending.has(day+c)||now-(lastFetch.get(day+c)||0)<65000)return false;
     const l=s.lines[c];
@@ -10603,21 +10663,32 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
        if(paused||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
        const l=s.lines[c]??={base:m.prev,p:Array(242).fill(null)};
        if(!eq(l.base,m.prev))continue;
+       let changed=!!(m.limitUp&&m.limitUp!==l.up||m.limitDown&&m.limitDown!==l.down);
        l.up=m.limitUp||l.up;l.down=m.limitDown||l.down;
        let latest=-1;
        for(const [t,p] of m.points){
          const i=idx.get(t);if(i==null||!Number.isFinite(p)||p<=0||s.day===clock().day&&t>clock().hm)continue;
+         if(l.p[i]!==p)changed=true;
          l.p[i]=p;
          latest=Math.max(latest,i)
        }
-       if(latest>=0){l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]}
-       schedule()
+       if(latest>=0){
+         if(l.filled!==latest||times[latest]>s.stamp)changed=true;
+         l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]
+       }
+       if(changed){updated=true;schedule()}
       }catch{}finally{pending.delete(day+c)}
       await new Promise(r=>setTimeout(r,95));
     }
    }
    progress++;
-   Promise.all(Array.from({length:5},load)).finally(()=>{progress--;save();schedule();tickStatus()});
+   // Each changed line already scheduled a paint. A failed/empty minute
+   // batch must not start another full-day computation across the next poll.
+   Promise.all(Array.from({length:5},load)).finally(()=>{
+     progress--;
+     if(updated&&s.day===day)save();
+     tickStatus()
+   });
  }
  const boardState=()=>new Map([...s.up.map(r=>['0'+r.code,r.liveState??r.sealed]),...s.down.map(r=>['2'+r.code,r.liveState??!r.opened])]);
  function resetLane(group){
@@ -10679,7 +10750,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      const before=automatic&&group===priority&&Feeds.recent&&!retried?
        new Map(Object.keys(q).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior);
-     if(before)checkFloors(before,day);
+     if(before)checkIntervals(before,day);
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
      if(automatic)schedule(group===priority)
    }
@@ -10820,6 +10891,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
+   inspect(day,codes){inspectDay=day;inspectCodes=codes.slice(0,3)},
+   checking(day,cores){
+     if(day!==inspectDay||day!==s.day||paused)return false;
+     let pending=false;
+     for(const {code} of cores)if(waveProbes.has(code)){
+       awaited.add(code);pending=true
+     }
+     return pending
+   },
    guard(day,plans){
      protectedDay=day;
      protectedCodes=[...plans.values()].sort((a,b)=>Number(!!b.planLabel)-Number(!!a.planLabel)).map(p=>p.code)
@@ -12386,9 +12466,9 @@ const PhaseScan=(()=>{
        if(!held)fresh=true;
        // A second distinct print in the previous cell is evidence of
        // sampling jitter. An ordinary carry cannot bridge a positive move.
-       const first=held?t:extra?.first??t;
+       const first=held||!extra?.jitter?t:extra.first;
        if(x.slot!==i-1||first-x.last>=6)x.continuous=i;
-       if(held&&!extra){x.continuous=i+1;complete=false;if(x.monitor)missingMonitor=true}
+       if(held&&!extra?.jitter){x.continuous=i+1;complete=false;if(x.monitor)missingMonitor=true}
        if(first-x.last>6)x.since=i;
        x.slot=i;x.last=t;count++;
        if((x.core||x.monitor)&&(r.v[i]<=-5+eps||!held&&extra?.low<=r.base*.95+eps))deep=true;
@@ -12409,18 +12489,18 @@ const PhaseScan=(()=>{
    }
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
-   function compare(i,k){
+   function compare(i,k,frame){
      const open=k<0,lead=open?1.5:.8,follow=open ? .6 : .4;
      let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
-     for(const x of tracks){
-       const r=x.r;
+     for(let idx=0;idx<tracks.length;idx++){
+       const x=tracks[idx],r=x.r;
        x.rate=null;
-       if(!x.ok||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
+       if(!(frame?frame[idx].ok:x.ok)||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
        const base=open?r.base:r.p[k];
        if(!(base>0))continue;
        if(open?x.continuous>i:x.continuous>k)gap=true;
        count++;if(x.core)known++;
-       const p=r.p[i],rate=Three.pct(p,base);
+       const p=frame?frame[idx].price:r.p[i],rate=Three.pct(p,base);
        if(Math.abs(rate)<follow-eps||Math.abs(p-base)<.02-eps)continue;
        const fast=Math.abs(rate)>=lead-eps&&Math.abs(p-base)>=.03-eps;
        x.rate=rate;
@@ -12505,21 +12585,23 @@ const PhaseScan=(()=>{
      a.decisive&&=a.rise&&a.up>=confirmed;
      return -1
    }
-   function rearSplit(i,book){
+   function rearSplit(i,book,frame){
      if(rear<2)return;
      let fast=Infinity;
      const steady=[],losses=[];
      for(const [idx,x] of tracks.entries()){
        const r=x.r,b=book[idx];
-       if(!x.ok||x.held||!(b.base>0))continue;
+       const q=frame?frame[idx]:x;
+       if(!q.ok||q.held||!(b.base>0))continue;
+       const p=frame?q.price:r.p[i];
        if(x.core){
          if(b.lost)return;
-         const rate=Three.pct(r.p[i],b.base);
-         if(rate>=Relay.follow-eps&&r.p[i]-b.base>=.02-eps)steady.push(x.last);
-         if(rate>=Relay.threshold-eps&&r.p[i]-b.base>=.03-eps)fast=Math.min(fast,x.last)
-       }else if(b.lost&&b.peak-r.p[i]>=.03-eps){
-         const rate=Three.pct(r.p[i],b.peak);
-         if(rate<=-Relay.threshold+eps)losses.push({code:r.code,name:r.name,rate,core:false,time:x.last})
+         const rate=Three.pct(p,b.base);
+         if(rate>=Relay.follow-eps&&p-b.base>=.02-eps)steady.push(q.last);
+         if(rate>=Relay.threshold-eps&&p-b.base>=.03-eps)fast=Math.min(fast,q.last)
+       }else if(b.lost&&b.peak-p>=.03-eps){
+         const rate=Three.pct(p,b.peak);
+         if(rate<=-Relay.threshold+eps)losses.push({code:r.code,name:r.name,rate,core:false,time:q.last})
        }
      }
      if(!Number.isFinite(fast)||steady.length<Math.ceil(c/2)||losses.length<neededRear)return;
@@ -12531,6 +12613,52 @@ const PhaseScan=(()=>{
      const reason=steady.length+'/'+c+' 只核心仍走强 · 后排 '+losses.length+'/'+rear+' 只回吐过半 · 较本轮各自高点 '+
        leaders.map(x=>x.name+' '+x.rate.toFixed(2)+'%').join('、');
      return {kind:split,reason,leaders,focus:leaders[0].code,unknown:false,since:Three.hms(at)}
+   }
+   // Two different lows in the same chart cell need not be simultaneous.
+   // Inspect the group at each earlier observation, before updating peaks
+   // with the final prices. This path can veto strength, never create it.
+   function between(i){
+     if(!rising||!tracks.some(x=>x.r.extra?.has(i)))return;
+     const times=new Set();
+     for(const {r} of tracks){
+       if(r.quality[i]===2||r.history&&r.bucket[i]>Three.at(i-1))times.add(r.bucket[i]);
+       for(const [t] of r.extra?.get(i)?.points||[])times.add(t)
+     }
+     const ordered=[...times].sort((a,b)=>a-b);
+     ordered.pop();
+     const book=rising.peaks.map(b=>({...b}));
+     for(const at of ordered){
+       let green=0,positive=false,known=0;
+       const frame=tracks.map(({r,core},idx)=>{
+         let last=r.bucket[i-1],price=r.p[i-1];
+         let ok=Three.recent(r,i-1,at);
+         for(const [t,v] of r.extra?.get(i)?.points||[]){
+           if(t>at)break;
+           last=t;price=v;ok=true
+         }
+         if((r.history||r.quality[i]===2)&&r.p[i]>0&&r.bucket[i]>=Three.at(i)-2&&r.bucket[i]<=at){
+           last=r.bucket[i];price=r.p[i];ok=true
+         }
+         if(ok){
+           known++;
+           if(price>r.base){green++;if(core)positive=true}
+           const b=book[idx];
+           b.peak=Math.max(b.peak,price);b.lost=Relay.gaveBack(price,b.base,b.peak)
+         }
+         return {ok,price,last:r.history?at:last}
+       });
+       if(known<confirmed||tracks.some((x,j)=>x.core&&!frame[j].ok))continue;
+       const risk=rearSplit(i,book,frame);
+       if(risk)return risk;
+       if(wave&&known===n){
+         const a=compare(i,wave.k,frame);
+         const lost=supported(a,book);
+         if(lost>=0||!a.decisive||!positive||green*2<=n){
+           wave.ready=null;
+           if(wave.state.kind===strong)wave=null
+         }
+       }
+     }
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
@@ -12544,16 +12672,27 @@ const PhaseScan=(()=>{
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
-         if(rate>-Relay.threshold+eps||hit&&hit.rate<=rate)return;
-         hit={r,at,rate,span:at-from,half:(peak+price)/2}
+         if(rate>-Relay.threshold+eps)return;
+         const half=(peak+price)/2;
+         if(hit){
+           hit.half=Math.max(hit.half,half);
+           if(hit.at<at||hit.at===at&&hit.rate<=rate)return
+         }
+         hit={r,at,rate,span:at-from,half:hit?.half??half}
        }
-       for(let k=i;k>=Math.max(rising.i,i-5);k--){
-         if(k!==i&&!r.history&&r.quality[k]!==2)continue;
+       // Process points in timestamp order. A higher closing price must
+       // not erase an earlier peak followed by a sharp drop in this cell.
+       for(let k=i-1;k>=Math.max(rising.i,i-5);k--){
+         if(!r.history&&r.quality[k]!==2)continue;
          const old=r.extra?.get(k);
          const price=old?.high>r.p[k]?old.high:r.p[k];
          const at=old?.high>r.p[k]?old.highAt:r.history?Three.at(k):r.bucket[k];
-         if(extra)check(price,at,extra.low,extra.lowAt);
-         check(price,at,r.p[i],now)
+         if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
+         check(price,at,r.p[i],extra?r.bucket[i]:now)
+       }
+       if(extra)for(const [from,peak] of extra.points){
+         for(const [at,v] of extra.points)if(at>from)check(peak,from,v,at);
+         check(peak,from,r.p[i],r.bucket[i])
        }
        // Slow erosion can cross the half-gain guard without any one
        // 15-second window falling far enough to trigger a rapid drop.
@@ -12605,6 +12744,7 @@ const PhaseScan=(()=>{
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
+     const inside=between(i);
      if(rising)peaks(i,rising.k,rising.peaks);
      const turn=rising?reversal(i):null;
      if(turn){
@@ -12683,8 +12823,8 @@ const PhaseScan=(()=>{
      }
      // Preserve the original comparison while the split remains visible.
      // Flat prices after a collapse do not establish breadth again.
-     let fading;
-     if(!signal?.clash&&!turn&&rear>=2){
+     let fading=!turn&&inside;
+     if(!fading&&!signal?.clash&&!turn&&rear>=2){
        const book=rising?.peaks||initial;
        if(book)fading=rearSplit(i,book);
        if(fading)rearRisk=book;
@@ -12822,7 +12962,7 @@ const RiskLink=(()=>{
          const {r,lead,half}=f;
          const valid=r.p[i]>0&&(r.history&&r.bucket[i]>=(i>Three.mid?46800:34200)||r.quality[i]===2);
          const at=r.history?t:r.bucket[i];
-         if(!valid||r.p[i]<half||at-f.last>6)f.start=null;
+         if(!valid||r.p[i]<half||r.extra?.get(i)?.low<half||at-f.last>5)f.start=null;
          if(valid&&r.p[i]>=half){
            f.start??=at;
            if(at-f.start>=15){falling.delete(c);continue}
@@ -13206,7 +13346,7 @@ const RiskWatch=(()=>{
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
  const stamp=e=>[e.kind,e.theme,e.c||e.focus,e.i].join('/');
- function compile(market,flows,plans,risks,cycle){
+ function compile(market,flows,plans,risks,cycle,checking){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
    if(!market){RiskReport.update(null);return}
@@ -13249,8 +13389,23 @@ const RiskWatch=(()=>{
    for(const c of times.keys())if(s.lines[c]?.repair)repairs.set(c,s.lines[c].repair);
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
+   // The final snapshot can arrive before its auxiliary trades. Never
+   // flash "strong" while an earlier dip may still be in flight. Only
+   // the matching positive is held; every negative is delivered normally.
+   const verifying=new Map();
+   if(checking&&ongoing)for(const [area,group] of phases.groups){
+     const state=group.states[market.end];
+     if(state?.kind!=='强回流')continue;
+     const priorCheck=prior.verifying.get(area);
+     if(priorCheck!==state.since&&!RiskLink.fresh({theme:area,time:state.since},market,prior,times))continue;
+     if(!checking(day,flows.groups.get(area).cores))continue;
+     verifying.set(area,state.since);
+     group.states[market.end]={kind:'行情待核',leaders:state.leaders,since:state.since,
+       reason:'正在核对核心股采样间成交，暂缓确认走强'}
+   }
    if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
    for(const event of list){
+     if(event.kind==='强回流'&&verifying.get(event.theme)===event.time)continue;
      const e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
      if(e.type==='cycle'){
        if(e.planLabel)linkedCycles.push(e)
@@ -13263,14 +13418,16 @@ const RiskWatch=(()=>{
      // Only a new negative for that participant and slot may bypass the
      // clock-advance gate. A historical fill alone cannot announce a rally.
      const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
-     if(repaired||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
+     const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&
+       phases.groups.get(e.theme)?.states[market.end]?.since===e.time;
+     if(repaired||released||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,phases,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+   snapshot={themes,phases,flows,verifying,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs};
    RiskReport.update({market,flows,cycle,risks,plans,log})
  }
@@ -13301,6 +13458,29 @@ const RiskWatch=(()=>{
  const forChart=(title,i)=>snapshot?.themes.groups.get(title)?.states[point(i)]||[];
  const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
  const positive=new Set(['题材启动','水下修复','回流启动','强回流']);
+ // During qualification, check for adverse prints between two successful
+ // polls too. Bound the scope to three cores, never the entire review list.
+ function inspecting(selected){
+   if(!snapshot||historical||!info.network)return [];
+   const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
+   for(const [area,group] of phases.groups){
+     // A different theme may have opened the next cell before our own
+     // core quotes arrive. Keep the last candidate for the remaining
+     // seconds of its original window, never an extra confirmation.
+     const state=group.states[end]||group.states[end-1];
+     if(!state||!positive.has(state.kind)||state.kind==='强回流')continue;
+     const age=Three.toSec(latest)-Three.toSec(state.since);
+     if(age<0||age>=9)continue;
+     const members=linked.groups.get(area)?.members||[];
+     if(area!==selected&&!members.length)continue;
+     const priority=members.some(p=>p.planLabel)?3:members.length?2:1;
+     for(const r of flows.groups.get(area)?.cores||[]){
+       const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);
+       targets.set(r.code,Math.max(targets.get(r.code)||0,score))
+     }
+   }
+   return [...targets].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([code])=>code)
+ }
  function phase(title,i){
    const state=snapshot?.phases.groups.get(title)?.states[point(i)];
    if(!state||!positive.has(state.kind))return state;
@@ -13428,7 +13608,7 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
    })
  }
- return {init,compile,draw,extra,forChart,progress,phase,discard,transmission,showCycle,rail,get events(){return log},
+ return {init,compile,draw,extra,forChart,progress,phase,inspecting,discard,transmission,showCycle,rail,get events(){return log},
    get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();
 
@@ -13535,7 +13715,7 @@ const Guard=(()=>{
 const GuardPanel=(()=>{
  let book=null,items=[],open=false,alerts=[];
  const source=p=>p.heldOnly?'持仓':p.planLabel?'持仓＋计划':'交易计划';
- function compile(native){
+ function compile(native,checking){
    const plans=PlanMonitor.guarded,prior=book;
    book=null;alerts=[];
    let fullCycle=cycle,nativeFlows=flows;
@@ -13546,11 +13726,11 @@ const GuardPanel=(()=>{
      fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end,Discipline.options(s.day,!!historical,s.day===Model.clock().day))
    }
    if(!plans.size){
-     items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle);return
+     items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle,checking);return
    }
    const nativeCycle=fullCycle.native;
    const risks=native===compiled?PlanMonitor.risks:PlanRisk.compile(native,Three,[...plans.values()],nativeCycle);
-   RiskWatch.compile(native,nativeFlows,plans,risks,fullCycle);
+   RiskWatch.compile(native,nativeFlows,plans,risks,fullCycle,checking);
    book=Guard.compile(native,s,plans,nativeCycle,risks);
    book.archived=!!historical;
    if(!prior||prior.day!==book.day||prior.archived!==book.archived){
@@ -14871,7 +15051,7 @@ function rebuild(data){
    return cycle
  });
  if(!historical)stream.guard(s.day,PlanMonitor.guarded);
- GuardPanel.compile(native);
+ GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
  cache=null;render();spotlight.prune(RiskWatch.discard);announce()
@@ -14917,7 +15097,11 @@ function calculate(){
  const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus);
  const signals=timeline.signals(sets,stats,max);
  if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
- cache={sets,stats,velocity,signals};if(!historical)stream.prefer(sets.flat())
+ cache={sets,stats,velocity,signals};
+ if(!historical){
+   stream.prefer(sets.flat());
+   stream.inspect(s.day,RiskWatch.inspecting(reviewMode?theme:null))
+ }
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
 function drawRelay(){

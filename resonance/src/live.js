@@ -8,7 +8,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
- let protectedDay='',protectedCodes=[];
+ let protectedDay='',protectedCodes=[],inspectDay='',inspectCodes=[];
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -24,20 +24,24 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  function keepDay(){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
+ const elapsed=()=>typeof performance!=='undefined'?performance.now():Date.now();
  let paintJob,paintAt=0,paintPending=0,probeUntil=0;
  function schedule(priorityQuote=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
-   const delay=priorityQuote?48:160,target=Date.now()+delay;
-   if(paused||paintJob&&paintAt<=target)return;
+   const now=elapsed(),delay=priorityQuote?48:160,target=now+delay;
+   // A browser clock jump or suspended timer must not strand a pending
+   // quote. Replace an overdue callback immediately, keeping paint guards.
+   const overdue=paintJob&&now-paintAt>400;
+   if(paused||paintJob&&!overdue&&paintAt<=target)return;
    clearTimeout(paintJob);paintAt=target;
    const draw=()=>{
      // Give an urgent line two frames before a full-day chart rebuild.
      // Bound this wait even in throttled or minimized windows.
-     if(Date.now()<paintPending||probing.size&&Date.now()<probeUntil){paintJob=setTimeout(draw,16);return}
+     if(elapsed()<paintPending||probing.size&&elapsed()<probeUntil){paintJob=setTimeout(draw,16);return}
      paintJob=0;if(!paused)show(s)
    };
-   paintJob=setTimeout(draw,delay)
+   paintJob=setTimeout(draw,overdue?0:delay)
  }
  // A full day can exceed localStorage quotas. The IndexedDB archive holds
  // the full grid. Keep over two minutes in the synchronous startup cache
@@ -131,11 +135,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  // One price per 3-second close. The delay identifies the actual quote time
  // and prevents an older batch from overwriting a newer tick in the same slot.
- function sampleFrame(l,t,price){
+ function sampleFrame(l,t,price,edges){
    if(t<'09:30:00'||t>'11:30:00'&&t<'13:00:00'||t>='15:00:00'||!(price>0))return;
    const i=Three.index(t,true),age=Three.at(i)-Three.toSec(t);
    if(age<0||age>=Three.step)return;
    l.frames3??=[];l.delays3??=[];
+   // A detail lookup may supply a peak and a dip without crossing any
+   // fixed price band. Preserve the earlier second before the cell closes.
+   if(edges&&l.frames3[i]>0&&l.delays3[i]!==age){
+     const old=Three.hms(Three.at(i)-(l.delays3[i]||0));
+     if(t<old)edges.set(t,price);
+     else edges.set(old,l.frames3[i])
+   }
    if(l.frames3[i]==null||l.delays3[i]>=age){l.frames3[i]=price;l.delays3[i]=age}
    if(!s.asof||t>s.asof)s.asof=t
  }
@@ -157,11 +168,19 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)
    }
  }
- function mergeGap(c,l,from,to,points,received,near=false){
+ function mergeGap(c,l,from,to,points,received,near=false,impulse){
    const ticks=prints(l,points,from,to);
    // The extra near-limit probe may interrupt a repair but must not
    // manufacture bullish continuity when there is no adverse print.
-   if(!ticks.length||near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
+   if(!ticks.length)return false;
+   if(impulse){
+     let peak=impulse.prev;
+     const adverse=[...ticks.map(([,v])=>v),impulse.next].some(price=>{
+       peak=Math.max(peak,price);
+       return peak-price>=.02-1e-8&&price<=peak*.992+1e-8
+     });
+     if(!adverse)return false
+   }else if(near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
    const edges=new Map(l.recentEdges||[]),filled=[];
    let hit;
    for(const [t,v] of ticks){
@@ -234,36 +253,45 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    };
    return finish
  }
- // Once the daily low is at the floor it cannot reveal a second dip.
- // Probe only near it, in urgent order, without waiting in the quote lane.
- const probing=new Set(),probeAfter=new Map();
+ // Recheck near-floor names first. Only during a new theme impulse,
+ // also inspect up to three leaders for a hidden adverse print.
+ const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),awaited=new Set();
  let probePause=0;
- function checkFloors(before,day){
+ function checkIntervals(before,day){
    const now=clock(),start=Date.now(),id=epoch,current=s;
    if(!now.active||day!==now.day||s.day!==day||start<probePause)return;
-   for(const c of urgentCodes()){
-     if(probing.size>=2)break;
+   const candidates=urgentCodes().filter(c=>current.lines[c]?.downSeenAt);
+   if(inspectDay===day)for(const c of inspectCodes)if(!candidates.includes(c))candidates.push(c);
+   for(const c of candidates){
      const prev=before.get(c),l=current.lines[c],next=l?.tick;
-     if(!prev||!next||!l.downSeenAt||!(l.down>0)||prev.price<=l.down||next.price<=l.down||
-        (Math.min(prev.price,next.price)-l.down>l.base*.02+1e-8&&l.downSeenAt!==next.time)||
-        probing.has(c)||start<(probeAfter.get(c)||0))continue;
+     if(!prev||!next||probing.has(c)||start<(probeAfter.get(c)||0))continue;
+     const floor=l.downSeenAt&&l.down>0&&prev.price>l.down&&next.price>l.down&&
+       (Math.min(prev.price,next.price)-l.down<=l.base*.02+1e-8||l.downSeenAt===next.time);
+     if(floor?probing.size-waveProbes.size>=2:
+       inspectDay!==day||!inspectCodes.includes(c)||probing.size>=3)continue;
      const from=prev.time,to=next.time,span=Three.toSec(to)-Three.toSec(from);
      if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
         to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
+     const impulse=floor?null:{prev:prev.price,next:next.price};
+     if(impulse)waveProbes.add(c);
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
-     // A full-day rebuild can block an arriving detail response. Coalesce
-     // fast replies only. Slow providers cannot stall the regular chart.
-     probeUntil=start+180;
+     // Leave a short gap for the floor proof before doing a full-day
+     // chart rebuild. Immediate risk and the lock already paint directly.
+     // Never wait for the full network timeout or delay the next poll.
+     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180));
      const valid=()=>!paused&&id===epoch&&s===current&&watched.has(c)&&s.lines[c]===l&&clock().day===day;
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500)return;
-       if(mergeGap(c,l,from,to,reply.points,received,true))setTimeout(()=>{if(valid())save()},100)
+       if(mergeGap(c,l,from,to,reply.points,received,true,impulse))setTimeout(()=>{if(valid())save()},100)
      }).catch(e=>{
        if(!valid())return;
        if(e?.status===429||e?.status===403)probePause=Date.now()+100000;
        else probeAfter.set(c,Date.now()+12000)
-     }).finally(()=>probing.delete(c))
+     }).finally(()=>{
+       probing.delete(c);waveProbes.delete(c);
+       if(awaited.delete(c)&&valid())schedule(true)
+     })
    }
  }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
@@ -296,7 +324,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
              if(eq(price,l.down))hit??=t;
              latest={time:t,price}
            }
-           sampleFrame(l,t,price);
+           sampleFrame(l,t,price,edgeMap);
            const under=l.down>0&&(price-l.down)*100<l.base-1e-7;
            const key=Model.band(Model.pct(price,l.base))+'-'+eq(price,l.up)+'-'+eq(price,l.down)+'-'+under;
            if((previous!=null||under||eq(price,l.up))&&key!==previous&&!edgeMap.has(t))edgeMap.set(t,price);
@@ -320,7 +348,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  function waitForPaint(){
    if(typeof requestAnimationFrame!=='function')return;
-   const due=paintPending=Date.now()+120;
+   const due=paintPending=elapsed()+120;
    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
  }
  function putQuotes(map,prior){
@@ -356,6 +384,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
         Three.index(priorTick.time,true)===Three.index(q.time,true)&&
         Three.toSec(q.time)-Three.toSec(priorTick.time)<3){
        (l.extra3??=[]).push([priorTick.time,priorTick.price])
+     }
+     // The last detail may be newer than priorTick, which is deliberately
+     // the last snapshot. Do not lose that detail or count it as a poll.
+     if(watched.has(c)&&l.frames3){
+       const slot=Three.index(q.time,true);
+       if(l.frames3[slot]>0){
+         const earlier=Three.hms(Three.at(slot)-(l.delays3?.[slot]||0));
+         if(earlier<q.time&&earlier!==priorTick?.time&&!l.recentEdges?.some(([t])=>t===earlier))
+           (l.recentEdges??=[]).push([earlier,l.frames3[slot]])
+       }
      }
      sampleFrame(l,q.time,q.price);
      const i=index(q.time);
@@ -421,6 +459,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  }
  function queueMinutes(){
    const day=s.day,now=Date.now(),end=index(s.stamp);
+   let updated=false;
    const todo=codes().filter(c=>{
     if(pending.has(day+c)||now-(lastFetch.get(day+c)||0)<65000)return false;
     const l=s.lines[c];
@@ -438,21 +477,32 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
        if(paused||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
        const l=s.lines[c]??={base:m.prev,p:Array(242).fill(null)};
        if(!eq(l.base,m.prev))continue;
+       let changed=!!(m.limitUp&&m.limitUp!==l.up||m.limitDown&&m.limitDown!==l.down);
        l.up=m.limitUp||l.up;l.down=m.limitDown||l.down;
        let latest=-1;
        for(const [t,p] of m.points){
          const i=idx.get(t);if(i==null||!Number.isFinite(p)||p<=0||s.day===clock().day&&t>clock().hm)continue;
+         if(l.p[i]!==p)changed=true;
          l.p[i]=p;
          latest=Math.max(latest,i)
        }
-       if(latest>=0){l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]}
-       schedule()
+       if(latest>=0){
+         if(l.filled!==latest||times[latest]>s.stamp)changed=true;
+         l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]
+       }
+       if(changed){updated=true;schedule()}
       }catch{}finally{pending.delete(day+c)}
       await new Promise(r=>setTimeout(r,95));
     }
    }
    progress++;
-   Promise.all(Array.from({length:5},load)).finally(()=>{progress--;save();schedule();tickStatus()});
+   // Each changed line already scheduled a paint. A failed/empty minute
+   // batch must not start another full-day computation across the next poll.
+   Promise.all(Array.from({length:5},load)).finally(()=>{
+     progress--;
+     if(updated&&s.day===day)save();
+     tickStatus()
+   });
  }
  const boardState=()=>new Map([...s.up.map(r=>['0'+r.code,r.liveState??r.sealed]),...s.down.map(r=>['2'+r.code,r.liveState??!r.opened])]);
  function resetLane(group){
@@ -514,7 +564,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      const before=automatic&&group===priority&&Feeds.recent&&!retried?
        new Map(Object.keys(q).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior);
-     if(before)checkFloors(before,day);
+     if(before)checkIntervals(before,day);
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
      if(automatic)schedule(group===priority)
    }
@@ -655,6 +705,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
+   inspect(day,codes){inspectDay=day;inspectCodes=codes.slice(0,3)},
+   checking(day,cores){
+     if(day!==inspectDay||day!==s.day||paused)return false;
+     let pending=false;
+     for(const {code} of cores)if(waveProbes.has(code)){
+       awaited.add(code);pending=true
+     }
+     return pending
+   },
    guard(day,plans){
      protectedDay=day;
      protectedCodes=[...plans.values()].sort((a,b)=>Number(!!b.planLabel)-Number(!!a.planLabel)).map(p=>p.code)
