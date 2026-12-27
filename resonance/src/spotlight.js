@@ -65,6 +65,7 @@ function createSpotlight(onMount){
    active=active.filter(a=>a!==x)
  };
  function clear(){
+   FastRisk.pruneBurst(e=>!e.fast);
    active.forEach(remove);waiting=[];skipped=0;box.hidden=true
  }
  $('clearFlash').onclick=clear;
@@ -96,8 +97,8 @@ function createSpotlight(onMount){
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
      (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
-     (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
-     (e.drawdown?'<div class="rateDetail"><span>持仓回撤</span>−'+e.drawdown.toFixed(2)+'%</div>':'')+
+     (e.burst?'<div class="rateDetail burstMetric"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
+     (e.drawdown?'<div class="rateDetail drawdownMetric"><span>持仓回撤</span>−'+e.drawdown.toFixed(2)+'%</div>':'')+
      (e.type==='cycle'||e.type==='guard'||e.type==='watch'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
@@ -146,6 +147,7 @@ function createSpotlight(onMount){
    fill()
  }
  function prune(discard){
+   FastRisk.pruneBurst(discard);
    const old=x=>!x.replay&&discard(x.e);
    const obsolete=active.filter(old),keep=waiting.filter(x=>!old(x));
    if(!obsolete.length&&keep.length===waiting.length)return;

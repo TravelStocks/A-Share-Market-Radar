@@ -10,8 +10,9 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth'].includes(mode),'choose --stall, --partial, --confirm, --touch or --breadth');
-const fault=mode==='confirm'?'stall':['touch','breadth'].includes(mode)?'':mode;
+assert(['','stall','partial','confirm','touch','breadth','burst'].includes(mode),'choose --stall, --partial, --confirm, --touch, --burst or --breadth');
+const fault=mode==='confirm'?'stall':['touch','breadth','burst'].includes(mode)?'':mode;
+const simultaneous=['600519','600036','601398','601288','000001','600030','600000'];
 const selected=process.argv.slice(2).find(s=>!s.startsWith('--'));
 const cases=[
  ['2026-12-22','09:32:03','量子科技','集体退潮','二六三'],
@@ -82,7 +83,15 @@ function fixture(day,time,scenario){
      trades[c]=[]
    }
  }
- return {saved,review,prints,trades,target,day}
+ // Add seven synthetic simultaneous falls to a real theme retreat.
+ if(mode==='burst')for(const code of simultaneous){
+   const frames3=Array(Three.index(asof)+1).fill(10);
+   lines[code]={base:10,open:10,down:9,up:11,frames3,delays3:frames3.map(()=>0),p:[10],
+     time:asof,highFrom:'09:30:00',tick:{time:asof,price:10}};
+   prints[code]=prints['002467'].map(({t})=>({t,price:t<target?10:9,low:t<target?10:9,high:10}));
+   trades[code]=[]
+ }
+ return {saved,review,prints,trades,target,day,burst:mode==='burst'?simultaneous:null}
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const p=await browser.newPage({viewport:{width:1560,height:1080}});
@@ -90,7 +99,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst})=>{
+     if(burst){
+       localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:burst[0]}]));
+       localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify(burst.slice(1).map(stock=>({stock,entryDay:'12/22'}))))
+     }
      // Synthetic between-poll stress test, not the archived price path.
      // Both snapshots are off the floor, at event -1s and +2s.
      if(touch){
@@ -168,9 +181,35 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        // Include even transient positives on the main chart or notice stack.
        const track=new MutationObserver(()=>{
          if(document.querySelector('#phaseState b')?.textContent==='强回流'||
-           document.querySelector('#flashes [data-kind="强回流"]'))log.strongShown=true
+           document.querySelector('#flashes [data-kind="强回流"],#burstItems [data-kind="强回流"]'))log.strongShown=true
        });
-       for(const id of ['phaseState','flashes'])track.observe(document.getElementById(id),{childList:true,subtree:true});
+       for(const id of ['phaseState','flashes','burstItems'])track.observe(document.getElementById(id),{childList:true,subtree:true});
+       if(burst){
+         const codes=burst.concat('002467');
+         const visible=el=>{
+           if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+           const rect=el.getBoundingClientRect(),clip=document.getElementById('burstItems').getBoundingClientRect();
+           return rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&
+             (!el.closest('#burstItems')||rect.top>=clip.top&&rect.bottom<=clip.bottom)
+         };
+         const get=(c,kind)=>{
+           const match=document.querySelector('#burstItems [data-stock="'+c+'"][data-kind="'+kind+'"]')?.parentElement;
+           if(match&&visible(match))return match;
+           return [...document.querySelectorAll('#flashes article,#fastLine>span')]
+             .find(el=>el.dataset.stock===c&&el.dataset.kind===kind&&visible(el))
+         };
+         const seen=log.simultaneous={};
+         function check(){
+           for(const c of codes)for(const k of c==='002467'?['跌停']:['跌停','退潮预警']){
+             const el=get(c,k),key=c+'/'+k;
+             if(el&&!seen[key])requestAnimationFrame(()=>{
+               if(!seen[key]&&el.isConnected&&visible(el))seen[key]={paint:now()-goal,via:el.parentElement.id,text:el.innerText}
+             })
+           }
+           if(now()-goal<5400&&Object.keys(seen).length<15)requestAnimationFrame(check)
+         }
+         setTimeout(check,5500)
+       }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock]]){
          if(!word)continue;
          const el=document.getElementById(id);
@@ -201,10 +240,20 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received>5200),null,{timeout:13000});
      await p.waitForTimeout(500)
    }else await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:10800}).catch(()=>{});
+   if(mode==='burst')await p.waitForFunction(()=>Object.keys(window.bench.simultaneous).length===15,null,{timeout:2000}).catch(()=>{});
    const result=await p.evaluate(()=>({...window.bench,phase:document.getElementById('phaseState').innerText,
      mode:document.getElementById('state').innerText}));
    assert.deepEqual(errors,[]);
    console.log(day,time,kind,touch,JSON.stringify(result));
+   if(mode==='burst'){
+     if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'stream-burst.png')});
+     assert.equal(Object.keys(result.simultaneous).length,15,'missing named notices');
+     for(const [key,row] of Object.entries(result.simultaneous)){
+       assert(row.paint>=2500&&row.paint<=5000,key+' '+row.paint+' ms');
+       assert(row.text.includes(names[key.split('/')[0]])&&row.text.includes(key.split('/')[1]),key);
+     }
+     assert.equal(await p.locator('#flashes article').first().getAttribute('data-stock'),simultaneous[0])
+   }
    const before=result.calls.find(x=>x.focus&&x.slots>=0&&x.received!=null);
    const evidence=touch?result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&r.received>=2000):before;
    assert(evidence&&evidence.received>=(touch?2000:2500),'expected the triggering evidence for '+kind);
@@ -271,7 +320,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='touch'){
+   if(mode==='burst'){
+     results.push(await run(browser,cases[0].slice(0,4)))
+   }else if(mode==='touch'){
      for(const type of ['first','repeat'])results.push(await run(browser,cases.at(-1),type))
    }else for(const item of mode==='breadth'?breadthCases:cases)if((!selected||selected===item[1])&&
       (fault!=='stall'||['回流启动','强回流'].includes(item[3])===(mode==='confirm'))){

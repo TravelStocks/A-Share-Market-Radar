@@ -36,6 +36,10 @@ const html=read('index.html'),hot=JSON.parse(read('hot/2026-12-22.json'));
   assert.equal(await $('#flashes '+dump).count(),1,'one notice across holding, plan, hot list and theme');
   assert.equal(await $('#flashes [data-stock="002268"]').count(),1);
   assert.match(await $('#flashes '+dump).innerText(),/持仓回撤[\s\S]*1\.54%/);
+  const timings=await p.evaluate(()=>JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')).rows);
+  for(const kind of ['持仓回撤','快速下杀']){
+    assert(timings.some(r=>r.kind===kind&&r.via==='卡片'&&r.total>0&&r.total<5000),'same card must measure '+kind);
+  }
   assert.equal(await $('#flashes '+up).count(),1);
   assert.equal(await $('[data-kind][data-stock="002439"]').count(),0,'unrelated theme excluded');
   assert.match(await $('#flashes '+dump).innerText(),/10 秒涨速[\s\S]*-1\.54%[\s\S]*当日 \+2\.40%/);

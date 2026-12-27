@@ -200,6 +200,23 @@ const base='https://radar.test/resonance/';
    assert.equal(await $('#flashes article').first().getAttribute('data-stock'),'600519');
    assert.match(await $('#flashes article').first().innerText(),/持仓处理计划/);
    assert.equal(await $('#guardPins button').count(),7);
+   await tick(450);
+   const simultaneous=await p.evaluate(()=>JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')).rows);
+   const together=simultaneous.filter(r=>r.time===simultaneous.at(-1).time);
+   for(const kind of ['跌停','退潮预警']){
+     const rows=together.filter(r=>r.kind===kind);
+     assert.equal(rows.length,7,kind+' · one holding and six plans');
+     assert(rows.every(r=>r.total>0&&r.total<=5000),JSON.stringify(rows));
+     assert.equal(rows.filter(r=>r.via==='摘要').length,4);
+   }
+   for(const code of ['600519',...trades]){
+     const items=$('#burstItems [data-stock="'+code+'"],#flashes [data-stock="'+code+'"]');
+     assert.match((await items.allInnerTexts()).join(' '),/退潮预警/);
+   }
+   assert(await $('#burstItems').evaluate(el=>el.scrollHeight<=el.clientHeight+1));
+   const groups=await $('#burstItems>span').allInnerTexts();
+   assert(groups.some(text=>text.includes('退潮预警 / 跌停')),'combine concurrent risks for the same name');
+   await frame('simultaneous');
    await click('#clearFlash');await fresh({});
    await tick(3200);await fresh(atFloor);
    assert.equal(await $('#flashes [data-kind="退潮预警"]').count(),3);

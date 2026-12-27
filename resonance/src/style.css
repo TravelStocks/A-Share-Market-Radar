@@ -664,6 +664,18 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 /* The risk inventory stays in the desk, above both the chart and its log. */
 #guard{--accent:#68d3cc;--wash:#10232e;--rim:#274856;position:sticky;top:0;z-index:4;flex:none;min-width:0;margin-bottom:9px;border-radius:8px;border:1px solid var(--rim);background:var(--wash);color:var(--sub);font-size:12px;box-shadow:0 4px 16px #050a1129;container:guard / inline-size}
 #fastLine{color:#25130a;background:#ffb26c;font-weight:700;padding:6px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;border-radius:6px 6px 0 0}
+#burstLine{display:flex;align-items:baseline;gap:10px;padding:6px 10px;background:#171f2a;color:#ffcb92;border-bottom:1px solid var(--rim);border-radius:6px 6px 0 0}
+#burstLine>b{flex:none;font-size:13px}
+#burstItems{min-width:0;display:flex;gap:4px;flex-wrap:wrap;max-height:min(112px,19dvh);overflow:auto;overflow-anchor:none}
+#burstItems>span{max-width:100%;padding:3px 7px;line-height:20px;font-size:13px;font-weight:650;color:#ffe1bf;background:#402b20;border-left:3px solid #ffad63;border-radius:3px;overflow-wrap:anywhere}
+#burstItems>span[data-held]{background:#54301c;color:#fff5e4;border-color:#ff8534}
+#burstItems>span[data-rebound]{color:#ffb1b6;background:#40232e;border-color:#ff7584}
+#burstItems time{margin-left:7px;font:11px var(--mono);opacity:.82}
+@container guard (max-width:490px){
+ #burstLine{gap:5px;padding:4px 6px}
+ #burstLine>b{width:32px;text-align:center}
+ #burstItems>span{font-size:12px;padding:2px 5px}
+}
 #guard[data-band="warn"]{--accent:#ffd580;--wash:#29231c;--rim:#644e30}
 #guard[data-band="severe"]{--accent:#ffb47f;--wash:#321f1b;--rim:#895337}
 .guardHead,#guardToggle,#guardPins,#guardPins button,.guardWho,.guardWhy>div{display:flex;align-items:center;gap:7px}
@@ -1019,7 +1031,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
 #clearFlash:hover{background:#ffffff21;color:white}
 #flashCount{display:block;background:#0c1725;border:1px solid #40536a;color:#d2dfed;padding:3px 8px;border-radius:5px;font-size:12px;text-align:center;margin-top:5px}
 .flash{position:relative;overflow:hidden;padding:7px 10px 11px;border:1px solid #435267;border-radius:9px;background:#111d2b;box-shadow:0 4px 12px #0006;transform-origin:bottom left;animation:flash-in .24s ease-out both}
-.flash[data-risk]{border-color:var(--accent);background:linear-gradient(115deg,#103d36,#0a2426);box-shadow:inset 3px 0 var(--accent),0 4px 12px #0008}
+.flash[data-risk]{--initial-opacity:1;border-color:var(--accent);background:linear-gradient(115deg,#103d36,#0a2426);box-shadow:inset 3px 0 var(--accent),0 4px 12px #0008}
 .flash[data-risk="limit"]{--accent:#68ffbd;background:linear-gradient(115deg,#0a523f,#09332c)}
 .flash[data-risk="break"]{--accent:#ffc05e;background:linear-gradient(115deg,#513315,#291f18)}
 .flash[data-risk="critical"]{--accent:#ffab65;background:linear-gradient(115deg,#572d1d,#2e1d18)}
@@ -1069,7 +1081,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashValue{font-size:14px}
 }
 .flash.fading{animation:flash-out .45s ease-in both}
-@keyframes flash-in{from{opacity:0;transform:translateY(6px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes flash-in{from{opacity:var(--initial-opacity,.8);transform:translateY(6px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes flash-out{from{opacity:1}to{opacity:0;transform:translateY(4px)}}
 @keyframes flash-clock{to{transform:scaleX(0)}}
 @media(prefers-reduced-motion:reduce){

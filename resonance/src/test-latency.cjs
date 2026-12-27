@@ -11,12 +11,13 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    await p.clock.install({time:new Date('2026-12-25T01:30:09Z')});
    await p.clock.pauseAt(new Date('2026-12-25T01:30:10Z'));
    await p.setContent('<dialog></dialog><div id="fastLine" hidden></div><div id="phaseState"></div>'+
+     '<div id="burstLine" hidden><b id="burstCount"></b><div id="burstItems"></div></div>'+
      '<button id="largeAlerts"></button><button id="clearFlash"></button><div id="spotlight">'+
      '<span id="flashCount"></span><div id="flashes"></div></div>');
    await p.addScriptTag({content:src+`
      const $=id=>document.getElementById(id),theme='甲',s={day:'2026-12-25'};
      const historical=null,seek=null,PlanMonitor={guarded:new Map()},Relay={isCore:()=>true};
-     const alertSound={notify(){}},icon=()=>'',esc=v=>v||'';
+     const alertSound={notify(){}},icon=()=>'',esc=v=>v||'',toast=()=>{};
      const stocks=['甲一','甲二','甲三','甲四'].map((name,i)=>({code:String(600000+i),name}));
      FastRisk.configure([{title:theme,stocks}],[]);
      window.quote=(i,second,price)=>FastRisk.sample(s,stocks[i].code,
@@ -47,8 +48,9 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    });
    await tick(60);
    r=await stats();
-   assert.deepEqual(r.rows.slice(-4).map(x=>x.total!==null),[false,true,true,true]);
-   assert.equal(r.met,3);
+   assert.deepEqual(r.rows.slice(-4).map(x=>x.via),['摘要','即时','即时','即时']);
+   assert.equal(r.met,4);
+   assert.match(await p.locator('#burstItems').innerText(),/甲一 跌停/);
    await p.evaluate(()=>{
      quote(1,8,10);quote(1,9,9);
      quote(1,9,10);quote(1,10,9);
@@ -61,19 +63,43 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    await p.evaluate(()=>{
      document.getElementById('phaseState').innerHTML='<b>强回流 · 待核</b><time>09:30:10</time>';
      FastRisk.announced([{kind:'强回流',theme:'甲',time:'09:30:10'}]);
-     fire(['乙','丙','丁','戊'].map(theme=>({type:'watch',kind:'核心急跌',theme,name:theme,time:'09:30:10',repairedAt:Date.now()})));
+     fire(['乙','丙','丁','戊','己','庚','辛'].map(theme=>({type:'watch',kind:'题材退潮',theme,name:theme,time:'09:30:10',repairedAt:Date.now()})));
    });
    await tick(80);
    r=await stats();
-   assert.equal(r.rows.at(-5).total,null,'pending marker cannot prove a confirmed return');
-   assert.equal(r.rows.at(-1).total,null);
+   assert.equal(r.rows.at(-8).total,null,'pending marker cannot prove a confirmed return');
+   assert.equal(r.rows.slice(-7).filter(x=>x.via==='卡片').length,3);
+   assert.equal(r.rows.slice(-7).filter(x=>x.via==='摘要').length,4);
+   assert(r.rows.slice(-7).every(x=>x.total>0&&x.total<=5000));
+   assert.match(await p.locator('#burstItems').innerText(),/辛 题材退潮/);
    assert.equal(await p.locator('#flashes article').count(),3);
-   await tick(6100);
+   await tick(5100);
    const after=await stats();
-   assert.equal(await p.locator('#flashes article').count(),1);
-   assert(after.rows.at(-1).total>=6000,'preserve time waiting in queue');
-   assert.equal(after.latePaint,1);
-   assert.equal(after.count,r.count+1);
+   assert.equal(after.missed,3,'hidden before paint, replaced, unconfirmed are not wins');
+   assert.equal(after.count,after.met+after.missed+after.unseenLate);
+   // Short viewport. A name clipped by a scroll box is not on screen.
+   await p.evaluate(()=>{
+     cards.clear();
+     document.getElementById('burstItems').style.cssText='height:1px;overflow:auto';
+     fire(['子','丑','寅','卯'].map(theme=>({type:'watch',kind:'核心急跌',theme,name:theme,time:'09:30:15',repairedAt:Date.now()})));
+   });
+   await tick(5000);
+   assert.equal((await stats()).rows.at(-1).missed,true);
+   await tick(1100);
+   const late=await stats();
+   assert(late.rows.at(-1).total>=6000,'preserve time waiting in queue');
+   assert.equal(late.latePaint,1);
+   assert.equal(late.missed,after.missed,'replace one timeout with its eventual paint, no double count');
+   await p.evaluate(()=>{
+     cards.clear();
+     document.getElementById('largeAlerts').click();
+     fire([{type:'watch',theme:'壬',name:'壬',kind:'题材退潮',time:'09:30:21'}]);
+   });
+   await tick(5100);
+   const disabled=await stats();
+   assert.equal(disabled.count,late.count,'explicitly disabled alerts remain unmeasured');
+   assert.equal(disabled.missing,late.missing+1);
+   assert(!await p.locator('#burstLine').isVisible());
    const safeguards=await p.evaluate(()=>{
      const am={time:'11:30:00',price:9.45,prev:10,down:9,low:9.1};
      const pm={...am,time:'13:00:00',price:9.2,low:9};

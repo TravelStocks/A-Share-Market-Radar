@@ -61,7 +61,7 @@ function presentAlerts(events,replay=false,manual=false){
  if(drops.size){
    const same=new Set(events.filter(e=>e.kind!=='持仓回撤'&&e.c&&e.type!=='relay'&&signalStyle(e.kind).risk).map(e=>e.c));
    events=events.filter(e=>e.kind!=='持仓回撤'||!same.has(e.c)).map(e=>
-     same.has(e.c)&&drops.has(e.c)?{...e,drawdown:drops.get(e.c).drop,planLabel:e.planLabel||drops.get(e.c).planLabel}:e)
+     same.has(e.c)&&drops.has(e.c)?{...e,drawdown:drops.get(e.c).drop,drawdownEvent:drops.get(e.c),planLabel:e.planLabel||drops.get(e.c).planLabel}:e)
  }
  // Keep the strongest existing stock alert. One core may belong to several
  // ladders, but must not create several simultaneous cards or chimes.

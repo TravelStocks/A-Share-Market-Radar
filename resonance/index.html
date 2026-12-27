@@ -670,6 +670,18 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 /* The risk inventory stays in the desk, above both the chart and its log. */
 #guard{--accent:#68d3cc;--wash:#10232e;--rim:#274856;position:sticky;top:0;z-index:4;flex:none;min-width:0;margin-bottom:9px;border-radius:8px;border:1px solid var(--rim);background:var(--wash);color:var(--sub);font-size:12px;box-shadow:0 4px 16px #050a1129;container:guard / inline-size}
 #fastLine{color:#25130a;background:#ffb26c;font-weight:700;padding:6px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;border-radius:6px 6px 0 0}
+#burstLine{display:flex;align-items:baseline;gap:10px;padding:6px 10px;background:#171f2a;color:#ffcb92;border-bottom:1px solid var(--rim);border-radius:6px 6px 0 0}
+#burstLine>b{flex:none;font-size:13px}
+#burstItems{min-width:0;display:flex;gap:4px;flex-wrap:wrap;max-height:min(112px,19dvh);overflow:auto;overflow-anchor:none}
+#burstItems>span{max-width:100%;padding:3px 7px;line-height:20px;font-size:13px;font-weight:650;color:#ffe1bf;background:#402b20;border-left:3px solid #ffad63;border-radius:3px;overflow-wrap:anywhere}
+#burstItems>span[data-held]{background:#54301c;color:#fff5e4;border-color:#ff8534}
+#burstItems>span[data-rebound]{color:#ffb1b6;background:#40232e;border-color:#ff7584}
+#burstItems time{margin-left:7px;font:11px var(--mono);opacity:.82}
+@container guard (max-width:490px){
+ #burstLine{gap:5px;padding:4px 6px}
+ #burstLine>b{width:32px;text-align:center}
+ #burstItems>span{font-size:12px;padding:2px 5px}
+}
 #guard[data-band="warn"]{--accent:#ffd580;--wash:#29231c;--rim:#644e30}
 #guard[data-band="severe"]{--accent:#ffb47f;--wash:#321f1b;--rim:#895337}
 .guardHead,#guardToggle,#guardPins,#guardPins button,.guardWho,.guardWhy>div{display:flex;align-items:center;gap:7px}
@@ -1025,7 +1037,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
 #clearFlash:hover{background:#ffffff21;color:white}
 #flashCount{display:block;background:#0c1725;border:1px solid #40536a;color:#d2dfed;padding:3px 8px;border-radius:5px;font-size:12px;text-align:center;margin-top:5px}
 .flash{position:relative;overflow:hidden;padding:7px 10px 11px;border:1px solid #435267;border-radius:9px;background:#111d2b;box-shadow:0 4px 12px #0006;transform-origin:bottom left;animation:flash-in .24s ease-out both}
-.flash[data-risk]{border-color:var(--accent);background:linear-gradient(115deg,#103d36,#0a2426);box-shadow:inset 3px 0 var(--accent),0 4px 12px #0008}
+.flash[data-risk]{--initial-opacity:1;border-color:var(--accent);background:linear-gradient(115deg,#103d36,#0a2426);box-shadow:inset 3px 0 var(--accent),0 4px 12px #0008}
 .flash[data-risk="limit"]{--accent:#68ffbd;background:linear-gradient(115deg,#0a523f,#09332c)}
 .flash[data-risk="break"]{--accent:#ffc05e;background:linear-gradient(115deg,#513315,#291f18)}
 .flash[data-risk="critical"]{--accent:#ffab65;background:linear-gradient(115deg,#572d1d,#2e1d18)}
@@ -1075,7 +1087,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .flashValue{font-size:14px}
 }
 .flash.fading{animation:flash-out .45s ease-in both}
-@keyframes flash-in{from{opacity:0;transform:translateY(6px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes flash-in{from{opacity:var(--initial-opacity,.8);transform:translateY(6px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes flash-out{from{opacity:1}to{opacity:0;transform:translateY(4px)}}
 @keyframes flash-clock{to{transform:scaleX(0)}}
 @media(prefers-reduced-motion:reduce){
@@ -1186,6 +1198,10 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  <div class="desk">
    <section id="guard" hidden aria-label="持仓和交易计划风控">
     <div id="fastLine" role="alert" hidden></div>
+    <div id="burstLine" hidden>
+     <b>同时触发 <span id="burstCount"></span></b>
+     <div id="burstItems" role="alert" aria-label="同时触发的实时信号"></div>
+    </div>
     <div class="guardHead">
      <button id="guardToggle" aria-expanded="false" aria-controls="guardRows"><i data-icon="warning"></i><strong>持仓风控</strong><span id="guardCount"></span><i data-icon="chev"></i></button>
      <div id="guardPins"></div>
@@ -13078,12 +13094,13 @@ const RiskReport=(()=>{
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
    return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
-     '<p>按行情时标到可见绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足判据的报价起算。到达已超 5 秒即计超时，其余无法确认上屏或缺确切时标的另列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
+     '<p>从满足条件的行情时标算到页面连续两帧可见，包含行情延迟，依赖本机时钟。前台开启提醒且超过 5 秒仍未确认显示，计入超时。切到后台、弹窗遮挡或首触时刻不明时另列未测，已迟到的报价仍计超时。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
-     (metrics.count>metrics.met?line('超时分解','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint),true):'')+
-     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':'（到达 '+timer(r.input)+'）'),timer(r.total),r.total>5000||r.total==null)).join('')))+
+     (metrics.missed?line('前台超过 5 秒未确认上屏',metrics.missed+' 条',true):'')+
+     (metrics.count>metrics.met?line('已知延迟','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint-metrics.missed),true):'')+
+     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':'（到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>5000||r.total==null)).join('')))+
      '<p>个股报价满 5 秒未更新即提示待核，暂停过期的走强提示。满 15 秒单独提醒停更。午休和非交易时段不报停更。</p>'+
      health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
        rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
@@ -13969,6 +13986,7 @@ function createSpotlight(onMount){
    active=active.filter(a=>a!==x)
  };
  function clear(){
+   FastRisk.pruneBurst(e=>!e.fast);
    active.forEach(remove);waiting=[];skipped=0;box.hidden=true
  }
  $('clearFlash').onclick=clear;
@@ -14000,8 +14018,8 @@ function createSpotlight(onMount){
      '<div class="flashQuote"><b'+(e.c&&e.name.length>4?' class="longName"':'')+'>'+esc(e.name)+'</b>'+
      '<span class="flashValue">'+esc(value)+'</span></div>'+(e.type==='velocity'?'<div class="rateDetail"><span>'+esc(x.area)+'</span>当日 '+pct(e.change)+'</div>':e.c?'<small>'+esc(e.c)+'</small>':'')+'</div>'+
      (e.type==='relay'?'<div class="flashReason">'+(e.followers?e.age+' 秒后 · '+esc(e.followers.map(f=>f.name).join('、')):e.span+' 秒变动 · 观察后续 60 秒')+'</div>':'')+
-     (e.burst?'<div class="rateDetail"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
-     (e.drawdown?'<div class="rateDetail"><span>持仓回撤</span>−'+e.drawdown.toFixed(2)+'%</div>':'')+
+     (e.burst?'<div class="rateDetail burstMetric"><span>'+esc(e.burst.kind)+'</span>'+e.burst.span+' 秒 '+pct(e.burst.rate)+'</div>':'')+
+     (e.drawdown?'<div class="rateDetail drawdownMetric"><span>持仓回撤</span>−'+e.drawdown.toFixed(2)+'%</div>':'')+
      (e.type==='cycle'||e.type==='guard'||e.type==='watch'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
@@ -14050,6 +14068,7 @@ function createSpotlight(onMount){
    fill()
  }
  function prune(discard){
+   FastRisk.pruneBurst(discard);
    const old=x=>!x.replay&&discard(x.e);
    const obsolete=active.filter(old),keep=waiting.filter(x=>!old(x));
    if(!obsolete.length&&keep.length===waiting.length)return;
@@ -14297,18 +14316,20 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const onMount=Symbol('noticePaint');
+ const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set();
  let saveTimer;
  function persist(){
    clearTimeout(saveTimer);saveTimer=null;
    if(!day||!records.length)return;
    // A tab refresh should not erase slow samples. Keep only anonymous
    // measurements in this tab. Never serialize names, codes or positions.
-   const rows=records.map(({time,kind,input,total,observedOnly})=>({time,kind,input,total,observedOnly}));
+   const rows=records.map(({time,kind,input,total,observedOnly,missed,via})=>({time,kind,input,total,observedOnly,missed,via}));
    try{sessionStorage.setItem(cacheKey,JSON.stringify({day,rows}))}catch{}
  }
  function queueSave(){if(!saveTimer)saveTimer=setTimeout(persist,250)}
- window.addEventListener('pagehide',persist);
+ function suspend(){pending.clear();pruneBurst(()=>true)}
+ window.addEventListener('pagehide',()=>{suspend();persist()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
  function configure(groups,plans,hot=[]){
    members.clear();
    const planMap=new Map(plans.map(p=>[p.code,p]));
@@ -14346,6 +14367,7 @@ const FastRisk=(()=>{
      return {kind:'瞬时急杀',rank:1,rate,span:elapsed}
  }
  function reset(next){
+   suspend();
    day=next;midnight=Date.parse(day+'T00:00:00+08:00');
    quotes.clear();last.clear();rendered.clear();records.length=0;journal.length=0;active=null;
    try{
@@ -14353,15 +14375,71 @@ const FastRisk=(()=>{
      const ms=t=>t===null||Number.isFinite(t)&&t>=0;
      if(prior?.day===day&&Array.isArray(prior.rows))for(const r of prior.rows.slice(-500)){
        if(!r||!/^\d{2}:\d\d:\d\d$/.test(r.time)||typeof r.kind!=='string'||r.kind.length>16||!ms(r.input)||!ms(r.total))continue;
-       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total:r.total,observedOnly:!!r.observedOnly})
+       const via=['即时','摘要','卡片','题材'].includes(r.via)?r.via:undefined;
+       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total:r.total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
      }
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
  }
- function visible(el,painted=false){
-   if(!el?.isConnected||el.hidden||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:painted}))return false;
-   const b=el.getBoundingClientRect();
-   return b.height>0&&b.width>0&&b.top<innerHeight&&b.bottom>0&&b.left<innerWidth&&b.right>0
+ // Keep the three large notices. A simultaneous overflow must name the
+ // stock/theme and the actual signal before it can count as delivered.
+ function drawBurst(){
+   const box=$('burstLine');
+   if(!box)return;
+   box.hidden=!burst.size;
+   const groups=new Map();
+   for(const x of [...burst].sort((a,b)=>b.priority-a.priority||b.at-a.at)){
+     const key=[x.event.c||x.event.theme,x.name,x.time,!!x.risk].join('/');
+     let chip=groups.get(key);
+     if(!chip){
+       chip=document.createElement('span');
+       if(!x.risk)chip.dataset.rebound='';
+       else if(x.role==='持仓')chip.dataset.held='';
+       const stamp=document.createElement('time');
+       stamp.textContent=x.time;
+       chip.append((x.role?x.role+' · ':'')+x.name+' ',stamp);
+       groups.set(key,chip)
+     }else chip.lastChild.before(' / ');
+     chip.lastChild.before(x.node)
+   }
+   $('burstCount').textContent=groups.size;
+   $('burstItems').replaceChildren(...groups.values())
+ }
+ function pruneBurst(discard){
+   let changed=false;
+   for(const item of burst)if(discard(item.event)){
+     clearTimeout(item.timer);burst.delete(item);changed=true
+   }
+   if(changed)drawBurst()
+ }
+ function compact(event,name,kind,time){
+   if(!$('burstLine'))return;
+   const {planLabel,theme:area,c}=event;
+   const role=planLabel?.includes('持仓')?'持仓':planLabel?'计划':'';
+   const {risk,rank,ms}=signalStyle(kind);
+   const node=document.createElement('span');
+   node.dataset.kind=kind;
+   if(c)node.dataset.stock=c;
+   node.textContent=kind;
+   const priority=!risk?0:(role==='持仓'?30:role?20:10)+rank;
+   const item={event,node,priority,at:Date.now(),role,name,time,risk};
+   // Update a repeated observation in place. Do not attribute its new
+   // rendering to an older quote which disappeared before paint.
+   pruneBurst(e=>e.kind===kind&&(c?e.c===c:!e.c&&e.theme===area));
+   burst.add(item);drawBurst();
+   item.timer=setTimeout(()=>{burst.delete(item);drawBurst()},Math.max(ms,6000));
+   return node
+ }
+ function visible(el){
+   if(!el?.isConnected||el.hidden||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:true}))return false;
+   const chip=el.parentElement?.parentElement?.id==='burstItems'?el.parentElement:null;
+   const b=(chip||el).getBoundingClientRect();
+   if(!b.height||!b.width||b.top<-.5||b.bottom>innerHeight+.5||b.left<-.5||b.right>innerWidth+.5)return false;
+   if(chip){
+     const clip=chip.parentElement.getBoundingClientRect();
+     if(b.top<clip.top-.5||b.bottom>clip.bottom+.5||b.left<clip.left-.5||b.right>clip.right+.5)return false
+   }
+   return true
  }
  function measure(time,kind,name,received,line,observedOnly=false,event){
    const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),dayAt=day;
@@ -14371,30 +14449,54 @@ const FastRisk=(()=>{
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
    // or a clock mismatch must not count toward the five-second success rate.
-   if(observedOnly)return;
    const eligible=()=>dayAt===day&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
-   function watch(node){
+   if(!eligible())return;
+   const enabled=()=>!!line||$('largeAlerts').getAttribute('aria-pressed')!=='false';
+   if(!observedOnly&&enabled()&&!(r.input>5000)){
+     pending.add(r);
+     setTimeout(()=>{
+       if(pending.delete(r)&&eligible()&&enabled()){r.missed=true;queueSave()}
+     },Math.max(0,origin+5001-submitted))
+   }
+   const phase=$('phaseState');
+   const matches=()=>!line&&!event?.c&&theme===name&&phase?.querySelector('b')?.textContent===kind&&
+     phase.querySelector('time')?.textContent===time;
+   let card,detail,started=false;
+   function watch(node,extra){
      if(!eligible())return;
-     const shown=painted=>{
-       if(!eligible())return false;
-       if(node)return visible(node,painted);
-       const box=$('phaseState');
-       return !event?.c&&theme===name&&visible(box,painted)&&
-         box.querySelector('b')?.textContent===kind&&box.querySelector('time')?.textContent===time
-     };
+     if(node){card=node;detail=extra}
+     if(started&&node)requestAnimationFrame(()=>probe(false))
+   }
+   function probe(first){
+     if(!eligible())return;
+     started=true;
+     let target,via;
+     if(line&&visible(line)){target=line;via='即时'}
+     else if(matches()&&visible(phase)){target=phase;via='题材'}
+     else if(card&&visible(card)&&(!detail||visible(detail))){target=card;via='卡片'}
+     else if(first&&enabled()&&event&&
+       (line?active?.items.some(x=>x.node===line)&&!$('fastLine').hidden:
+         event.type&&!event.recovering&&(signalStyle(kind).risk||!RiskWatch.discard(event)))){
+       target=compact(event,name,kind,time);via='摘要'
+     }
+     if(observedOnly||!target||!visible(target))return;
      requestAnimationFrame(()=>{
-       if(!shown(false))return;
-       requestAnimationFrame(()=>{
-         if(shown(true)&&Date.now()>=origin){r.total=Date.now()-origin;queueSave()}
-       })
+       if(!eligible()||!visible(target)||via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
+       const elapsed=Date.now()-origin;
+       if(elapsed<0)return;
+       pending.delete(r);r.total=elapsed;r.via=via;r.missed=false;queueSave()
      })
    }
-   // Preserve identity through alert merging. A queued card gets another
-   // chance when it really mounts, still timed from the original quote.
-   if(event)event[onMount]=watch;
-   watch(line)
+   // Attach before presentAlerts merges same-stock cards. A later real
+   // mount can still supply a late paint time for an unverified notice.
+   if(event&&!line)event[onMount]=watch;
+   requestAnimationFrame(()=>probe(true))
  }
- function mounted(e,el){e[onMount]?.(el)}
+ function mounted(e,el){
+   e[onMount]?.(el);
+   if(e.burst)e.burst[onMount]?.(el,el.querySelector('.burstMetric'));
+   if(e.drawdownEvent)e.drawdownEvent[onMount]?.(el,el.querySelector('.drawdownMetric'))
+ }
  function sample(session,c,q){
    if(historical||!members.has(c))return;
    const received=Date.now(),now=Model.clock();
@@ -14443,6 +14545,7 @@ const FastRisk=(()=>{
    if(!active||received-active.at>=5000)active={at:received,items:[]};
    const weight=signal.rank*10+(plan?.planLabel?3:plan?2:core?1:0);
    const node=document.createElement('span');
+   node.dataset.stock=c;node.dataset.kind=signal.kind;
    if(!active.items.some(x=>x.c===c&&x.weight>weight)){
      active.items=active.items.filter(x=>x.c!==c);
      active.items.unshift({c,weight,reason,time:q.time,label,node});
@@ -14459,7 +14562,7 @@ const FastRisk=(()=>{
    if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
-   measure(q.time,signal.kind,name,received,node,signal.observedOnly);
+   measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true});
    // Price-limit and 5% transitions have their own full board notices.
    if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
@@ -14479,7 +14582,7 @@ const FastRisk=(()=>{
      const id=[e.theme,e.c,e.kind,e.time].join('/');
      if(rendered.has(id))continue;
      rendered.add(id);
-     const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(c===e.c||members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
+     const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
      if(e.repairedAt)arrivals.push(e.repairedAt);
      measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e)
    }
@@ -14489,16 +14592,17 @@ const FastRisk=(()=>{
    const valid=records.filter(r=>r.total!=null);
    const met=valid.filter(r=>r.total<=5000).length;
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>5000&&r.total==null).length;
-   const count=valid.length+unseenLate,missing=records.length-count;
+   const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>5000)&&r.total==null).length;
+   const count=valid.length+unseenLate+missed,missing=records.length-count;
    const totals=valid.map(r=>r.total).sort((a,b)=>a-b);
    const p95=totals[Math.ceil(totals.length*.95)-1]??null;
    const lateInput=valid.filter(r=>r.input>5000).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>5000&&r.input!=null&&r.input<=5000).length;
    const text=[count?'5 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,text}
+   return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
- function clear(){active=null;quotes.clear();$('fastLine').hidden=true}
- return {configure,detect,sample,recovered,stats,announced,mounted,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
+ return {configure,detect,sample,recovered,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
 })();
 
 'use strict';
@@ -14564,7 +14668,7 @@ function presentAlerts(events,replay=false,manual=false){
  if(drops.size){
    const same=new Set(events.filter(e=>e.kind!=='持仓回撤'&&e.c&&e.type!=='relay'&&signalStyle(e.kind).risk).map(e=>e.c));
    events=events.filter(e=>e.kind!=='持仓回撤'||!same.has(e.c)).map(e=>
-     same.has(e.c)&&drops.has(e.c)?{...e,drawdown:drops.get(e.c).drop,planLabel:e.planLabel||drops.get(e.c).planLabel}:e)
+     same.has(e.c)&&drops.has(e.c)?{...e,drawdown:drops.get(e.c).drop,drawdownEvent:drops.get(e.c),planLabel:e.planLabel||drops.get(e.c).planLabel}:e)
  }
  // Keep the strongest existing stock alert. One core may belong to several
  // ladders, but must not create several simultaneous cards or chimes.
