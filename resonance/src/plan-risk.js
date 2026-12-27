@@ -42,9 +42,10 @@ const PlanRisk = (()=>{
     if(!board.has(e.i))board.set(e.i,[]);
     board.get(e.i).push(e)
    }
-   const note=({severity,theme,reason},i,hit)=>({
+   const note=({severity,theme,reason,retreatAt},i,hit)=>({
     c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
-    time:hit?.time||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+     time:hit?.time||retreatAt||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+     ...(retreatAt?{groupRetreat:true}:{}),
     ...(hit?{boardKind:hit.kind}:{}),
     j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
    });
@@ -95,12 +96,16 @@ const PlanRisk = (()=>{
        }
        const rule=cycle?.state(t.title,i);
        const red=rule?.level===2;
-       const current=red?{theme:t.title,severity:4,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:active;
+       // A verified group retreat can outlast a short-lived floor. Name
+       // every associated plan even if the stock itself is still green.
+       const retreat=rule?.retreat;
+       const current=red?{theme:t.title,severity:4,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:
+         retreat?{theme:t.title,severity:2,reason:'集体退潮 · '+retreat.reason,retreatAt:retreat.since}:active;
        if(current){
          if(current.severity>(best?.severity||0))best=current;
-         if(!t.red&&(red||current.severity>priorLevel))fresh.push(current)
+         if(!t.red&&(red||!t.retreat&&(retreat||current.severity>priorLevel)))fresh.push(current)
        }
-       t.red=red
+       t.red=red;t.retreat=!!retreat
      }
      if(best)states[i]=note(best,i);
      if(uncertain&&uncertain.severity>(best?.severity||0))pending[i]=uncertain;

@@ -33,7 +33,7 @@ function scan(move,{until=36,source='live',stocks=anchors,extra=[],minutes=false
  const phase=PhaseScan.compile(market,flows,cycle,pressure,{priorSplit:()=>true}).groups.get(title);
  const plans=new Map([['x',{code:'x'}]]),risks=new Map([['x',{themes:[title]}]]);
  const linked=RiskLink.scan(market,flows,cycle,pressure,plans,risks).groups.get(title);
- return {...phase,market,linked,events:phase.events.map(e=>[e.kind,e.time])}
+ return {...phase,market,linked,cycle,events:phase.events.map(e=>[e.kind,e.time])}
 }
 const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
@@ -67,6 +67,48 @@ for(const source of ['live','repair','tape']){
  const recovery=scan((j,t)=>j||t<15?10:t===15?9.80:t===29?9.89:9.93,{source,extra:[29],until:48});
  assert(recovery.linked.states[14]?.some(x=>x.kind==='核心急跌'),'intra-cell slip must restart the hold for linked positions');
  assert(!recovery.linked.states[15]?.some(x=>x.kind==='核心急跌'));
+ // A slow erosion is already over the threshold before the closing
+ // observation sets a new high. No single 15s span fell 0.8 percent.
+ const erosion=(j,t)=>t<15?10:j?10.30:t>=63?10.40:Math.round(1030-(t-15)/3)/100;
+ for(const until of [60,62,63,66,75,78]){
+   const r=scan(erosion,{source,extra:[62],until});
+   const dips=r.events.filter(([kind])=>kind==='核心回落');
+   assert.deepEqual(dips,until<62?[]:[['核心回落',h(62)]],source+' cumulative loss through '+h(until));
+   assert.equal(!!r.reversals[r.market.end],until>=62&&until<78);
+   if(until===63)assert.match(r.reversals[r.market.end].reason,/累计回吐过半.*常山北明 47 秒 -1\.55%/);
+ }
+ const flatThenHigh=scan((j,t)=>!j&&t===62?10.15:erosion(j,t),{source,extra:[62],until:66});
+ assert(!flatThenHigh.events.some(([kind])=>kind==='核心回落'),'a later high cannot create an earlier loss');
+ const clash=scan((j,t)=>t<15?10:t<21?10.12:[10,10.28,10.12][j],{source});
+ assert.equal(clash.states[7].focus,'000158','a split caused by a reversal must identify the falling leader');
+ assert.match(clash.states[7].reason,/核心回落.*常山北明/);
+ assert.deepEqual(clash.events,[start,['题材分歧',h(21)]],'one alert for a simultaneous clash and pullback');
+ const cascade=scan((j,t)=>t<15?10:t>=16+j?10.01:10.12,{source,extra:[16,17]});
+ assert.deepEqual(cascade.events,[start,['核心回落',h(16)]],'time the cascade from the first drop');
+ assert.match(cascade.reversals[6].reason,/3\/3 只核心回落/);
+}
+const quantum=[['002467','二六三'],['002017','东信和平'],['000555','神州信息']]
+ .map(([code,name])=>({code,name,priority:'leader'}));
+for(const source of ['live','repair','tape']){
+ const test=(fn,until=36)=>scan(fn,{source,stocks:quantum,extra:[16,17],until}).cycle;
+ const collapse=(j,t)=>t===16?[9,9.4,9.45][j]:t>16?[9.12,9.55,9.53][j]:10;
+ for(const until of [15,16,17,18,21,30,33,36]){
+   const cycle=test(collapse,until),hits=cycle.events.filter(e=>e.kind==='集体退潮');
+   assert.deepEqual(hits.map(e=>e.time),until<16?[]:[h(16)],source+' group pressure through '+h(until));
+   const state=cycle.groups.get(title).states.at(-1);
+   if(until>=16){
+     assert.equal(hits[0].focus,'002467');
+     assert.match(hits[0].reason,/二六三跌停.*3\/3.*东信和平.*神州信息/);
+     assert.equal(state.level,1,'the sixty-second floor hold is separate from group pressure');
+     assert.equal(!!state.retreat,until<33)
+   }
+ }
+ const disjoint=test((j,t)=>t===16&&!j?9:t===17&&j?9.40:10);
+ assert(!disjoint.events.some(e=>e.kind==='集体退潮'),'the floor and deep peers must overlap');
+ const late=test((j,t)=>(t===16||t===17)&&!j?9:t===17&&j?9.40:10);
+ assert.deepEqual(late.events.filter(e=>e.kind==='集体退潮').map(e=>e.time),[h(17)]);
+ const stale=test((j,t)=>j===2&&t>=15?null:j===2&&t===12?9.40:collapse(j,t));
+ if(source!=='tape')assert(!stale.events.some(e=>e.kind==='集体退潮'),'a stale peer cannot establish a retreat')
 }
 // Minute backfill cannot displace real ticks just before the minute.
 for(const shift of [1,2]){

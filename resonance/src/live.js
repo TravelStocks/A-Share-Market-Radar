@@ -179,7 +179,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
        peak=Math.max(peak,price);
        return peak-price>=.02-1e-8&&price<=peak*.992+1e-8
      });
-     if(!adverse)return false
+      // Two smaller declines can cross a threshold measured from an
+      // earlier cell. Keep an intervening turn too, even when the last
+      // pair alone is below 0.8%. Flat or monotone fills add no extrema.
+      const turn=ticks.some(([,v])=>v<Math.min(impulse.prev,impulse.next)||v>Math.max(impulse.prev,impulse.next));
+      if(!adverse&&!turn)return false
    }else if(near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
    const edges=new Map(l.recentEdges||[]),filled=[];
    let hit;

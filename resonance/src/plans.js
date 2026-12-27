@@ -39,9 +39,10 @@ const PlanMonitor=(()=>{
  function live(market=compiled,source=risks,clock=timeline){
    const previous=lastLive,end=market.end,latest=market.latest;
    const continuing=previous&&previous.day===s.day&&previous.step===clock.step&&latest>=previous.latest;
-   const seen=new Set(),fresh=[],quotes=new Map();
+   const seen=new Set(),fresh=[],quotes=new Map(),repairs=new Map();
    for(const code of market.byCode.keys()){
      const line=s.lines[code];
+     if(line?.repair)repairs.set(code,line.repair);
      if(line?.time)quotes.set(code,{time:line.time,price:line.tick?.price})
    }
    const ageLimit=20;
@@ -53,7 +54,8 @@ const PlanMonitor=(()=>{
        if(!continuing||previous.seen.has(key))continue;
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
          e.i===end&&e.time>latest?latest:e.time;
-       if(time<=previous.latest){
+       const repairedAt=e.groupRetreat&&clock===Three&&RiskLink.repairedAt({theme:e.theme,time},market,previous,repairs);
+       if(!repairedAt&&time<=previous.latest){
          const members=e.boardKind?[code]:[code,...(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code)];
          const advanced=members.some(c=>{
            const last=previous.quotes.get(c),now=quotes.get(c);
@@ -66,10 +68,10 @@ const PlanMonitor=(()=>{
          });
          if(!advanced)continue
        }
-       fresh.push({...e,time})
+       fresh.push(repairedAt?{...e,time,repairedAt}:{...e,time})
      }
    }
-   lastLive={day:s.day,step:clock.step,latest,seen,quotes};
+   lastLive={day:s.day,step:clock.step,latest,seen,quotes,repairs};
    return fresh
  }
  function tag(e){

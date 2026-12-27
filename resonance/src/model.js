@@ -33,6 +33,18 @@ function recent(r,i,t){
  return r.p[i]>0&&at>=(i>mid?46800:34200)&&at<=t&&(r.history||
    t-at<=3&&(r.quality[i]===2||r.quality[i]===3&&r.quality[i-1]===2))
 }
+// Reconstruct a single instant inside a 3-second cell. Never look ahead
+// to its close, across the lunch break, or through a missing quote.
+function observedAt(r,i,t){
+ if(recent(r,i,t))return {price:r.p[i],last:r.history?t:r.bucket[i]};
+ const points=r.extra?.get(i)?.points;
+ if(points)for(let j=points.length-1;j>=0;j--){
+   const [at,price]=points[j];
+   if(at<=t&&t-at<=3)return {price,last:r.history?t:at}
+ }
+ if(i>0&&i!==mid+1&&recent(r,i-1,t))return {price:r.p[i-1],last:r.history?t:r.bucket[i-1]};
+ return null
+}
 const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
 function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
@@ -353,6 +365,6 @@ function stockInfo(market,code,i,latest){
  const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
  return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
 }
-return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent,observedAt}
 }
 const Model=createModel(60),Ten=createModel(10),Three=createModel(3);

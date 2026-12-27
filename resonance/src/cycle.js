@@ -99,6 +99,34 @@ const Cycle=(()=>{
      return previous
    }
  }
+ // A floor and three deep stocks must be observable at the same time.
+ // Look between cell closes as well, without combining independent lows.
+ function insideRetreat(rows,limits,i,t){
+   const start=Three.at(i)-2;
+   let instants;
+   for(const r of rows){
+     const last=r.bucket[i];
+     if(last>=start&&last<t&&(r.history||r.quality[i]===2))(instants??=new Set()).add(last);
+     for(const [at] of r.extra?.get(i)?.points||[])if(at<t)(instants??=new Set()).add(at)
+   }
+   if(!instants)return;
+   for(const at of [...instants].sort((a,b)=>a-b)){
+     let valid=0,red=0,lead;
+     const deep=[];
+     for(const r of rows){
+       const q=Three.observedAt(r,i,at);
+       if(!q||!(r.base>0))continue;
+       valid++;
+       if(q.price<r.base)red++;
+       if(q.price<=.95*r.base+1e-8){
+         deep.push(r);
+         if(Three.eq(q.price,limits.get(r.code)))lead??=r
+       }
+     }
+     if(lead&&deep.length>=3&&valid*3>=rows.length*2&&red*2>valid)
+       return {at,lead,deep,count:valid}
+   }
+ }
  function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
    const yesterday=!!(s.prevDay&&s.prevDay<s.day&&market.hasYesterday);
@@ -116,6 +144,7 @@ const Cycle=(()=>{
    // part in selecting rebound leaders. Honour explicit manual exclusions.
    const monitors=cores.concat(rows.filter(r=>r.priority==='risk'&&r.core!==false&&!ids.has(r.code)));
    const track=monitors.map(r=>tracker(r,market,s));
+   const limits=new Map(monitors.map(r=>[r.code,s.lines[r.code]?.down||market.memberships.get(r.code)?.[2]?.limit]));
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
@@ -182,6 +211,13 @@ const Cycle=(()=>{
      const level=lock?2:Number(active.length>0)+Number(absent);
      const previousRetreat=retreat;
      if(active.length||retreat){
+       const inside=active.length&&rows.length>=3&&insideRetreat(rows,limits,i,t);
+       if(inside){
+         const {lead,deep,count,at}=inside;
+         const reason=lead.name+'跌停 · '+deep.length+'/'+count+' 只深水（'+deep.map(r=>r.name).join('、')+'）';
+         retreat={since:retreat?.since||stamp(at),focus:lead.code,reason,unknown:false};
+         clearAt=null
+       }
        const valid=rows.filter(r=>Three.recent(r,i,t));
        const deep=valid.filter(r=>r.v[i]<=-5+1e-8),red=valid.filter(r=>r.v[i]<0);
        const lead=active.find(c=>c.known&&c.sealed&&deep.some(r=>r.code===c.code));
@@ -192,7 +228,8 @@ const Cycle=(()=>{
          // Live snapshots carry exchange times. A later chart boundary or
          // an unrelated symbol must not move the alert's clock forward.
          const confirmed=Math.max(...valid.map(r=>r.history?t:r.bucket[i]));
-         retreat={since:retreat?.since||stamp(confirmed),focus:lead.code,reason,unknown:false};clearAt=null
+         if(!inside)retreat={since:retreat?.since||stamp(confirmed),focus:lead.code,reason,unknown:false};
+         clearAt=null
        }else if(retreat){
          const unknown=!enough||active.some(c=>!c.known)||valid.some(r=>!r.history&&r.quality[i]!==2)||
            valid.length<rows.length&&deep.length+rows.length-valid.length>=3&&!!active.length;

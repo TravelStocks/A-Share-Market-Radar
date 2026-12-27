@@ -195,22 +195,13 @@ const PhaseScan=(()=>{
      for(const at of ordered){
        let green=0,positive=false,known=0;
        const frame=tracks.map(({r,core},idx)=>{
-         let last=r.bucket[i-1],price=r.p[i-1];
-         let ok=Three.recent(r,i-1,at);
-         for(const [t,v] of r.extra?.get(i)?.points||[]){
-           if(t>at)break;
-           last=t;price=v;ok=true
-         }
-         if((r.history||r.quality[i]===2)&&r.p[i]>0&&r.bucket[i]>=Three.at(i)-2&&r.bucket[i]<=at){
-           last=r.bucket[i];price=r.p[i];ok=true
-         }
-         if(ok){
-           known++;
-           if(price>r.base){green++;if(core)positive=true}
-           const b=book[idx];
-           b.peak=Math.max(b.peak,price);b.lost=Relay.gaveBack(price,b.base,b.peak)
-         }
-         return {ok,price,last:r.history?at:last}
+         const q=Three.observedAt(r,i,at);
+         if(!q)return {ok:false};
+         known++;
+         if(q.price>r.base){green++;if(core)positive=true}
+         const b=book[idx];
+         b.peak=Math.max(b.peak,q.price);b.lost=Relay.gaveBack(q.price,b.base,b.peak);
+         return {ok:true,...q}
        });
        if(known<confirmed||tracks.some((x,j)=>x.core&&!frame[j].ok))continue;
        const risk=rearSplit(i,book,frame);
@@ -232,6 +223,7 @@ const PhaseScan=(()=>{
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
+       const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        let hit;
        function check(peak,from,price,at){
          const minMove=at-from<=4 ? .02 : .03;
@@ -253,19 +245,26 @@ const PhaseScan=(()=>{
          const price=old?.high>r.p[k]?old.high:r.p[k];
          const at=old?.high>r.p[k]?old.highAt:r.history?Three.at(k):r.bucket[k];
          if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
-         check(price,at,r.p[i],extra?r.bucket[i]:now)
+         check(price,at,r.p[i],close)
        }
        if(extra)for(const [from,peak] of extra.points){
          for(const [at,v] of extra.points)if(at>from)check(peak,from,v,at);
          check(peak,from,r.p[i],r.bucket[i])
        }
-       // Slow erosion can cross the half-gain guard without any one
-       // 15-second window falling far enough to trigger a rapid drop.
+       // Use the peak as it stood before this cell. A later rebound
+       // cannot erase an earlier loss or supply a peak for it. After
+       // a new high, any further fall in this cell is a rapid one.
        const b=rising.peaks[idx];
-       if(!hit&&b.lost&&now-b.at>15&&b.peak-r.p[i]>=.03-eps){
-         const rate=Three.pct(r.p[i],b.peak);
-         if(rate<=-Relay.threshold+eps)
-           hit={r,at:now,span:now-b.at,rate,half:(b.peak+r.p[i])/2,gradual:true}
+       if(now-b.at>15){
+         for(const [at,price] of [...(extra?.points||[]),[close,r.p[i]]]){
+           if(price>=b.peak||hit&&hit.at<=at)break;
+           if(at-b.at<=15||b.peak-price<.03-eps||!Relay.gaveBack(price,b.base,b.peak))continue;
+           const rate=Three.pct(price,b.peak);
+           if(rate<=-Relay.threshold+eps){
+             hit={r,at,span:at-b.at,rate,half:Math.max(hit?.half||0,(b.peak+price)/2),gradual:true};
+             break
+           }
+         }
        }
        if(hit)hits.push(hit)
      }
@@ -274,7 +273,9 @@ const PhaseScan=(()=>{
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
      const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
-     const state={kind:pullback,since:Three.hms(Math.max(...hits.map(h=>h.at))),reason,
+     // One anchor suffices. A second fall in the same cell cannot
+     // move the first warning forward and shorten the reported delay.
+     const state={kind:pullback,since:Three.hms(Math.min(...hits.map(h=>h.at))),reason,
        leaders:leaders.slice(0,3),focus:leaders[0].code,rate:leaders[0].rate,unknown:false};
      return {hits,state}
    }
@@ -310,8 +311,8 @@ const PhaseScan=(()=>{
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
      const inside=between(i);
-     if(rising)peaks(i,rising.k,rising.peaks);
      const turn=rising?reversal(i):null;
+     if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
@@ -402,6 +403,13 @@ const PhaseScan=(()=>{
        if(fresh)weak={i,at:t,why:'分歧后修复'};
        const since=divided?.since||fading?.since||Three.hms(t);
        divided=fading?{...fading,since,unknown:!f.full}:describe(split,signal,since,f.spread?'核心强弱分化':'核心与同组个股分化');
+       if(turn){
+         // One alert for a simultaneous clash, focused on the falling
+         // stock even when a different leader gained more than it lost.
+         divided.focus=turn.state.focus;
+         divided.reason='核心回落 · '+turn.state.reason+' · '+divided.reason;
+         if(!fresh||turn.state.since<since)emit(i,turn.state)
+       }
        // One alert per uninterrupted split. Re-arm only after a genuine
        // recovery or 15 seconds of complete, calm observations.
        if(fresh)emit(i,divided);
@@ -437,6 +445,7 @@ const PhaseScan=(()=>{
        const state=describe(kind,signal,Three.hms(t),why);
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
+       if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
        rising={i,kind,until:t+15,k:signal.k,peaks:initial};
        divided=weak=calm=rearRisk=null;lastUp=t;
        states[i]=state;
@@ -462,6 +471,7 @@ const PhaseScan=(()=>{
        emit(i,wave.state)
      }else if(wave.state.kind===strong&&!decisive){wave=null;continue}
      else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why);
+     if(wave.state.kind===returning&&wave.ready!=null)wave.state.qualifyingAt=wave.ready;
      rising.kind=wave.state.kind;rising.until=t+15;
      states[i]=wave.state
    }

@@ -10,9 +10,10 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval'].includes(mode),'choose --stall, --partial, --confirm, --touch, --burst, --intra, --interval or --breadth');
-const fault=['confirm','intra'].includes(mode)?'stall':['touch','breadth','burst','interval'].includes(mode)?'':mode;
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen'].includes(mode),'unknown benchmark mode');
+const fault=['confirm','intra'].includes(mode)?'stall':['touch','breadth','burst','interval','hold','reopen'].includes(mode)?'':mode;
 const intra=['intra','interval'].includes(mode);
+const reopen=mode==='reopen';
 const simultaneous=['600519','600036','601398','601288','000001','600030','600000'];
 const selected=process.argv.slice(2).find(s=>!s.startsWith('--'));
 const cases=[
@@ -39,7 +40,7 @@ function fixture(day,time,scenario){
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
  const review=reviews[s.prevDay],groups=Discipline.roster(review.groups,names);
  const roster=new Set([...groups.flatMap(g=>g.stocks),...review.plans].map(r=>r.code).filter(c=>!/^(30|68)/.test(c)));
- const target=Three.toSec(time)+(intra?1:0),stop=target-9,asof=Three.hms(stop);
+ const target=Three.toSec(time)+(intra||reopen?1:0),stop=target-9,asof=Three.hms(stop);
  const lines={},prints={},trades={};
  for(const c of roster){
    const changes=tape.stocks[c],l=s.lines[c];if(!changes?.length||!l?.open)continue;
@@ -93,17 +94,34 @@ function fixture(day,time,scenario){
    trades[code]=[]
  }
  if(intra)for(const c of ['000158','002261','600410']){
-   const frames3=Array(Three.index(asof)+1).fill(10);
-   if(stop===34215)frames3[5]=10.12;
+   // In the late case the first pulse at :15 is only 0.9%. Breadth
+   // qualifies at :27. A dip at :35 is 0.59% from the last snapshot
+   // but 0.89% from the earlier peak, followed by a rebound at :36.
+   const late=target===34236;
+   const value=t=>t<34215?10:late?t<34227?10.09:t===34233&&c==='000158'?10.09:10.12:
+     c!=='000158'||t<target?10.12:10.60;
+   const frames3=Array.from({length:Three.index(asof)+1},(_,i)=>value(Three.at(i)));
    lines[c]={base:10,open:10,down:9,up:11,frames3,delays3:frames3.map(()=>0),p:[10],
      time:asof,highFrom:'09:30:00',tick:{time:asof,price:frames3.at(-1)}};
    prints[c]=prints[c].map(({t})=>{
-     const price=t<34215?10:c!=='000158'||t<target?10.12:10.60;
-     return {t,price,high:price,low:10}
+     const price=value(t);
+     return {t,price,high:late&&t>=34227?10.12:price,low:10}
    });
-   trades[c]=c==='000158'?[[target-2,Three.hms(target-2),10.50],[target-1,Three.hms(target-1),10.30]]:[]
+   trades[c]=c==='000158'?[[target-2,Three.hms(target-2),late?10.09:10.50],[target-1,Three.hms(target-1),late?10.03:10.30]]:[]
  }
- return {saved,review,prints,trades,target:target-(intra?1:0),day,intra,burst:mode==='burst'?simultaneous:null}
+ if(reopen){
+   // Snapshot prices never hit the limit. The floor is known only
+   // from the delayed trade response. Both linked names are positive.
+   for(const [code,price] of Object.entries({'002467':9.12,'002017':9.4,'000555':9.45,
+           '002268':9.9,'002583':10.11,'003029':10.1})){
+     const frames3=Array(Three.index(asof)+1).fill(price);
+     lines[code]={base:10,open:price,down:9,up:11,frames3,delays3:frames3.map(()=>0),p:[price],
+       time:asof,highFrom:'09:30:00',tick:{time:asof,price}};
+     prints[code]=prints[code].map(({t})=>({t,price,high:price,low:code==='002467'&&t>=target?9:price}));
+     trades[code]=code==='002467'?[[target-1,time,9]]:[]
+   }
+ }
+ return {saved,review,prints,trades,target:Three.toSec(time),day,intra,reopen,hold:mode==='hold',burst:mode==='burst'?simultaneous:null}
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const p=await browser.newPage({viewport:{width:1560,height:1080}});
@@ -111,7 +129,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen})=>{
+     if(reopen){
+       localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
+       localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
+     }
      if(burst){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:burst[0]}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify(burst.slice(1).map(stock=>({stock,entryDay:'12/22'}))))
@@ -152,22 +174,22 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      const fetch=window.fetch.bind(window);
      window.fetch=async(url,opts)=>{
-       if((fault==='stall'&&log.failure||intra&&!fault||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
+       if((hold||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          // The detail endpoint publishes the synthetic pair together.
          // Earlier background lookups have no data for this gap yet.
-         const available=touch&&at<2000?[]:trades[c]||[];
+         const available=(touch||reopen)&&at<2000?[]:trades[c]||[];
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
          const response=log.repairs.at(-1);
-         await new Promise(resolve=>setTimeout(resolve,intra&&target===34223&&at>0?450:140));response.received=now()-goal;
+         await new Promise(resolve=>setTimeout(resolve,(hold||reopen||intra&&target>=34223)&&at>2000?450:140));response.received=now()-goal;
          return Response.json({code:0,data:{date:day.replaceAll('-',''),code:sym,data}})
        }
        if(!String(url).startsWith('https://qt.gtimg.cn/q='))return fetch(url,opts);
        start??=performance.now();
-       const offset=touch?2000:intra?1000:0;
-       const n=now(),slots=Math.floor((n-goal-offset)/3000),t=target+slots*3+(intra?1:0);
+       const offset=touch?2000:intra||reopen?1000:0;
+       const n=now(),slots=Math.floor((n-goal-offset)/3000),t=target+slots*3+(intra||reopen?1:0);
        const stamp=new RealDate(goal+28800000+slots*3000+offset).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
        // Remove the decisive print, e.g. the first move through +3%
@@ -199,12 +221,16 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      document.addEventListener('DOMContentLoaded',()=>{
        // Include even transient positives on the main chart or notice stack.
        const track=new MutationObserver(()=>{
+         if(document.querySelector('#phaseState b')?.textContent==='行情待核'&&
+            document.querySelector('#phaseState span')?.textContent.includes('正在核对核心股采样间成交'))log.pendingAt??=now()-goal;
          if(document.querySelector('#phaseState b')?.textContent==='强回流'||
-           document.querySelector('#flashes [data-kind="强回流"],#burstItems [data-kind="强回流"]'))log.strongShown=true
+           document.querySelector('#flashes [data-kind="强回流"],#burstItems [data-kind="强回流"]')){
+           log.strongShown=true;log.firstStrongAt??=now()-goal
+         }
        });
        for(const id of ['phaseState','flashes','burstItems'])track.observe(document.getElementById(id),{childList:true,subtree:true});
-       if(burst){
-         const codes=burst.concat('002467');
+       if(burst||reopen){
+         const codes=reopen?['002583','003029']:burst.concat('002467');
          const visible=el=>{
            if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
            const rect=el.getBoundingClientRect(),clip=document.getElementById('burstItems').getBoundingClientRect();
@@ -219,13 +245,13 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          };
          const seen=log.simultaneous={};
          function check(){
-           for(const c of codes)for(const k of c==='002467'?['跌停']:['跌停','退潮预警']){
+           for(const c of codes)for(const k of reopen?['退潮预警']:c==='002467'?['跌停']:['跌停','退潮预警']){
              const el=get(c,k),key=c+'/'+k;
              if(el&&!seen[key])requestAnimationFrame(()=>{
                if(!seen[key]&&el.isConnected&&visible(el))seen[key]={paint:now()-goal,via:el.parentElement.id,text:el.innerText}
              })
            }
-           if(now()-goal<5400&&Object.keys(seen).length<15)requestAnimationFrame(check)
+           if(now()-goal<5400&&Object.keys(seen).length<(reopen?2:15))requestAnimationFrame(check)
          }
          setTimeout(check,5500)
        }
@@ -260,6 +286,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForTimeout(500)
    }else await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:10800}).catch(()=>{});
    if(mode==='burst')await p.waitForFunction(()=>Object.keys(window.bench.simultaneous).length===15,null,{timeout:2000}).catch(()=>{});
+   if(reopen)await p.waitForFunction(()=>Object.keys(window.bench.simultaneous).length===2,null,{timeout:2000}).catch(()=>{});
    if(intra){
      // Continue beyond 09:30:24, when the old code incorrectly confirmed
      // the rebound. Verify the risk still exists on the persistent rail.
@@ -280,6 +307,20 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert.equal(await p.locator('#flashes article').first().getAttribute('data-stock'),simultaneous[0])
    }
    const before=result.calls.find(x=>x.focus&&x.slots>=0&&x.received!=null);
+   if(reopen){
+     if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'stream-reopen.png')});
+     const proof=result.repairs.find(r=>r.hasTarget&&r.c==='002467'&&r.at>=before.received);
+     assert(proof&&proof.received<=result.phaseState?.submitted);
+     assert.match(result.phaseState.caption,/二六三跌停.*3\/6/);
+     for(const [code,label] of [['002583','持仓处理计划'],['003029','交易计划']]){
+       const alarm=result.simultaneous[code+'/退潮预警'];
+       assert(alarm&&alarm.text.includes(names[code]),'missing named warning '+code);
+       assert(alarm.text.includes(label)&&alarm.text.includes(time)&&alarm.text.includes('严重警告'));
+       assert(alarm.paint>=proof.received&&alarm.paint<=5000);
+     }
+     assert.equal(await p.locator('#riskList [data-kind="集体退潮"]').filter({hasText:time}).count(),1);
+     assert(!result.strongShown)
+   }
    const evidence=touch?result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&r.received>=2000):before;
    assert(evidence&&evidence.received>=(touch?2000:2500),'expected the triggering evidence for '+kind);
    if(fault){
@@ -329,13 +370,21 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        // arrives. Count the checks initiated by the triggering batch.
        assert.deepEqual(result.repairs.filter(x=>x.at>=before.received&&x.at<5000).map(x=>x.c).sort(),
          ['000158','002261','600410']);
-       assert(result.repairs.every(x=>x.at<=5000),'stop checking after the recoil')
+       // A second theme in the dated roster can start its own checks.
+       assert(result.repairs.filter(x=>['000158','002261','600410'].includes(x.c))
+         .every(x=>x.at<=5000),'stop checking these three leaders after the recoil')
      }
-     assert.match(result.phaseState.caption,/常山北明 1 秒 -1\.90%/);
+     assert.match(result.phaseState.caption,time==='09:30:35'?/常山北明 5 秒 -0\.89%/:/常山北明 1 秒 -1\.90%/);
      assert(!result.strongShown);
      assert.match(result.phase,/核心回落/);
      assert.equal(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count(),1);
      return {day,time,kind,theme,synthetic:'intra',...result}
+   }
+   if(mode==='hold'){
+     const checks=result.repairs.filter(x=>x.at>=before.received);
+     assert.deepEqual(checks.map(x=>x.c).sort(),['000158','002261','600410']);
+     assert(result.pendingAt>=before.received&&result.pendingAt<result.firstStrongAt,'show the pending check');
+     assert(checks.every(x=>x.received<=result.firstStrongAt),'no positive before the final detail arrives')
    }
    if(scenario){
      assert.match(result.phaseState.caption,scenario.expected);
@@ -355,7 +404,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }
    if(kind==='回流启动')assert.match(result.phaseState.caption,/回落风险未解除/);
    if(kind==='集体退潮')assert.match(await p.locator('#cycleBar').innerText(),/仓位＜2成/);
-   return {day,time,kind,touch,...result}
+   return {day,time,kind,touch,synthetic:reopen?'reopen':false,...result}
  }finally{await p.close()}
 }
 (async()=>{
@@ -364,7 +413,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    if(intra){
      results.push(await run(browser,['2026-12-25','09:30:17','华为算力','核心回落']))
-     if(mode==='interval')results.push(await run(browser,['2026-12-25','09:30:23','华为算力','核心回落']))
+     if(mode==='interval')for(const time of ['09:30:23','09:30:35'])
+       results.push(await run(browser,['2026-12-25',time,'华为算力','核心回落']))
+   }else if(mode==='hold'){
+     results.push(await run(browser,cases.find(x=>x[3]==='强回流')))
+   }else if(reopen){
+     results.push(await run(browser,['2026-12-22','09:32:02','量子科技','集体退潮']))
    }else if(mode==='burst'){
      results.push(await run(browser,cases[0].slice(0,4)))
    }else if(mode==='touch'){

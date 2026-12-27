@@ -19,18 +19,34 @@ const Guard=(()=>{
      board.get(e.i).push(e)
    }
    const end=Three.toSec(market.latest);
-   let deep=false,broken=false,previous=new Map(),lastQuote='';
+   const observations=row.raw.filter(q=>q.price>0&&row.base>0)
+     .map(q=>({at:Three.toSec(q.time),price:q.price,tick:q.source!=='分钟价'&&q.source!=='盘中采样'}))
+     .sort((a,b)=>a.at-b.at);
+   let deep=false,deepAt='',point=0,broken=false,previous=new Map(),lastQuote='';
    for(let i=0;i<=market.end;i++){
      const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
      const price=row.v[i],quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
-     // A minute close can expose a loss, but can't stand in for a new
-     // live quote when the second-level feed has gone missing.
-     if(Three.num(price)&&price<=-5+1e-9&&row.quality[i]===1)deep=true;
-     if(quoted){
-       lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
-       if(price<=-5+1e-9)deep=true;
-       else if(price>-4.5+1e-9)deep=false
+     // Replay all observed seconds, including a dip hidden by the cell's
+     // closing price. Minute fills may expose a loss but cannot clear it.
+     while(point<observations.length&&observations[point].at<=time){
+       const at=observations[point].at;
+       let tick=Infinity,bar=Infinity;
+       while(point<observations.length&&observations[point].at===at){
+         const q=observations[point++];
+         if(q.tick)tick=Math.min(tick,q.price);
+         else bar=Math.min(bar,q.price)
+       }
+       // Prefer real quotes. Conflicting observations in the same
+       // second must all be above the release line to prove recovery.
+       const value=Three.pct(tick===Infinity?bar:tick,row.base);
+       if(value<=-5+1e-9){
+         if(!deep)deepAt=Three.hms(at);
+         deep=true
+       }else if(tick!==Infinity&&value>-4.5+1e-9){
+         deep=false;deepAt='';previous.delete('deep')
+       }
      }
+     if(quoted)lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
      const causes=[],checks=[],next=new Map();
      function add(id,rank,label,reason,area,unknown=false,at=stamp){
        const since=previous.get(id)||Three.seconds(at);
@@ -57,13 +73,13 @@ const Guard=(()=>{
          const missing=a.checks.filter(c=>!c.known).map(c=>c.name);
          if(missing.length)checks.push(area+' · 核心报价待核（'+missing.join('、')+'）');
          if(time>=Cycle.cutoff&&!a.firsts.length&&!a.ready)checks.push(area+' · 后排首板待核')
-         if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown)
+         if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown,a.retreat.since)
        }
        if(!a?.level)continue;
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
        add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown)
      }
-     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted);
+     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted,deepAt);
      if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);
      previous=next;
      causes.sort((a,b)=>b.rank-a.rank||a.since.localeCompare(b.since));

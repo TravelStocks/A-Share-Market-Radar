@@ -68,6 +68,19 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,get peak(){return peak}}
 }
 async function main(){
+ for(const price of [10.03,10.10,10.13]){
+   const x=rig({wait:18000,delay:()=>180,price:ms=>ms===3000?10.09:10.12});
+   await x.until(5700);
+   x.stream.inspect(day,[leader]);
+   x.feeds.recent=async(code,day)=>({code,day,points:[[time(5000),price]]});
+   await x.until(6650);
+   const {m}=x.scan(),r=m.byCode.get(leader);
+   const detail=r.extra?.get(m.end);
+   assert.equal(detail?.low,price===10.10?undefined:price,'retain intervening extremes only');
+   assert(!detail?.jitter);
+   assert.equal(r.p[m.end],10.12);
+   x.stream.stop()
+ }
  for(const changed of [false,true]){
    const x=rig({wait:400,delay:()=>180});
    let minuteDone;

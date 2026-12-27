@@ -132,12 +132,14 @@ const RiskWatch=(()=>{
    if(!snapshot||historical||!info.network)return [];
    const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
    for(const [area,group] of phases.groups){
-     // A different theme may have opened the next cell before our own
-     // core quotes arrive. Keep the last candidate for the remaining
-     // seconds of its original window, never an extra confirmation.
-     const state=group.states[end]||group.states[end-1];
+     // Another theme can advance the clock into the final cell while
+     // the cores' decisive batch is still due. Use the last actual
+     // candidate's clock for at most one such cell.
+     const slot=group.states[end]?end:end-1,state=group.states[slot];
      if(!state||!positive.has(state.kind)||state.kind==='强回流')continue;
-     const age=Three.toSec(latest)-Three.toSec(state.since);
+     // Breadth can qualify well after the first impulse. Protect the
+     // actual nine-second hold as well as the initial move.
+     const age=Math.min(Three.at(slot),Three.toSec(latest))-Math.max(Three.toSec(state.since),state.qualifyingAt??0);
      if(age<0||age>=9)continue;
      const members=linked.groups.get(area)?.members||[];
      if(area!==selected&&!members.length)continue;

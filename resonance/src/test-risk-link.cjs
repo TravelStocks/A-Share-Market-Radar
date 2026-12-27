@@ -49,6 +49,23 @@ function input(env,end,fn,past=false,checking){
 }
 {
  const x=rig();
+ // The first positive impulse only gains 0.9% from its low. Full
+ // breadth qualifies later, so its own nine-second hold needs checks.
+ // Mark an opening loss to arm a return, without a deep-water gate.
+ const delayed=(j,i)=>j===5?10:i<5?9.92:i<9?10.01:10.05;
+ for(let i=0;i<=12;i++){
+   if(i===12){
+     input(x,i,(j,k)=>k===i&&j<5?null:delayed(j,k));
+     assert.deepEqual(x.RiskWatch.inspecting('乙'),['600000'],'a peer cannot end the final check');
+   }
+   input(x,i,delayed);
+   if(i>=9&&i<12)assert.deepEqual(x.RiskWatch.inspecting('乙'),['600000'],'verify the actual hold through '+i);
+ }
+ assert.equal(x.RiskWatch.phase('甲',12)?.kind,'强回流');
+ assert.deepEqual(x.RiskWatch.inspecting('甲'),[])
+}
+{
+ const x=rig();
  const shock=(j,i)=>i<5?10:i<7||j!==0?10.5:i<10?10.05:i===12?null:10.3;
  input(x,6,shock);
  const batch=input(x,7,shock),drop=batch.find(e=>e.kind==='核心回落');

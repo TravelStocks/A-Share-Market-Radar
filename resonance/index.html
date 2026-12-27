@@ -9016,6 +9016,18 @@ function recent(r,i,t){
  return r.p[i]>0&&at>=(i>mid?46800:34200)&&at<=t&&(r.history||
    t-at<=3&&(r.quality[i]===2||r.quality[i]===3&&r.quality[i-1]===2))
 }
+// Reconstruct a single instant inside a 3-second cell. Never look ahead
+// to its close, across the lunch break, or through a missing quote.
+function observedAt(r,i,t){
+ if(recent(r,i,t))return {price:r.p[i],last:r.history?t:r.bucket[i]};
+ const points=r.extra?.get(i)?.points;
+ if(points)for(let j=points.length-1;j>=0;j--){
+   const [at,price]=points[j];
+   if(at<=t&&t-at<=3)return {price,last:r.history?t:at}
+ }
+ if(i>0&&i!==mid+1&&recent(r,i-1,t))return {price:r.p[i-1],last:r.history?t:r.bucket[i-1]};
+ return null
+}
 const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
 function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
@@ -9336,7 +9348,7 @@ function stockInfo(market,code,i,latest){
  const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
  return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
 }
-return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent,observedAt}
 }
 const Model=createModel(60),Ten=createModel(10),Three=createModel(3);
 
@@ -9737,6 +9749,34 @@ const Cycle=(()=>{
      return previous
    }
  }
+ // A floor and three deep stocks must be observable at the same time.
+ // Look between cell closes as well, without combining independent lows.
+ function insideRetreat(rows,limits,i,t){
+   const start=Three.at(i)-2;
+   let instants;
+   for(const r of rows){
+     const last=r.bucket[i];
+     if(last>=start&&last<t&&(r.history||r.quality[i]===2))(instants??=new Set()).add(last);
+     for(const [at] of r.extra?.get(i)?.points||[])if(at<t)(instants??=new Set()).add(at)
+   }
+   if(!instants)return;
+   for(const at of [...instants].sort((a,b)=>a-b)){
+     let valid=0,red=0,lead;
+     const deep=[];
+     for(const r of rows){
+       const q=Three.observedAt(r,i,at);
+       if(!q||!(r.base>0))continue;
+       valid++;
+       if(q.price<r.base)red++;
+       if(q.price<=.95*r.base+1e-8){
+         deep.push(r);
+         if(Three.eq(q.price,limits.get(r.code)))lead??=r
+       }
+     }
+     if(lead&&deep.length>=3&&valid*3>=rows.length*2&&red*2>valid)
+       return {at,lead,deep,count:valid}
+   }
+ }
  function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
    const yesterday=!!(s.prevDay&&s.prevDay<s.day&&market.hasYesterday);
@@ -9754,6 +9794,7 @@ const Cycle=(()=>{
    // part in selecting rebound leaders. Honour explicit manual exclusions.
    const monitors=cores.concat(rows.filter(r=>r.priority==='risk'&&r.core!==false&&!ids.has(r.code)));
    const track=monitors.map(r=>tracker(r,market,s));
+   const limits=new Map(monitors.map(r=>[r.code,s.lines[r.code]?.down||market.memberships.get(r.code)?.[2]?.limit]));
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
@@ -9820,6 +9861,13 @@ const Cycle=(()=>{
      const level=lock?2:Number(active.length>0)+Number(absent);
      const previousRetreat=retreat;
      if(active.length||retreat){
+       const inside=active.length&&rows.length>=3&&insideRetreat(rows,limits,i,t);
+       if(inside){
+         const {lead,deep,count,at}=inside;
+         const reason=lead.name+'跌停 · '+deep.length+'/'+count+' 只深水（'+deep.map(r=>r.name).join('、')+'）';
+         retreat={since:retreat?.since||stamp(at),focus:lead.code,reason,unknown:false};
+         clearAt=null
+       }
        const valid=rows.filter(r=>Three.recent(r,i,t));
        const deep=valid.filter(r=>r.v[i]<=-5+1e-8),red=valid.filter(r=>r.v[i]<0);
        const lead=active.find(c=>c.known&&c.sealed&&deep.some(r=>r.code===c.code));
@@ -9830,7 +9878,8 @@ const Cycle=(()=>{
          // Live snapshots carry exchange times. A later chart boundary or
          // an unrelated symbol must not move the alert's clock forward.
          const confirmed=Math.max(...valid.map(r=>r.history?t:r.bucket[i]));
-         retreat={since:retreat?.since||stamp(confirmed),focus:lead.code,reason,unknown:false};clearAt=null
+         if(!inside)retreat={since:retreat?.since||stamp(confirmed),focus:lead.code,reason,unknown:false};
+         clearAt=null
        }else if(retreat){
          const unknown=!enough||active.some(c=>!c.known)||valid.some(r=>!r.history&&r.quality[i]!==2)||
            valid.length<rows.length&&deep.length+rows.length-valid.length>=3&&!!active.length;
@@ -10365,7 +10414,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
        peak=Math.max(peak,price);
        return peak-price>=.02-1e-8&&price<=peak*.992+1e-8
      });
-     if(!adverse)return false
+      // Two smaller declines can cross a threshold measured from an
+      // earlier cell. Keep an intervening turn too, even when the last
+      // pair alone is below 0.8%. Flat or monotone fills add no extrema.
+      const turn=ticks.some(([,v])=>v<Math.min(impulse.prev,impulse.next)||v>Math.max(impulse.prev,impulse.next));
+      if(!adverse&&!turn)return false
    }else if(near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
    const edges=new Map(l.recentEdges||[]),filled=[];
    let hit;
@@ -11856,9 +11909,10 @@ const PlanRisk = (()=>{
     if(!board.has(e.i))board.set(e.i,[]);
     board.get(e.i).push(e)
    }
-   const note=({severity,theme,reason},i,hit)=>({
+   const note=({severity,theme,reason,retreatAt},i,hit)=>({
     c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
-    time:hit?.time||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+     time:hit?.time||retreatAt||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
+     ...(retreatAt?{groupRetreat:true}:{}),
     ...(hit?{boardKind:hit.kind}:{}),
     j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
    });
@@ -11909,12 +11963,16 @@ const PlanRisk = (()=>{
        }
        const rule=cycle?.state(t.title,i);
        const red=rule?.level===2;
-       const current=red?{theme:t.title,severity:4,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:active;
+       // A verified group retreat can outlast a short-lived floor. Name
+       // every associated plan even if the stock itself is still green.
+       const retreat=rule?.retreat;
+       const current=red?{theme:t.title,severity:4,reason:(status?'计划股自身跌停 · ':'')+rule.reason+' · 整组禁做'}:
+         retreat?{theme:t.title,severity:2,reason:'集体退潮 · '+retreat.reason,retreatAt:retreat.since}:active;
        if(current){
          if(current.severity>(best?.severity||0))best=current;
-         if(!t.red&&(red||current.severity>priorLevel))fresh.push(current)
+         if(!t.red&&(red||!t.retreat&&(retreat||current.severity>priorLevel)))fresh.push(current)
        }
-       t.red=red
+       t.red=red;t.retreat=!!retreat
      }
      if(best)states[i]=note(best,i);
      if(uncertain&&uncertain.severity>(best?.severity||0))pending[i]=uncertain;
@@ -11975,9 +12033,10 @@ const PlanMonitor=(()=>{
  function live(market=compiled,source=risks,clock=timeline){
    const previous=lastLive,end=market.end,latest=market.latest;
    const continuing=previous&&previous.day===s.day&&previous.step===clock.step&&latest>=previous.latest;
-   const seen=new Set(),fresh=[],quotes=new Map();
+   const seen=new Set(),fresh=[],quotes=new Map(),repairs=new Map();
    for(const code of market.byCode.keys()){
      const line=s.lines[code];
+     if(line?.repair)repairs.set(code,line.repair);
      if(line?.time)quotes.set(code,{time:line.time,price:line.tick?.price})
    }
    const ageLimit=20;
@@ -11989,7 +12048,8 @@ const PlanMonitor=(()=>{
        if(!continuing||previous.seen.has(key))continue;
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
          e.i===end&&e.time>latest?latest:e.time;
-       if(time<=previous.latest){
+       const repairedAt=e.groupRetreat&&clock===Three&&RiskLink.repairedAt({theme:e.theme,time},market,previous,repairs);
+       if(!repairedAt&&time<=previous.latest){
          const members=e.boardKind?[code]:[code,...(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code)];
          const advanced=members.some(c=>{
            const last=previous.quotes.get(c),now=quotes.get(c);
@@ -12002,10 +12062,10 @@ const PlanMonitor=(()=>{
          });
          if(!advanced)continue
        }
-       fresh.push({...e,time})
+       fresh.push(repairedAt?{...e,time,repairedAt}:{...e,time})
      }
    }
-   lastLive={day:s.day,step:clock.step,latest,seen,quotes};
+   lastLive={day:s.day,step:clock.step,latest,seen,quotes,repairs};
    return fresh
  }
  function tag(e){
@@ -12630,22 +12690,13 @@ const PhaseScan=(()=>{
      for(const at of ordered){
        let green=0,positive=false,known=0;
        const frame=tracks.map(({r,core},idx)=>{
-         let last=r.bucket[i-1],price=r.p[i-1];
-         let ok=Three.recent(r,i-1,at);
-         for(const [t,v] of r.extra?.get(i)?.points||[]){
-           if(t>at)break;
-           last=t;price=v;ok=true
-         }
-         if((r.history||r.quality[i]===2)&&r.p[i]>0&&r.bucket[i]>=Three.at(i)-2&&r.bucket[i]<=at){
-           last=r.bucket[i];price=r.p[i];ok=true
-         }
-         if(ok){
-           known++;
-           if(price>r.base){green++;if(core)positive=true}
-           const b=book[idx];
-           b.peak=Math.max(b.peak,price);b.lost=Relay.gaveBack(price,b.base,b.peak)
-         }
-         return {ok,price,last:r.history?at:last}
+         const q=Three.observedAt(r,i,at);
+         if(!q)return {ok:false};
+         known++;
+         if(q.price>r.base){green++;if(core)positive=true}
+         const b=book[idx];
+         b.peak=Math.max(b.peak,q.price);b.lost=Relay.gaveBack(q.price,b.base,b.peak);
+         return {ok:true,...q}
        });
        if(known<confirmed||tracks.some((x,j)=>x.core&&!frame[j].ok))continue;
        const risk=rearSplit(i,book,frame);
@@ -12667,6 +12718,7 @@ const PhaseScan=(()=>{
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
+       const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        let hit;
        function check(peak,from,price,at){
          const minMove=at-from<=4 ? .02 : .03;
@@ -12688,19 +12740,26 @@ const PhaseScan=(()=>{
          const price=old?.high>r.p[k]?old.high:r.p[k];
          const at=old?.high>r.p[k]?old.highAt:r.history?Three.at(k):r.bucket[k];
          if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
-         check(price,at,r.p[i],extra?r.bucket[i]:now)
+         check(price,at,r.p[i],close)
        }
        if(extra)for(const [from,peak] of extra.points){
          for(const [at,v] of extra.points)if(at>from)check(peak,from,v,at);
          check(peak,from,r.p[i],r.bucket[i])
        }
-       // Slow erosion can cross the half-gain guard without any one
-       // 15-second window falling far enough to trigger a rapid drop.
+       // Use the peak as it stood before this cell. A later rebound
+       // cannot erase an earlier loss or supply a peak for it. After
+       // a new high, any further fall in this cell is a rapid one.
        const b=rising.peaks[idx];
-       if(!hit&&b.lost&&now-b.at>15&&b.peak-r.p[i]>=.03-eps){
-         const rate=Three.pct(r.p[i],b.peak);
-         if(rate<=-Relay.threshold+eps)
-           hit={r,at:now,span:now-b.at,rate,half:(b.peak+r.p[i])/2,gradual:true}
+       if(now-b.at>15){
+         for(const [at,price] of [...(extra?.points||[]),[close,r.p[i]]]){
+           if(price>=b.peak||hit&&hit.at<=at)break;
+           if(at-b.at<=15||b.peak-price<.03-eps||!Relay.gaveBack(price,b.base,b.peak))continue;
+           const rate=Three.pct(price,b.peak);
+           if(rate<=-Relay.threshold+eps){
+             hit={r,at,span:at-b.at,rate,half:Math.max(hit?.half||0,(b.peak+price)/2),gradual:true};
+             break
+           }
+         }
        }
        if(hit)hits.push(hit)
      }
@@ -12709,7 +12768,9 @@ const PhaseScan=(()=>{
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
      const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
-     const state={kind:pullback,since:Three.hms(Math.max(...hits.map(h=>h.at))),reason,
+     // One anchor suffices. A second fall in the same cell cannot
+     // move the first warning forward and shorten the reported delay.
+     const state={kind:pullback,since:Three.hms(Math.min(...hits.map(h=>h.at))),reason,
        leaders:leaders.slice(0,3),focus:leaders[0].code,rate:leaders[0].rate,unknown:false};
      return {hits,state}
    }
@@ -12745,8 +12806,8 @@ const PhaseScan=(()=>{
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
      const inside=between(i);
-     if(rising)peaks(i,rising.k,rising.peaks);
      const turn=rising?reversal(i):null;
+     if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
@@ -12837,6 +12898,13 @@ const PhaseScan=(()=>{
        if(fresh)weak={i,at:t,why:'分歧后修复'};
        const since=divided?.since||fading?.since||Three.hms(t);
        divided=fading?{...fading,since,unknown:!f.full}:describe(split,signal,since,f.spread?'核心强弱分化':'核心与同组个股分化');
+       if(turn){
+         // One alert for a simultaneous clash, focused on the falling
+         // stock even when a different leader gained more than it lost.
+         divided.focus=turn.state.focus;
+         divided.reason='核心回落 · '+turn.state.reason+' · '+divided.reason;
+         if(!fresh||turn.state.since<since)emit(i,turn.state)
+       }
        // One alert per uninterrupted split. Re-arm only after a genuine
        // recovery or 15 seconds of complete, calm observations.
        if(fresh)emit(i,divided);
@@ -12872,6 +12940,7 @@ const PhaseScan=(()=>{
        const state=describe(kind,signal,Three.hms(t),why);
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
+       if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
        rising={i,kind,until:t+15,k:signal.k,peaks:initial};
        divided=weak=calm=rearRisk=null;lastUp=t;
        states[i]=state;
@@ -12897,6 +12966,7 @@ const PhaseScan=(()=>{
        emit(i,wave.state)
      }else if(wave.state.kind===strong&&!decisive){wave=null;continue}
      else wave.state=describe(wave.state.kind,x,wave.state.since,wave.why);
+     if(wave.state.kind===returning&&wave.ready!=null)wave.state.qualifyingAt=wave.ready;
      rising.kind=wave.state.kind;rising.until=t+15;
      states[i]=wave.state
    }
@@ -13464,12 +13534,14 @@ const RiskWatch=(()=>{
    if(!snapshot||historical||!info.network)return [];
    const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
    for(const [area,group] of phases.groups){
-     // A different theme may have opened the next cell before our own
-     // core quotes arrive. Keep the last candidate for the remaining
-     // seconds of its original window, never an extra confirmation.
-     const state=group.states[end]||group.states[end-1];
+     // Another theme can advance the clock into the final cell while
+     // the cores' decisive batch is still due. Use the last actual
+     // candidate's clock for at most one such cell.
+     const slot=group.states[end]?end:end-1,state=group.states[slot];
      if(!state||!positive.has(state.kind)||state.kind==='强回流')continue;
-     const age=Three.toSec(latest)-Three.toSec(state.since);
+     // Breadth can qualify well after the first impulse. Protect the
+     // actual nine-second hold as well as the initial move.
+     const age=Math.min(Three.at(slot),Three.toSec(latest))-Math.max(Three.toSec(state.since),state.qualifyingAt??0);
      if(age<0||age>=9)continue;
      const members=linked.groups.get(area)?.members||[];
      if(area!==selected&&!members.length)continue;
@@ -13633,18 +13705,34 @@ const Guard=(()=>{
      board.get(e.i).push(e)
    }
    const end=Three.toSec(market.latest);
-   let deep=false,broken=false,previous=new Map(),lastQuote='';
+   const observations=row.raw.filter(q=>q.price>0&&row.base>0)
+     .map(q=>({at:Three.toSec(q.time),price:q.price,tick:q.source!=='分钟价'&&q.source!=='盘中采样'}))
+     .sort((a,b)=>a.at-b.at);
+   let deep=false,deepAt='',point=0,broken=false,previous=new Map(),lastQuote='';
    for(let i=0;i<=market.end;i++){
      const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
      const price=row.v[i],quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
-     // A minute close can expose a loss, but can't stand in for a new
-     // live quote when the second-level feed has gone missing.
-     if(Three.num(price)&&price<=-5+1e-9&&row.quality[i]===1)deep=true;
-     if(quoted){
-       lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
-       if(price<=-5+1e-9)deep=true;
-       else if(price>-4.5+1e-9)deep=false
+     // Replay all observed seconds, including a dip hidden by the cell's
+     // closing price. Minute fills may expose a loss but cannot clear it.
+     while(point<observations.length&&observations[point].at<=time){
+       const at=observations[point].at;
+       let tick=Infinity,bar=Infinity;
+       while(point<observations.length&&observations[point].at===at){
+         const q=observations[point++];
+         if(q.tick)tick=Math.min(tick,q.price);
+         else bar=Math.min(bar,q.price)
+       }
+       // Prefer real quotes. Conflicting observations in the same
+       // second must all be above the release line to prove recovery.
+       const value=Three.pct(tick===Infinity?bar:tick,row.base);
+       if(value<=-5+1e-9){
+         if(!deep)deepAt=Three.hms(at);
+         deep=true
+       }else if(tick!==Infinity&&value>-4.5+1e-9){
+         deep=false;deepAt='';previous.delete('deep')
+       }
      }
+     if(quoted)lastQuote=row.history?stamp:Three.hms(row.bucket[i]);
      const causes=[],checks=[],next=new Map();
      function add(id,rank,label,reason,area,unknown=false,at=stamp){
        const since=previous.get(id)||Three.seconds(at);
@@ -13671,13 +13759,13 @@ const Guard=(()=>{
          const missing=a.checks.filter(c=>!c.known).map(c=>c.name);
          if(missing.length)checks.push(area+' · 核心报价待核（'+missing.join('、')+'）');
          if(time>=Cycle.cutoff&&!a.firsts.length&&!a.ready)checks.push(area+' · 后排首板待核')
-         if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown)
+         if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown,a.retreat.since)
        }
        if(!a?.level)continue;
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
        add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown)
      }
-     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted);
+     if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted,deepAt);
      if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);
      previous=next;
      causes.sort((a,b)=>b.rank-a.rank||a.since.localeCompare(b.since));
@@ -15391,7 +15479,7 @@ function help(){
    $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
      '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
-     '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
+     '<p><b>退潮预警</b>　题材出现集体退潮时，逐只点名关联持仓和交易计划，即使个股还在上涨。计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，也会提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指达到该回落幅度、跌超 5% 或触板后尚未回封。提示用于提醒核查。查看其他题材时仍监测计划股所属各组。</p>'+
      '<p><b>核心观察</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端可比至少 3 只且覆盖本组一半，至少三分之二同向，平均变化达到 ±0.50 个百分点，去掉该方向变动最大一只后其余仍平均同向变化至少 0.20 个百分点，才记录同步走强或回落。图中沿用超过 6 秒的旧价不计入可比样本。样本不足不会解除去重，反向信号可以立即触发。</p>'+
      '<p><b>分歧与回流</b>　比较同一时段内的 3、6、15、30、60 秒价格。两个核心反向急动、核心与同组个股明显反向或核心强弱分化，提示分歧。至少 3 只且超过半数组员同步走强，核心领涨并有后排参与，才提示启动。核心仍未翻红时只报水下修复。开盘走弱、同步回落或分歧后的启动，先报回流启动。强回流需要连续 9 秒全组有可核数据、至少三分之二走强、多数在昨收上方，且没有同窗明显走弱或题材风险。仅有三核心时注明后排未覆盖。</p>'+
@@ -15401,7 +15489,8 @@ function help(){
      '<p><b>触跌停已撬</b>　首次发现日低触板，或已触板的优先股距离跌停不超过昨收的 2% 时，额外核对两次报价之间的成交。同时最多核对两只，持仓和计划优先。成交核实后按成交时刻记录，只有日低或分钟价时，首触时刻待核。再触板或跌回修复门槛以内，60 秒重新计时。个股修复不会撤销当日锁定。</p>'+
      '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
      '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。超过 5 秒的报价另标迟到，实测用时见行情完整度。</p>'+
-     '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。确认走强另需连续采样。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。个股撬板修复独立计时。</p>'+
+     '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。同一格内先跌停再撬板，按可核实的成交先后判断是否曾同时深水。个股撬板修复独立计时。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。</p>'+
+     '<p><b>强回流核查</b>　启动初期和强回流的 9 秒确认期内，优先补查持仓、计划和当前题材相关的最多三只核心。核查中暂缓显示强回流，负面警告正常触发。若明细接口不可用，只能依据已有报价判断。</p>'+
      '<p>历史回放优先使用归档中的上一交易日复盘梯队。前日名单待核时只显示固定观察组。演练的自选修改与实时名单分开保存。日期列表分列复盘股分笔、仅分钟和缺行情数量，分钟价不能证明精确触发秒数。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+

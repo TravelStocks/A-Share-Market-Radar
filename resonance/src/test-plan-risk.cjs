@@ -1,8 +1,8 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const scope=vm.createContext({});
-vm.runInContext(['model','plan-risk','plans'].map(n=>fs.readFileSync(__dirname+'/'+n+'.js','utf8')).join('\n')+
- '\nthis.api={Model,Ten,Three,PlanRisk,PlanMonitor}',scope);
-const {Model,Ten,Three,PlanRisk,PlanMonitor}=scope.api;
+vm.runInContext(['model','cycle','risk-link','plan-risk','plans'].map(n=>fs.readFileSync(__dirname+'/'+n+'.js','utf8')).join('\n')+
+ '\nthis.api={Model,Ten,Three,Cycle,PlanRisk,PlanMonitor}',scope);
+const {Model,Ten,Three,Cycle,PlanRisk,PlanMonitor}=scope.api;
 const row=(code,values,role='首板')=>({code,name:code,role,first:0,v:values,p:values.map(x=>x==null?null:10+x/10)});
 const plan={code:'000001',name:'计划股',theme:'甲题材'};
 function market(a,b,foreign=false){
@@ -165,5 +165,37 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
  PlanMonitor.reset();sample('09:34:05','09:34:05',10);
  assert.equal(sample('09:34:05','09:34:05',9).length,1);
  assert.equal(sample('09:34:05','09:34:05',9).length,0)
+}
+{
+ // An authenticated floor is discovered after the enclosing snapshot.
+ // Both linked positions have rising prices and are outside the group.
+ const people=[plan,{...plan,code:'000004',name:'持仓',planLabel:'持仓处理计划',heldOnly:true}];
+ const stocks=['002467','002017','000555'].map((code,j)=>({code,name:['二六三','东信和平','神州信息'][j]}));
+ const group={title:plan.theme,stocks},proof={times:['09:30:16'],received:12345};
+ const run=(known,repair)=>{
+   const lines={},day='2026-12-22',asof='09:30:18';
+   for(const [j,{code}] of [...stocks,...people].entries()){
+     const price=j>=3?10.4:j?9.4:9.15;
+     lines[code]={base:10,down:9,up:11,time:asof,frames3:[10,10,10,10,10,j?price:10,price],tick:{time:asof,price}};
+   }
+   if(known)lines['002467'].recentEdges=[['09:30:16',9]];
+   if(repair)lines['002467'].repair=proof;
+   const s={lines,day,asof,stamp:'09:30',up:[],down:[],yest:[]};
+   const m=Three.compile(s,false,false,null,[group],people);
+   const flows={groups:new Map([[plan.theme,{cores:[m.byCode.get('002467')]}]])};
+   const cycle=Cycle.compile(m,s,flows,Three,m.end),risks=PlanRisk.compile(m,Three,people,cycle);
+   if(known)for(const one of people){
+     const r=risks.get(one.code);
+     assert.match(r.states[m.end].reason,/集体退潮.*二六三跌停/);
+     assert.equal(r.events.length,1);
+     assert.equal(r.events[0].time,'09:30:16');
+   }
+   Object.assign(scope,{s});return PlanMonitor.live(m,risks,Three)
+ };
+ PlanMonitor.reset();assert.equal(run(false,false).length,0);
+ const alarms=run(true,true);
+ assert.deepEqual(Array.from(alarms,e=>[e.c,e.kind,e.time,e.repairedAt]),people.map(p=>[p.code,'退潮预警','09:30:16',12345]));
+ assert.equal(run(true,true).length,0,'no repeated warning on redraw');
+ PlanMonitor.reset();run(false,false);assert.equal(run(true,false).length,0,'ordinary historical import must stay silent')
 }
 console.log('Plan and holding risk, independent themes, delayed quotes, recovery and intrabucket alerts passed.');
