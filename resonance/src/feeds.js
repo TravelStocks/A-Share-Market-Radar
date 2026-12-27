@@ -97,18 +97,21 @@
     trades.sort((a,b)=>a[0]===b[0]?a[2]-b[2]:a[0]<b[0]?-1:1);
     return {code,day,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day) {
+  async function quotes(codes,day,{workers=3,onBatch}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
-    await parallel(chunks(syms,80),3,async batch=>{
+    await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
       const body=await soft(read('https://qt.gtimg.cn/q='+batch.join(','),4800,'gbk'));
       if (!body) return;
+      const part={};
       for (const [,sym,row] of body.matchAll(/v_([a-z]{2}\d{6})="([^"]*)"/g)) {
         const f=row.split('~'), code=f[2], stamp=f[30]||'', time=hms(stamp.slice(8));
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
-        out[code]={code,name:txt(f[1]),price:+f[3],prev:+f[4],open:pos(f[5]),high:pos(f[33]),low:pos(f[34]),
+        part[code]={code,day,name:txt(f[1]),price:+f[3],prev:+f[4],open:pos(f[5]),high:pos(f[33]),low:pos(f[34]),
           up:pos(f[47]),down:pos(f[48]),time};
       }
+      Object.assign(out,part);
+      if(onBatch&&Object.keys(part).length)onBatch(part);
     });
     return out;
   }

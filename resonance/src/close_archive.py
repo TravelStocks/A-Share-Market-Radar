@@ -19,6 +19,7 @@ from market import clock, request
 from minutes import fetch_minutes
 
 TIMES = [f'{i//60:02}:{i%60:02}' for start in (570, 780) for i in range(start, start+121)]
+FOCUS = ('000158', '002261', '600410', '002467')
 
 
 def read(path):
@@ -133,6 +134,10 @@ def prepare(day, raw, prev, known, calendar, old, network):
         s['hot'] = hot
     yesterday = {r['code']: r for r in s['yest']}
     codes = set(prices) | set(yesterday) | {r['code'] for r in s.get('hot', {}).get('stocks', [])}
+    # A focus name need not have hit a limit. Record its history separately
+    # so an ordinary trading day never makes it a market-pool member.
+    s['focus'] = list(FOCUS)
+    codes.update(FOCUS)
     for c in sorted(codes):
         prior = old and old['lines'].get(c)
         if prior and c in prices and abs(prior['p'][-1]-prices[c]) >= .005:
@@ -157,7 +162,7 @@ def prepare(day, raw, prev, known, calendar, old, network):
                     return line(m, day, c, prices.get(c))
                 except Exception as exc:
                     print('缺分时', day, c, str(exc)[:80])
-        missing = sorted(codes - s['lines'].keys())
+        missing = sorted(codes - s['lines'].keys(), key=lambda c: (c not in FOCUS, c))
         with ThreadPoolExecutor(4) as pool:
             for c, item in zip(missing, pool.map(fetch, missing)):
                 if item:
@@ -186,9 +191,11 @@ def include_touches(s, stocks):
 def describe(s, stocks):
     codes = {r['code'] for k in ('up','down','yest') for r in s[k]}
     codes.update(r['code'] for r in s.get('hot', {}).get('stocks', []))
+    codes.update(s.get('focus', []))
+    coverage = {c: 'tape' if c in stocks else 'minute' if c in s['lines'] else 'none' for c in FOCUS}
     return dict(day=s['day'], prevDay=s['prevDay'], total=len(codes), minutes=len(s['lines']),
                 ten=len(stocks), yest=len(s['yest']), up=len(s['up']), down=len(s['down']),
-                warnings=len(s.get('warnings', [])))
+                warnings=len(s.get('warnings', [])), focus=coverage)
 
 
 def save(dest, s, stocks, old=None):

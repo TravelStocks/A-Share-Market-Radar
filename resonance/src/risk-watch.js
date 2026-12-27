@@ -19,6 +19,10 @@ const RiskWatch=(()=>{
    live=[];log=[];snapshot=null;
    if(!market){RiskReport.update(null);return}
    const themes=ThemeRisk.compile(market,flows,config),positions=new Map(),membership=new Map();
+   const phases=PhaseScan.compile(market,flows,cycle,themes,{
+     priorSplit:area=>cycle.groups.get(area).policy.priorSplit,
+     locked:(area,i)=>!!cycle.native.state(area,i)?.retreat||cycle.groups.get(area).policy.stage==='fall'
+   });
    const linked=RiskLink.scan(market,flows,cycle,themes,plans,risks);
    const future=PlanMonitor.nextHoldings,preview=!!future.length;
    const portfolio=preview?new Map(future.map(p=>[p.code,p])):plans;
@@ -37,10 +41,10 @@ const RiskWatch=(()=>{
        theme:risks.get(code)?.themes[0]||p.theme||'',source:e.reason})
    }
    const cycles=cycle.events.filter(e=>signalStyle(e.kind).risk);
-   for(const e of [...themes.events,...linked.events,...cycles]){
+   for(const e of [...themes.events,...linked.events,...cycles,...phases.events]){
      const members=linked.groups.get(e.theme)?.members||[];
      const held=members.filter(p=>p.planLabel);
-     const label=held.length?'关联持仓':members.length?'关联计划':'';
+     const label=!signalStyle(e.kind).risk?'':held.length?'关联持仓':members.length?'关联计划':'';
      const affected=held.concat(members.filter(p=>!p.planLabel));
      const related=label?(held.length&&held.length<members.length?'关联持仓及计划':label)+' '+
        affected.slice(0,3).map(p=>p.name).join('、')+(affected.length>3?'等 '+affected.length+' 只':''):'';
@@ -68,7 +72,7 @@ const RiskWatch=(()=>{
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+   snapshot={themes,phases,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times};
    RiskReport.update({market,flows,cycle,risks,plans,log})
  }
@@ -78,6 +82,11 @@ const RiskWatch=(()=>{
    if(d)causes.push({id:'drawdown',rank:2,label:tag,since:d.since,reason:d.reason,unknown:d.unknown});
    if(!snapshot.preview)for(const g of snapshot.active)if(g.codes.includes(code))
      causes.push({id:'exposure/'+g.theme,rank:1,label:capTag,since:'持仓表',reason:g.reason,area:g.theme});
+   for(const area of areas){
+     const state=snapshot.phases.groups.get(area)?.states[i];
+     if(state?.kind==='题材分歧')causes.push({id:'split/'+area,rank:1,label:state.kind,area,
+       reason:state.reason,since:state.since,unknown:state.unknown})
+   }
    for(const area of areas)for(const src of [snapshot.linked,snapshot.themes])
      for(const r of src.groups.get(area)?.states[i]||[]){
        if(r.kind==='核心急跌'&&r.focus===code)continue;
@@ -90,6 +99,7 @@ const RiskWatch=(()=>{
  }
  const forChart=(title,i)=>snapshot?.themes.groups.get(title)?.states[point(i)]||[];
  const progress=(title,i)=>snapshot?.themes.groups.get(title)?.progress?.[point(i)];
+ const phase=(title,i)=>snapshot?.phases.groups.get(title)?.states[point(i)];
  function transmission(code,i){
    if(!snapshot)return;
    for(const [theme,g] of snapshot.linked.groups){
@@ -100,7 +110,8 @@ const RiskWatch=(()=>{
  }
  // Evaluate at the event's native slot even when the chart uses minutes.
  // The underlying first-board and floor checks remain independent.
- const showCycle=e=>e.kind!=='回流观察'||!snapshot?.themes.groups.get(e.theme)?.states[e.slot]?.length;
+ const showCycle=e=>e.kind!=='回流观察'||!snapshot?.themes.groups.get(e.theme)?.states[e.slot]?.length&&
+   snapshot?.phases.groups.get(e.theme)?.states[e.slot]?.kind!=='题材分歧';
  function draw(){
    $('riskWatch').hidden=!snapshot;
    if(!snapshot)return;
@@ -203,6 +214,6 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
    })
  }
- return {init,compile,draw,extra,forChart,progress,transmission,showCycle,rail,get events(){return log},
+ return {init,compile,draw,extra,forChart,progress,phase,transmission,showCycle,rail,get events(){return log},
    get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();

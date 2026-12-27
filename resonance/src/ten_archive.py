@@ -159,7 +159,8 @@ def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=Fa
             tmp.replace(path)
         return changes
 
-    codes = iter(sorted(lines.keys() - stocks.keys()))
+    priority = set(session.get('focus', []))
+    codes = iter(sorted(lines.keys() - stocks.keys(), key=lambda c: (c not in priority, c)))
     failures = 0
     pending = {}
     pool = futures.ThreadPoolExecutor(max_workers=3)

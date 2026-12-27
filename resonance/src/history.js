@@ -4,9 +4,21 @@ function startHistory(){
  const base=location.protocol==='file:'?'https://travelstocks.github.io/A-Share-Market-Radar/resonance/history/':'./history/';
  const validDay=day=>typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)&&day<=Model.clock().day;
  const sourceName={cloud:'收盘档案',local:'本机采样',seed:'内置收盘档案'};
+ const focus=['000158','002261','600410','002467'];
+ function focusCoverage(row){
+   if(!row.focus||row.source!=='cloud')return '';
+   const names={tape:'分笔',minute:'仅分钟',none:'缺行情'};
+   return '<span class="focusCoverage">'+focus.map(c=>{
+     const kind=Object.hasOwn(names,row.focus[c])?row.focus[c]:'none';
+     return '<span class="'+kind+'">'+esc(STOCK_NAMES[c])+'<small>'+names[kind]+'</small></span>'
+   }).join('')+'</span>'
+ }
  let entries=[],request=0,listing=0,controller,loading=false;
  function route(day,source,replace=false){
    const url=new URL(location.href);
+   if(!day||!replace||url.searchParams.get('date')!==day){
+     url.searchParams.delete('at');url.searchParams.delete('focus')
+   }
    if(day)url.searchParams.set('date',day);else url.searchParams.delete('date');
    if(day&&source!=='cloud')url.searchParams.set('source',source);else url.searchParams.delete('source');
    if(url.href!==location.href)try{history[replace?'replaceState':'pushState'](null,'',url)}catch{}
@@ -32,6 +44,7 @@ function startHistory(){
       (!local&&(data.version!==1||x.stamp!=='15:00'||tape?.day!==day||!tape.stocks)))
       throw Error('档案交易日或内容校验失败');
    const codes=new Set([...x.up,...x.down,...x.yest].map(r=>r.code));
+   for(const code of focus)if(x.focus?.includes(code))codes.add(code);
    if(HotSource.valid(x.hot,day))for(const r of x.hot.stocks)codes.add(r.code);
    if(!local){
      for(const [c,l] of Object.entries(x.lines)){
@@ -79,7 +92,7 @@ function startHistory(){
      return '<button data-day="'+esc(e.day)+'" data-source="'+e.source+'" aria-current="'+active+'">'+
        '<span><b>'+esc(e.day)+'</b><small>'+label+'</small></span><span>'+esc(coverage)+
        '<small>'+esc(detail)+
-       '</small></span>'+icon('right')+'</button>'
+       '</small></span>'+icon('right')+focusCoverage(e)+'</button>'
    }).join('');
    navigation()
  }
@@ -123,6 +136,12 @@ function startHistory(){
      if(id!==request)return;
      const record=check(day,data,source);
      if(dialog.open)dialog.close();
+     if(fromUrl){
+       const params=new URL(location.href).searchParams;
+       const c=params.get('focus'),at=params.get('at');
+       if(focus.includes(c))record.focus=c;
+       if(/^(?:09|1[01345]):[0-5]\d:[0-5]\d$/.test(at)&&at>='09:30:00'&&at<='15:00:00'&&(at<='11:30:00'||at>='13:00:00'))record.at=at
+     }
      viewArchive(record);
      $('archiveSummary').textContent=record.summary;
      $('archiveSummary').title=(record.session.warnings||[]).join(' · ');

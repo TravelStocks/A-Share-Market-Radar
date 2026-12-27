@@ -4,6 +4,7 @@ const Relay=(()=>{
  const windowSec=60,threshold=.8,follow=.4,epsilon=1e-9;
  function isCore(r,plans){
    if(typeof r.core==='boolean')return r.core;
+   if(r.priority==='leader')return true;
    const role=r.role||'';
    return plans.has(r.code)&&!plans.get(r.code).heldOnly||
      !/旧|前轮|过气|后排|非核心/.test(role)&&

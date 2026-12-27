@@ -1,0 +1,114 @@
+// Real page, locally routed quotes, exchange and browser clocks deliberately
+// offset. The dated case below is a separate, immutable archived trade tape.
+const assert=require('node:assert/strict'),path=require('node:path'),{chromium}=require('playwright');
+const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+   const p=await browser.newPage({viewport:{width:1440,height:960}});
+   const errors=[];
+   p.on('pageerror',e=>errors.push(String(e)));
+   p.on('console',msg=>{if(/即时信号处理失败/.test(msg.text()))errors.push(msg.text())});
+   p.setDefaultTimeout(6000);
+   await p.clock.install({time:new Date('2026-12-22T01:29:59Z')});
+   await p.clock.pauseAt(new Date('2026-12-22T01:30:00Z'));
+   await p.route('**/*',route=>{
+     const u=new URL(route.request().url()),file=u.pathname.slice('/resonance/'.length)||'index.html';
+     if(u.origin!=='https://radar.test'||!['index.html','history/index.json','history/2026-12-22.json.gz','history/2026-12-25.json.gz'].includes(file))return route.abort();
+     return route.fulfill({path:path.join(root,file),contentType:file.endsWith('html')?'text/html; charset=utf-8':file.endsWith('gz')?'application/octet-stream':'application/json'})
+   });
+   await p.addInitScript(()=>{
+     const day='2026-12-22',clock=t=>new Date(t+28800000).toISOString().slice(11,19);
+     const trio=['000158','002261','600410'];
+     window.snapshots=[];window.delay=0;window.values={};window.prior=0;
+     const api={
+       pools:async()=>({day,stamp:clock(Date.now()).slice(0,5),up:[],down:[]}),
+       yesterday:async()=>({day:'2026-12-21',rows:[{code:'002583',name:'海能达',boards:3}]}),
+       minute:async code=>({day,code,prev:10,points:[['09:30',trio.includes(code)?9.8:10]]}),
+       quotes:async codes=>{
+         const t=Date.now();
+         const result=Object.fromEntries(codes.map(c=>{
+           const open=trio.includes(c)?9.8:10,price=window.values[c]??open;
+           return [c,{code:c,day,time:clock(t-window.prior),price,open,high:Math.max(open,price),low:Math.min(open,price),prev:10,up:11,down:9}]
+         }));
+         if(window.delay)await new Promise(resolve=>setTimeout(resolve,window.delay));
+         return result
+       }
+     };
+     Object.defineProperty(window,'Feeds',{get:()=>api,set:()=>{}});
+     document.addEventListener('DOMContentLoaded',()=>{
+       const el=document.getElementById('fastLine');
+       new MutationObserver(()=>{if(!el.hidden)window.snapshots.push([clock(Date.now()),el.innerText])}).observe(el,{childList:true,attributes:true})
+     })
+   });
+   const $=q=>p.locator(q),read=q=>$(q).innerText(),click=q=>$(q).click(),tick=t=>p.clock.runFor(t);
+   const change=(values,delay=0,prior=0)=>p.evaluate(([values,delay,prior])=>Object.assign(window,{values,delay,prior}),[values,delay,prior]);
+   await p.goto(base);await tick(6100);
+   await click('[data-theme="华为算力"]');
+   const high={'000158':10.12,'002261':10.11,'600410':10.10};
+   await change(high);await tick(3100);
+   assert.match(await read('#phaseState'),/回流启动[\s\S]*常山北明[\s\S]*拓维信息[\s\S]*华胜天成/);
+   await tick(9000);assert.match(await read('#phaseState'),/强回流/);
+   await click('#cycleBar');await $('#cycleStage').selectOption('range');await click('#closeCycle');
+   await change({...high,'000158':9},1650,2000);
+   await tick(4800);
+   assert.match(await read('#fastLine'),/常山北明.*跌停/);
+   assert.match(await read('#cycleBar'),/整组禁做/);
+   await tick(1100);
+   await click('#feedStatus');
+   const log=await read('#reportContent');
+   assert.match(log,/常山北明 · 跌停（到达 3.65 秒）\s*3\.\d+ 秒/);
+   console.log('Synthetic browser latency',log.split('\n').filter(x=>x.includes('常山北明')||x.includes('3.6')||x.includes('5 秒内')).slice(0,6));
+   await click('#closeReport');
+   await change(high);await tick(68500);
+   assert.match(await read('#cycleBar'),/整组禁做/);
+   assert.doesNotMatch(await read('#phaseState'),/强回流/);
+   await click('#cycleBar');await $('#cycleStage').selectOption('rise');await click('#closeCycle');
+   assert.match(await read('#cycleBar'),/当日锁定 · 整组禁做/);
+   await change({...high,'000158':10.42,'002261':9.95,'600410':9.94});
+   await tick(3400);
+   assert.match(await read('#phaseState'),/周期禁做/);
+   assert(await $('#riskList [data-kind="题材分歧"]').count()>0);
+   await change({...high,'002261':9.05},3000,2800);
+   await tick(6350);assert.match(await read('#fastLine'),/迟到报价/);
+   assert.equal(await $('#riskList [data-kind="逼近跌停"][data-stock="002261"]').count(),1);
+   await click('#feedStatus');assert.match(await read('#reportContent'),/拓维信息 · 逼近跌停（到达 6.00 秒）\s*6\.\d+ 秒/);
+   assert.match(await read('#reportContent'),/95% 的已测信号用时不超过\s*6\.\d+ 秒/);await click('#closeReport');
+   await p.goto(base+'?date=2026-12-22&focus=002467&at=09:32:03');await tick(1100);
+   await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
+   assert.equal(await read('#moment'),'09:32:03');
+   assert.match(await read('#archiveSummary'),/前日复盘 2026-12-21/);
+   const seek=t=>$('#track').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},t);
+   await seek(40);assert.doesNotMatch(await read('#cycleBar'),/两成|＜2成|禁做/);
+   await seek(41);assert.match(await read('#phaseState'),/集体退潮[\s\S]*二六三[\s\S]*3\/6/);
+   assert.match(await read('#cycleBar'),/仓位＜2成/);
+   assert.match(await read('#riskList [data-kind="集体退潮"] >> nth=0'),/09:32:03/);
+   await seek(300);assert.match(await read('#cycleBar'),/整组禁做/);
+   await seek(40);assert.equal(await $('#riskList [data-kind="集体退潮"]').count(),0);
+   await seek(41);
+   for(const width of [1440,1024,390,320]){
+     await p.setViewportSize({width,height:890});
+     const bad=await $('html,#guard,#phaseState,#cycleBar,#riskList,#feedStatus').evaluateAll(es=>es.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.id));
+     assert.deepEqual(bad,[],width+'px '+JSON.stringify(bad));
+     if(process.env.RADAR_SHOTS&&[1440,390].includes(width))await $('#mainchart').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-'+width+'.png')})
+   }
+   await p.setViewportSize({width:1440,height:980});
+   await p.clock.fastForward(3*24*3600000);
+   await p.goto(base+'?date=2026-12-25&focus=000158&at=09:50:06');await tick(1100);
+   await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-24'}).waitFor();
+   assert.equal(await read('#moment'),'09:50:06');
+   assert.match(await read('#phaseState'),/强回流[\s\S]*常山北明[\s\S]*华胜天成[\s\S]*拓维信息/);
+   if(process.env.RADAR_SHOTS)await $('#mainchart').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-huawei.png')});
+   await seek(396);assert.match(await read('#phaseState'),/回流启动/);
+   await seek(466);assert.match(await read('#phaseState'),/题材分歧/);
+   await click('#cycleBar');await $('#cycleStage').selectOption('fall');await click('#closeCycle');
+   await seek(3934);assert.doesNotMatch(await read('#cycleBar'),/整组禁做/);
+   await seek(3935);assert.match(await read('#cycleBar'),/当日锁定 · 整组禁做/);
+   await seek(4801);assert.match(await read('#cycleBar'),/当日锁定 · 整组禁做/);
+   await click('#historyButton');
+   assert.match(await read('[data-day="2026-12-22"][data-source="cloud"] .focusCoverage'),/华胜天成\s*仅分钟/);
+   if(process.env.RADAR_SHOTS)await $('#historyDialog').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-history.png')});
+   assert.deepEqual(errors,[]);
+   console.log('Rendered launch, split, return, lock, latency, outlier, dated quantum retreat and responsive checks passed.')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

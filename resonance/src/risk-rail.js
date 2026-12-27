@@ -30,7 +30,7 @@ const RiskRail=(()=>{
      // A ranked stock can also belong to the selected theme. Its two source
      // tabs retain the record, while the combined view shows one crossing.
      const old=rows.get(id);
-     if(!old||e.hot)rows.set(id,e);
+     if(!old||e.planLabel||e.hot&&!old.planLabel)rows.set(id,e);
      else if(e.type==='relay'&&!e.followers&&e.theme!==old.theme){
        rows.set(id,{...old,themes:[...(old.themes||[old.theme]),e.theme]})
      }
@@ -54,6 +54,7 @@ const RiskRail=(()=>{
      else add(e)
    }
    for(const e of HotCore.events)add(e);
+   for(const e of FastRisk.events)if(reviewMode||e.planLabel||e.hot)add({...e,i:Math.min(max,index(e.time,true))});
    for(const e of cache.velocity.events){
      if(e.inTheme&&channel==='theme')add({...e,hot:false,planLabel:null});
      else if(e.hot&&channel==='hot')add({...e,planLabel:null});
@@ -70,7 +71,7 @@ const RiskRail=(()=>{
    source=cache;lastCount=-1
  }
  function item(e,id){
-   const risk=family(e),area=e.type==='watch'?(e.planLabel||'复盘题材'):e.themes?.join(' / ')||label(e),value=signalValue(e);
+   const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
    const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'">'+

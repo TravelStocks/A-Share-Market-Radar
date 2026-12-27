@@ -42,6 +42,11 @@ header{min-height:61px;padding:0 22px;gap:28px;background:#0e1721;border-bottom:
 #historyDays b{font:600 15px var(--mono)}#historyDays span+span{font-size:13px;text-align:right}
 #historyDays small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
 #historyDays svg{color:var(--muted)}
+#historyDays .focusCoverage{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#historyDays .focusCoverage span{padding:4px 1px;background:#09141e;border-radius:4px;text-align:center;font-size:12px}
+#historyDays .focusCoverage small{font-size:11px;margin-top:2px}
+#historyDays .focusCoverage .tape small{color:var(--teal)}
+#historyDays .focusCoverage .minute small{color:#ffc978}
 @media (min-width:721px) and (max-width:1100px){
  header{gap:12px!important;padding-inline:12px!important}.status{gap:6px!important}
  #historyButton .historyLabel,.tools .home{display:none}
@@ -658,6 +663,7 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 .chartPane>*{flex-shrink:0}
 /* The risk inventory stays in the desk, above both the chart and its log. */
 #guard{--accent:#68d3cc;--wash:#10232e;--rim:#274856;position:sticky;top:0;z-index:4;flex:none;min-width:0;margin-bottom:9px;border-radius:8px;border:1px solid var(--rim);background:var(--wash);color:var(--sub);font-size:12px;box-shadow:0 4px 16px #050a1129;container:guard / inline-size}
+#fastLine{color:#25130a;background:#ffb26c;font-weight:700;padding:6px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;border-radius:6px 6px 0 0}
 #guard[data-band="warn"]{--accent:#ffd580;--wash:#29231c;--rim:#644e30}
 #guard[data-band="severe"]{--accent:#ffb47f;--wash:#321f1b;--rim:#895337}
 .guardHead,#guardToggle,#guardPins,#guardPins button,.guardWho,.guardWhy>div{display:flex;align-items:center;gap:7px}
@@ -803,6 +809,17 @@ body.big #guard{margin:0;border-radius:0}
 #cycleBar[data-level="2"],#cycleDecision[data-level="2"]{--edge:#ffa061;--wash:#48241b}
 #cycleBar:not([hidden]){display:flex;align-items:center;gap:7px 17px;flex-wrap:wrap;background:var(--wash);border:1px solid color-mix(in srgb,var(--edge) 32%,transparent);border-radius:6px;padding:8px 12px;margin:0 18px 9px;font-size:12px;color:var(--sub);line-height:1.45;text-align:left;white-space:normal}
 #cycleBar:hover{border-color:var(--edge)}
+#phaseState:not([hidden]){display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;margin:0 17px 8px;padding:4px 9px;border-left:2px solid #43778b;color:#abc0d0;font-size:12px;background:#11212d;line-height:1.45}
+#phaseState[data-tone="risk"]{background:#34241b;border-color:#ffa765;color:#ffd0a0}
+#phaseState[data-tone="rise"]{background:#301e25;border-color:#ff7780;color:#ffafb1}
+#phaseState button{padding:2px 5px;border-radius:3px;color:var(--fg);background:#ffffff0c}
+#phaseState button:hover,#phaseState button[aria-pressed=true]{color:var(--teal);background:#194340}
+#phaseState span{min-width:0;overflow-wrap:anywhere}
+#phaseState time{font:12px var(--mono)}
+#newCycle{color:var(--teal);border:1px solid #366866;padding:6px 10px}
+.priorSplit{display:flex;gap:6px;margin:12px 0 0;align-items:center}
+.priorSplit input{accent-color:var(--teal)}
+@media(max-width:640px){#phaseState:not([hidden]){margin:0 9px 6px;gap:3px 6px;padding:4px 6px;font-size:11px}}
 #cycleBar strong,#cycleBar small,.cycleHeading,.cycleLine,#cycleDecision{display:flex;gap:6px;align-items:center}
 #cycleBar strong,#cycleDecision strong{font-size:14px;color:var(--edge)}
 #cycleBar[data-level="2"] strong{background:#ffab6f;color:#321c15;border-radius:4px;padding:2px 7px}

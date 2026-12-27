@@ -175,11 +175,11 @@ const ReviewSource = (() => {
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
-  async function latest() {
+  async function latest(day) {
     let rows;
     try { rows = JSON.parse(await read(BASE + 'site-data.json')); } catch(e) { fail('发布目录不可用（' + e.message + '）'); }
     if (!Array.isArray(rows) || !rows.length) fail('发布目录日期格式异常');
-    const candidates = rows.filter(r=>dayOK(r?.date_iso) && r.date_iso <= today()).sort((a,b)=>b.date_iso.localeCompare(a.date_iso));
+    const candidates = rows.filter(r=>dayOK(r?.date_iso) && r.date_iso <= today() && (!day || day===r.date_iso)).sort((a,b)=>b.date_iso.localeCompare(a.date_iso));
     if (!candidates.length) fail('没有已发布的复盘');
     const row = candidates[0];
     if (candidates.filter(r=>r.date_iso === row.date_iso).length !== 1) fail('最新日期存在重复目录');

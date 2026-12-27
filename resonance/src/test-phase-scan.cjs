@@ -1,0 +1,173 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),z=require('node:zlib');
+const lib=['model','relay','cycle','theme-risk','phase-scan'].map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n');
+const {Three,Ten,Model,Relay,Cycle,ThemeRisk,PhaseScan}=new Function(lib+
+  ';return {Three,Ten,Model,Relay,Cycle,ThemeRisk,PhaseScan}')();
+const title='华为算力',day='2026-12-22';
+const trio=[['000158','常山北明'],['002261','拓维信息'],['600410','华胜天成']]
+ .map(([code,name])=>({code,name,priority:'leader'}));
+const others=Array.from({length:4},(_,j)=>({code:String(601120+j),name:'后排'+j,role:'后排'}));
+const group=trio.concat(others);
+const kinds=x=>x.events.map(e=>e.kind);
+function evaluate(s,stocks,{tape,clock=Three,lock=false,prior=false,pressure,alter}={}){
+ const m=Three.compile(s,false,false,tape,[{title,stocks}]);
+ const end=clock.index(m.latest,true),f=Relay.compile(m,clock,new Map(),end);
+ const cycle=Cycle.compile(m,s,f,clock,end),theme=ThemeRisk.compile(m,f);
+ if(pressure)theme.groups.get(title).states=Array(m.end+1).fill([{kind:pressure}]);
+ if(alter)for(const state of cycle.groups.get(title).states)alter(state);
+ const result=PhaseScan.compile(m,f,cycle,theme,{
+   locked:(name,i)=>name===title&&(typeof lock==='function'?lock(i):lock),
+   priorSplit:name=>name===title&&prior
+ });
+ return {events:result.events,states:result.groups.get(title).states}
+}
+// Synthetic ticks exercise the detector, not claims about a past session.
+function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}={}){
+ const lines={};
+ for(const [j,r] of stocks.entries()){
+   const frames3=[],delays3=[],p=[];
+   for(let i=0;i<=end;i++){
+     const v=price(j,i);
+     if(minute){if(i%20===0)p[i/20]=v;continue}
+     frames3[start+i]=v;
+     delays3[start+i]=i?typeof delay==='function'?delay(j,i):delay:0
+   }
+   lines[r.code]={frames3,delays3,base:10,up:11,down:9,p}
+ }
+ const asof=Three.hms(Three.at(start+end)-(typeof delay==='number'?delay:0));
+ return evaluate({day,asof,stamp:asof.slice(0,5),up:[],yest:[],down:[],lines},stocks,opts)
+}
+{
+ const surge=(j,i)=>i<6?10:[10.14,10.11,10.09][j];
+ const x=sample(surge);
+ assert.deepEqual(kinds(x),['题材启动']);
+ assert.equal(x.events[0].time,'09:30:18');
+ assert.deepEqual(x.events[0].leaders.map(r=>r.name),trio.map(r=>r.name));
+ assert.match(x.events[0].reason,/三核心共振，后排未覆盖/);
+ assert.deepEqual(kinds(sample((j,i)=>j===2?null:surge(j,i))),[]);
+ assert.deepEqual(kinds(sample((j,i)=>j===2?10:surge(j,i))),[]);
+ assert.deepEqual(kinds(sample((j,i)=>j===0?surge(j,i):10)),[]);
+ assert.deepEqual(kinds(sample(surge,{minute:true,end:80})),[]);
+ const reversed=sample((j,i)=>surge(2-j,i));
+ assert.equal(reversed.events[0].focus,trio[2].code);
+ const renamed=trio.map((r,j)=>({...r,name:'变更'+j,code:String(604300+j)}));
+ assert.deepEqual(sample(surge,{stocks:renamed}).events[0].leaders.map(r=>r.name),renamed.map(r=>r.name));
+ assert.deepEqual(kinds(sample(surge,{stocks:trio.map(r=>({...r,core:false}))})),[]);
+}
+{
+ const gap=j=>[10.2,10.18,10.15][j];
+ assert.deepEqual(kinds(sample(gap)),['题材启动'],'a gap alone is not a return');
+ const x=sample(gap,{prior:true});
+ assert.deepEqual(kinds(x),['回流启动','强回流']);
+ assert.deepEqual(x.events.map(e=>e.time),['09:30:00','09:30:09']);
+ assert.match(x.events[0].reason,/前日分歧/);
+ assert.deepEqual(kinds(sample((j,i)=>i===2&&j===2?null:gap(j),{prior:true})),['回流启动']);
+ assert.deepEqual(kinds(sample((j,i)=>i<2?gap(j):10,{prior:true})),['回流启动']);
+ assert.deepEqual(kinds(sample(gap,{prior:true,lock:true})),[]);
+}
+{
+ const turnaround=(j,i)=>i<2?9.83:[10.15,10.12,10.08][j];
+ const x=sample(turnaround);
+ assert.deepEqual(kinds(x),['回流启动','强回流']);
+ assert.equal(x.events[0].time,'09:30:06');
+ assert.deepEqual(kinds(sample((j,i)=>i<2?9.7:9.85)),['水下修复'],'a bounce still below water cannot confirm');
+ const crossing=sample((j,i)=>i<2?9.7:i<6?9.85:10.12);
+ assert.deepEqual(kinds(crossing),['水下修复','回流启动','强回流']);
+ assert.deepEqual(crossing.events.map(e=>e.time),['09:30:06','09:30:18','09:30:27']);
+ for(const positive of [1,2]){
+   const broad=sample((j,i)=>i<2?9.7:j<positive?10.04:9.85);
+   assert.equal(kinds(broad).includes('强回流'),positive===2);
+ }
+ for(const clock of [Model,Ten])assert.deepEqual(sample(turnaround,{clock}).events,x.events);
+ for(const end of [0,1,2,3,4,5,6,10,23]){
+   const prefix=sample(turnaround,{end});
+   assert.deepEqual(prefix.events,x.events.filter(e=>e.i<=end),'no future confirmation '+end);
+   assert.deepEqual(prefix.states[end],x.states[end])
+ }
+ for(const pressure of ['疑似假修复','疑似分流','孤立拉升','退潮加速'])
+   assert.deepEqual(kinds(sample(turnaround,{pressure})),[]);
+ for(const alter of [a=>a.level=1,a=>a.level=2,a=>a.quality.warning=true,a=>a.quality.allBroken=true,
+   a=>a.quality.unknown=[{}],a=>a.checks[0].risk=true])
+   assert.deepEqual(kinds(sample(turnaround,{alter})),[]);
+ assert.deepEqual(kinds(sample(turnaround,{lock:i=>i>=3})),['回流启动']);
+ assert.deepEqual(kinds(sample((j,i)=>i===2&&j===0?null:turnaround(j,i),{end:2})),[]);
+}
+{
+ const rotate=(j,i)=>i<6?10:i<8?(j===0?10.11:j>=3?9.94:10):
+   [10.25,10.12,10.1,10.03,10.02,10.01,10.01][j];
+ const x=sample(rotate,{stocks:group});
+ assert.deepEqual(kinds(x),['题材分歧','回流启动','强回流']);
+ assert.deepEqual(x.events.map(e=>e.time),['09:30:18','09:30:24','09:30:33']);
+ assert.match(x.events[0].reason,/4 只走弱/);
+ assert.match(x.events[1].reason,/后排 4\/4/);
+ assert.deepEqual(x.events[1].leaders.map(r=>r.name),trio.map(r=>r.name));
+ assert.deepEqual(kinds(sample(rotate,{stocks:group,lock:true})),['题材分歧']);
+ const second=sample((j,i)=>i<12?rotate(j,i):j===0?10.41:j>=3?9.89:rotate(j,i),{stocks:group,end:12});
+ assert.deepEqual(kinds(second),['题材分歧','回流启动','强回流','题材分歧'],'do not silence a new split after a recovery');
+ const missing=sample((j,i)=>i===7?null:rotate(j,i),{stocks:group,end:7});
+ assert(missing.states[7]?.unknown);
+ const partial=sample((j,i)=>j===6?null:rotate(j,i),{stocks:group});
+ assert(!kinds(partial).includes('强回流'));
+ const late=sample(rotate,{stocks:group,delay:2});
+ assert.deepEqual(late.events.map(e=>e.time),['09:30:16','09:30:22','09:30:31']);
+ const stagger=sample(rotate,{stocks:group,delay:j=>j%3});
+ assert.equal(stagger.events[0].time,'09:30:18');
+ assert.equal(stagger.events.at(-1).time,'09:30:36','each participant must complete its hold');
+ const pause=sample((j,i)=>i===7||i===8?null:i<7?10:10.12,{stocks:group});
+ assert.deepEqual(kinds(pause),[],'no rise spanning an outage');
+ const lunch=sample((j,i)=>i<7?10:10.12,{stocks:group,start:Three.mid-6});
+ assert.deepEqual(kinds(lunch),[],'no rise measured across lunch');
+ const noRear=sample((j,i)=>j<3&&i>=7?10.12:10,{stocks:group});
+ assert.deepEqual(kinds(noRear),[],'when rear exists it must actually participate');
+ const noise=sample((j,i)=>10+Math.round(3*Math.sin(i*.1+j))/100,{stocks:group,end:350});
+ assert.deepEqual(kinds(noise),[],'minor opposite oscillations are not genuine divergence');
+}
+{
+ // Dated exchange open and close checkpoints from the review's daily
+ // promotionFeedbackQuotes on 2026-12-03. No intraday path is imputed.
+ const quotes=[[20.33,22.36,22.36,22.36],[30.7,30,30.88,33.77],[26.18,25,25,28.8]];
+ for(const j of [1,2]){
+   const asof=j===1?'09:30:00':'15:00:00',lines={};
+   for(const [k,r] of trio.entries()){
+     const [base,,,up]=quotes[k],frames3=[];
+     frames3[Three.index(asof)]=quotes[k][j];
+     lines[r.code]={base,up,frames3}
+   }
+   const result=evaluate({day:'2026-12-03',stamp:asof.slice(0,5),asof,lines,up:[],down:[],yest:[]},trio);
+   assert.deepEqual(kinds(result),['题材分歧']);
+   assert.equal(result.events[0].time,asof);
+   assert.match(result.events[0].reason,/核心强弱分化.*常山北明.*华胜天成/);
+ }
+ const wide=sample((j,i)=>[10.9,10.02,9.55][j],{end:350});
+ assert.deepEqual(kinds(wide),['题材分歧'],'a prolonged split must not keep chiming');
+ assert.equal(wide.states.at(-1).kind,'题材分歧');
+}
+{
+ // The 8 December open was broadly weak. With only the two actual
+ // endpoints we cannot infer intraday timing. Synthetic intermediate
+ // observations below model a rapid rebound, not a historical replay.
+ const prices=[[23.72,23.50,25.00],[33,31.89,35.56],[28.49,28.02,29.77]];
+ function run(withFeed){
+   const lines={};
+   for(const [j,r] of trio.entries()){
+     const [base,open,close]=prices[j],frames3=[open];
+     if(withFeed)for(let i=1;i<=12;i++)frames3[i]=i<6?open:Number((base*1.01).toFixed(2));
+     else frames3[Three.last]=close;
+     lines[r.code]={base,open,frames3,up:Math.round(base*110)/100,down:Math.round(base*90)/100}
+   }
+   const asof=withFeed?'09:30:36':'15:00:00';
+   return evaluate({day:'2026-12-08',stamp:asof.slice(0,5),asof,lines,up:[],down:[],yest:[]},trio)
+ }
+ assert.deepEqual(kinds(run(false)),[],'open and close are insufficient to time the launch');
+ assert.deepEqual(kinds(run(true)),['回流启动','强回流']);
+}
+{
+ const file=path.join(__dirname,'..','history',day+'.json.gz');
+ const {session,tape}=JSON.parse(z.gunzipSync(fs.readFileSync(file)));
+ const ids=trio.map(r=>r.code);
+ assert(ids.slice(0,2).every(c=>tape.stocks[c]?.length>0));
+ // Exercise the two-out-of-three case even if the archive later fills in.
+ const partial={...tape,stocks:{...tape.stocks}};
+ delete partial.stocks[ids[2]];
+ assert.deepEqual(kinds(evaluate(session,trio,{tape:partial})),[]);
+}
+console.log('Three-core launch, divergence, return, nine-second breadth, incomplete tape, lock and replay passed.');

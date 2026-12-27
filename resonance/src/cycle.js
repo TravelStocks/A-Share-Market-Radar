@@ -99,7 +99,7 @@ const Cycle=(()=>{
      return previous
    }
  }
- function scan(title,rows,cores,market,s){
+ function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
    const yesterday=!!(s.prevDay&&s.prevDay<s.day&&market.hasYesterday);
    const rear=rows.filter(r=>!ids.has(r.code)&&!market.memberships.get(r.code)?.[1]);
@@ -112,7 +112,15 @@ const Cycle=(()=>{
    }):[];
    const ordered=candidates.filter(x=>Number.isFinite(x.at)).sort((a,b)=>a.at-b.at);
    const qualityAt=boardQuality(ordered,market);
-   const track=cores.map(r=>tracker(r,market,s));
+   // A former leader can remain on the downside watch while playing no
+   // part in selecting rebound leaders. Honour explicit manual exclusions.
+   const monitors=cores.concat(rows.filter(r=>r.priority==='risk'&&r.core!==false&&!ids.has(r.code)));
+   const track=monitors.map(r=>tracker(r,market,s));
+   const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
+   const prior=policy.lock?.day===s.day?policy.lock:null;
+   let lock=null,retreat=null,clearAt=null;
+   const lastTouch=new Map();
+   for(const e of market.events)if(e.kind==='跌停'||e.kind==='再跌停')lastTouch.set(e.i+'/'+e.c,e.time);
    let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
    const end=seconds(market.latest);
    for(let i=0;i<=market.end;i++){
@@ -142,27 +150,59 @@ const Cycle=(()=>{
      else if(t>=cutoff&&ready)absent=true;
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
-     const level=Number(active.length>0)+Number(absent);
+     const lockBefore=lock;
+     if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
+     if(!lock&&late){
+       const hit=active.find(c=>!states[i-1]?.checks.some(old=>old.code===c.code&&old.risk)||
+         lastTouch.has(i+'/'+c.code));
+       if(hit){
+         lock={day:s.day,time:lastTouch.get(i+'/'+hit.code)||stamp(t),name:hit.name,code:hit.code,stage:policy.stage};
+         options?.remember?.(title,lock)
+       }
+     }
+     const level=lock?2:Number(active.length>0)+Number(absent);
+     const previousRetreat=retreat;
+     if(active.length||retreat){
+       const valid=rows.filter(r=>r.p[i]>0&&r.bucket[i]>=(i>Three.mid?46800:34200)&&
+         (r.history||r.quality[i]===2&&t-r.bucket[i]<=3));
+       const deep=valid.filter(r=>r.v[i]<=-5+1e-8),red=valid.filter(r=>r.v[i]<0);
+       const lead=active.find(c=>c.known&&c.sealed&&deep.some(r=>r.code===c.code));
+       const enough=valid.length>=3&&valid.length*3>=rows.length*2;
+       const hit=lead&&enough&&deep.length>=3&&red.length*2>valid.length;
+       if(hit){
+         const reason=lead.name+'跌停 · '+deep.length+'/'+valid.length+' 只深水（'+deep.map(r=>r.name).join('、')+'）';
+         retreat={since:retreat?.since||stamp(t),focus:lead.code,reason,unknown:false};clearAt=null
+       }else if(retreat){
+         const unknown=!enough||active.some(c=>!c.known)||valid.length<rows.length&&deep.length+rows.length-valid.length>=3&&!!active.length;
+         if(unknown||i===Three.mid+1)clearAt=null;
+         if(!unknown)clearAt??=t;
+         if(clearAt!=null&&t-clearAt>=15)retreat=null;
+         else retreat={...retreat,unknown}
+       }
+     }
      const quality=qualityAt(firsts,i,t);
      const relay=quality.sealed.length>0&&!quality.unknown.length&&!quality.warning&&
        firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
      const fading=repaired.some(c=>c.known&&!c.above);
-     const returning=level===0&&allKnown&&relay&&repaired.length>0&&!fading;
-     const label=level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
+     const returning=!retreat&&level===0&&allKnown&&relay&&repaired.length>0&&!fading;
+     const label=lock?'周期禁做':level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
        quality.allBroken?'后排全炸':quality.warning?'首板集体炸板':quality.unknown.length?'首板封板待核':
        returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!ready?'首板待核':
        relay?'首板接力':repaired.length?'核心修复':firsts.length?'后排首板':'观察中';
      const names=active.map(c=>c.name).join('、');
-     const reason=[names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
+     const reason=[lock&&(lock.stage==='range'?'高位震荡':'退潮期')+' · '+lock.time+' '+lock.name+'触跌停，当日禁做，下一交易日重评',
+       names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
-     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown};
+     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat};
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
+     if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,t,{severity:4});
+     if(lock&&!lockBefore)note('周期禁做',reason,lock.code,seconds(lock.time),{severity:4});
      const key=active.map(c=>c.code).join('/')+'|'+absent;
-     if(level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){
+     if(!lock&&level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){
        note(label,reason,active[0]?.code)
      }else if(!level){
        if(returning&&!wasReturn)note('回流观察','核心撬板修复 · 组内后排首板接力',repaired[0].code);
@@ -175,12 +215,12 @@ const Cycle=(()=>{
      if(!quality.unknown.length||quality.warning)wasRelay=relay;
      if(returning||level||quality.warning||quality.allBroken)wasReturn=returning
    }
-   return {states,events,cores,rear,yesterday}
+   return {states,events,cores,monitors,rear,yesterday,policy}
  }
- function compile(market,s,flows,clock,end){
+ function compile(market,s,flows,clock,end,options){
    const groups=new Map(),events=[];
    for(const [title,sets] of market.groups){
-     const g=scan(title,sets[3],flows.groups.get(title).cores,market,s);
+     const g=scan(title,sets[3],flows.groups.get(title).cores,market,s,options);
      for(const e of g.events){e.i=Math.min(end,clock.index(e.time,true));events.push(e)}
      groups.set(title,g)
    }

@@ -68,7 +68,8 @@ const HotCore=(()=>{
  }
  function draw(){
    const state=records?.states[top],stocks=snapshot?.stocks||[];
-   const stamp=snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+' 采集':
+   const later=historical&&snapshot&&snapshot.asof>Three.seconds(timeLabel(top));
+   const stamp=snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+(later?' 补采榜':' 采集'):
      loading?'读取榜单…':historical?'当日无榜单':'暂未取到榜单';
    $('hotStamp').textContent=stamp;
    $('hotToggle').title=snapshot?snapshot.day+' '+snapshot.asof+' 北京时间采集，每天 09:15 更新':'每天北京时间 09:15 更新';

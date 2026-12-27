@@ -1,6 +1,6 @@
 // Integration of the actual three-second signal engine and delivery queue.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const code=['model','relay','cycle','position-risk','theme-risk','risk-link','risk-watch','spotlight']
+const code=['model','relay','cycle','position-risk','theme-risk','phase-scan','risk-link','risk-watch','spotlight']
  .map(f=>fs.readFileSync(path.join(__dirname,f+'.js'),'utf8')).join('\n');
 const rig=()=>new Function(code+`
  let historical=null,seek=null,reviewMode=true,info={network:true},s,max,timeline=Three,times=Three.times;

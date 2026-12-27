@@ -77,7 +77,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await seek(299);assert.match(await bar(),/仓位＜2成/);
   await seek(300);assert.match(await bar(),/整组禁做/);
   await seek(330);assert.match(await bar(),/整组禁做/);
-  await seek(331);assert.match(await bar(),/仓位＜2成/);
+  await seek(331);assert.match(await bar(),/整组禁做/,'二六三仍在跌停，神州信息修复不能解除整组纪律');
   await seek(388);assert.match(await bar(),/整组禁做/);
   await snap('.chartWorkspace','dated');
   for(const width of [1440,1161,961,780,540,390,320]){

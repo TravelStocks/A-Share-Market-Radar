@@ -53,6 +53,7 @@ const Guard=(()=>{
          const missing=a.checks.filter(c=>!c.known).map(c=>c.name);
          if(missing.length)checks.push(area+' · 核心报价待核（'+missing.join('、')+'）');
          if(time>=Cycle.cutoff&&!a.firsts.length&&!a.ready)checks.push(area+' · 后排首板待核')
+         if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown)
        }
        if(!a?.level)continue;
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);

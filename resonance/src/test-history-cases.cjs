@@ -1,0 +1,80 @@
+// Re-run the production detectors against every dated archive. Requiring
+// historical phase labels is a controlled scenario, never a claim about the
+// user's discretionary classification of that day.
+const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib'),assert=require('node:assert/strict');
+const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8'),data=f=>JSON.parse(read(f));
+const code=['model','relay','discipline','cycle','theme-risk','phase-scan','review-source'].map(f=>read(f+'.js')).join('\n');
+const mem=new Map(),localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+const names=data('stock-names.json'),seed=data('review-seed.json'),reviews=data('review-history.json');
+const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,ReviewSource}=new Function('localStorage','STOCK_NAMES','Date',code+
+  ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,ReviewSource}')(localStorage,names,class extends Date{static now(){return Date.parse('2099-01-01')}});
+const focus=['000158','002261','600410','002467'],cases=[];
+const days=data('../history/index.json');
+for(const item of days){
+ const {day,prevDay}=item;
+ const {session:s,tape}=JSON.parse(z.gunzipSync(fs.readFileSync(path.join(__dirname,'../history',day+'.json.gz'))));
+ assert.equal(s.day,day);assert.equal(tape.day,day);
+ const roster=prevDay===seed.day?seed:reviews[prevDay];
+ if(roster)assert(ReviewSource.valid(roster),prevDay);
+ const groups=Discipline.roster(roster?.groups||[],names).map(g=>({...g,stocks:g.stocks.filter(p=>!/^(30|68)/.test(p.code))}));
+ const trades=ReviewSource.plans(roster,names).filter(p=>(!p.executionDay||p.executionDay===day)&&!/^(30|68)/.test(p.code));
+ const status=focus.map(c=>tape.stocks[c]?.length?'tape':s.lines[c]?'minute':'none');
+ assert.deepEqual(item.focus,Object.fromEntries(focus.map((c,i)=>[c,status[i]])));
+ const m=Three.compile(s,false,false,tape,groups,trades),flows=Relay.compile(m,Three,new Map(trades.map(p=>[p.code,p])),m.end);
+ const hw=groups.find(g=>g.stocks.some(p=>p.priority==='leader')).title;
+ const normal=Cycle.compile(m,s,flows,Three,m.end);
+ const phases=PhaseScan.compile(m,flows,normal,ThemeRisk.compile(m,flows));
+ const trio=phases.groups.get(hw).events;
+ if(status.slice(0,3).some(x=>x!=='tape'))assert.equal(trio.length,0,'No reconstructed ticks '+day);
+ const events=normal.events.filter(e=>e.theme.includes('量子')&&['集体退潮','题材退潮','核心跌停'].includes(e.kind));
+ const hits=focus.map(c=>{
+   const line=s.lines[c];if(!line?.down)return null;
+   const row=m.byCode.get(c);
+   if(!row)return null;
+   return row.raw.find(q=>Three.eq(q.price,line.down))?.time||null
+ });
+ const lockTimes=[];
+ for(const stage of ['range','fall']){
+   const opts={read:title=>({stage:title===hw?stage:''})};
+   const late=Cycle.compile(m,s,flows,Three,m.end,opts),states=late.groups.get(hw).states;
+   const first=states.findIndex(x=>x.lock);
+   if(first>=0){
+     assert(!states.slice(0,first).some(x=>x.lock));
+     assert(states.slice(first).every(x=>x.level===2&&x.lock&&!x.returning),'day lock '+day);
+     lockTimes.push(states[first].lock.time);
+     const after=PhaseScan.compile(m,flows,late,ThemeRisk.compile(m,flows)).groups.get(hw);
+     assert(!after.events.some(x=>x.i>=first&&x.kind!=='题材分歧'));
+   }
+ }
+ if(day==='2026-12-22'){
+   assert.equal(hits[3],'09:32:03');
+   assert(events.some(e=>e.time==='09:32:03'&&e.kind==='集体退潮'&&e.focus==='002467'&&e.level===1));
+   assert(events.some(e=>e.time==='09:45:00'&&e.kind==='题材退潮'&&e.level===2));
+   assert.equal(hits[0],'13:02:57');
+   assert.equal(lockTimes.length,2)
+ }
+ if(day==='2026-12-25'){
+   assert.deepEqual(status,['tape','tape','tape','tape']);
+   assert.equal(hits[0],'14:16:42');assert.deepEqual(lockTimes,['14:16:42','14:16:42'])
+   assert.deepEqual(trio.slice(0,3).map(e=>[e.kind,e.time]),[['水下修复','09:34:27'],['回流启动','09:49:48'],['强回流','09:50:06']]);
+   assert(trio.some(e=>e.kind==='题材分歧'&&e.time==='09:53:18'));
+   assert.deepEqual(new Set(trio[2].leaders.map(r=>r.code)),new Set(focus.slice(0,3)));
+   // Assertions below use later observations only for evaluation.
+   // They must never enter the trigger criteria.
+   assert(focus.slice(0,3).every(c=>m.byCode.get(c).p[trio[0].i+20]<m.byCode.get(c).p[trio[0].i]));
+   assert(focus.slice(0,3).every(c=>m.byCode.get(c).p[trio[1].i+20]>m.byCode.get(c).p[trio[1].i]));
+ }
+ const row={day,groups:groups.length,hw,status,hits,lock:lockTimes[0],quantum:events.map(e=>[e.kind,e.time]),
+   signals:trio.map(e=>[e.kind,e.time]),phases:phases.events.map(e=>[e.theme,e.kind,e.time])};
+ cases.push(row);console.log(day,status.join('/'),hits.join('/'),row.lock||'-',JSON.stringify(row.signals),JSON.stringify(row.quantum),row.phases.length)
+}
+const title='华为算力',day='2026-12-25';
+Discipline.set(day,title,false,{stage:'range'});
+Discipline.options(day,false,true).remember(title,{day,time:'14:16:42',code:'000158',stage:'range'});
+Discipline.set(day,title,false,{stage:'rise',lock:null});
+assert.equal(Discipline.get(day,title,false).lock.code,'000158');
+assert.equal(Discipline.get(day,title,true).lock,null);
+assert.equal(Discipline.get('2026-12-28',title,false).lock,null);
+assert.equal(Discipline.get('2026-12-28',title,false).stage,'');
+if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'dated-cases.json'),JSON.stringify(cases,null,2));
+console.log('Dated coverage, replay, limit timestamps, same-day lock, next session and archive isolation passed.');

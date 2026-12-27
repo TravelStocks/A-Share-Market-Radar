@@ -1,17 +1,17 @@
 // The personal interpretation stays separate from the observable two signals.
 const CyclePanel=(()=>{
  let active='',choice={},saved=true;
- const key=()=>JSON.stringify([s.day,theme]);
- const storage=()=> 'theme-radar.cycle.v1.'+active;
+ const key=()=>JSON.stringify([s.day,theme,!!historical]);
  function load(){
    active=key();saved=true;
-   try{choice=JSON.parse(localStorage.getItem(storage()))||{}}catch{choice={}}
-   $('cycleStage').value=choice.stage||'';$('cycleRival').value=choice.rival||''
+   choice=Discipline.get(s.day,theme,!!historical);
+   $('cycleStage').value=choice.stage||'';$('cycleRival').value=choice.rival||'';
+   $('priorSplit').checked=choice.priorSplit
  }
  function change(){
-   choice={stage:$('cycleStage').value,rival:$('cycleRival').value};
-   try{localStorage.setItem(storage(),JSON.stringify(choice));saved=true}catch{saved=false}
-   draw()
+   choice={stage:$('cycleStage').value,rival:$('cycleRival').value,priorSplit:$('priorSplit').checked};
+   saved=Discipline.set(s.day,theme,!!historical,choice);
+   rebuild(s)
  }
  function leaders(g){
    const pick=(role,re)=>g.cores.find(r=>r.positionRole===role)||g.cores.find(r=>!r.positionRole&&re.test(r.role));
@@ -32,10 +32,26 @@ const CyclePanel=(()=>{
  function draw(){
    const bar=$('cycleBar'),dialog=$('cycleDialog');
    bar.hidden=!reviewMode;
+   $('phaseState').hidden=true;
    if(!reviewMode){if(dialog.open)dialog.close();return}
    if(active!==key())load();
    const g=cycle.groups.get(theme),st=cycle.state(theme,top),{level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
+   const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧';
+   const focus=g.monitors.filter(r=>r.priority);
+   if(phase||focus.length||st.retreat||st.lock){
+     const names=st.lock||st.retreat?focus:phase?.leaders||focus;
+     const kind=st.lock?'周期禁做':st.retreat?'集体退潮':phase?.kind||'重点跟踪';
+     const pending=st.retreat?.unknown||phase?.unknown;
+     const note=st.lock?st.reason:st.retreat?st.retreat.reason:phase?.reason||
+       (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
+     const box=$('phaseState');
+     box.hidden=false;box.dataset.tone=st.lock||st.retreat||split?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
+     set('phaseState','<b>'+kind+(pending?' · 待核':'')+'</b>'+
+       '<time>'+esc(st.lock?.time||st.retreat?.since||phase?.since||'')+'</time>'+
+       names.map(r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>').join('')+
+       '<span>'+esc(note)+'</span>')
+   }
    const progressNow=RiskWatch.progress(theme,top),q=st.quality;
    const checkpoint=progressNow&&progressNow.stage&&progressNow.age<progressNow.wait?
      '<span class="followCheck" title="'+esc(progressNow.reason)+'">'+esc(progressNow.name)+' · '+progressNow.stage+' 秒观察　'+
@@ -56,8 +72,8 @@ const CyclePanel=(()=>{
      (q.resealed.length?' · 回封 '+q.resealed.length:'')+(q.unknown.length?' · 待核 '+q.unknown.length:''):'';
    const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
    const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
-   const decision=level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
-     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length?'修复待核':
+   const decision=st.lock?'当日锁定 · 整组禁做':level===2?'退潮 · 整组禁做':level?'超级警惕 · 仓位＜2成':
+     q.allBroken||q.warning?(rising?'核心拉升 · ':'')+st.label:pressure.length||split||st.retreat?'修复待核':
      st.returning||!expanding?st.label:'题材扩散';
    const personal=choice.stage==='fall'?'退潮禁做':choice.stage==='range'?'反弹不追':choice.stage==='shock'?'不做套利':'';
    const reminder=exit?other.name+' · 三进四退出':personal;
@@ -87,16 +103,17 @@ const CyclePanel=(()=>{
    $('cyclePressure').hidden=!pressure.length&&!progressNow&&!q.warning;
    set('cyclePressure',(q.warning?'<div>'+esc(q.reason)+'</div>':'')+(progressNow?'<div>'+esc(progressNow.reason)+'</div>':'')+
      pressure.map(r=>'<div><b>'+r.kind+'　'+esc(r.since)+'</b>　'+esc(r.reason)+(r.unknown?' · 待核':'')+'</div>').join(''));
-   $('cyclePersonal').textContent=pressure.length&&choice.stage!=='fall'&&choice.stage!=='range'?
+   $('cyclePersonal').textContent=st.lock?'核心触跌停，全天禁做，反弹不追。盘中修复或调整阶段均不解除，下一交易日重新评估。':
+     (pressure.length||split||st.retreat)&&choice.stage!=='fall'&&choice.stage!=='range'?
      '价格联动仍有风险，先核对核心和后排。手动选择的题材阶段和分流判断保留。':explain(st);
-   $('cycleSave').textContent=saved?'阶段和资金分流按交易日、题材保存在本浏览器。角色在「管理个股」设置，沿用至同名题材。':'存储不可用，本次修改仅在当前页面有效。'
+   $('cycleSave').textContent=saved?(historical?'档案演练单独保存，不影响实盘。':'阶段、前日分歧和禁做仅在本浏览器的本交易日生效。'):'存储不可用，本次修改仅在当前页面有效。'
  }
  function init(){
    const dialog=$('cycleDialog');
    $('cycleBar').onclick=()=>{stop();dialog.showModal();draw();dialog.scrollTop=0};
    $('cycleManage').onclick=()=>{dialog.close();$('manage').click()};
    $('closeCycle').onclick=()=>dialog.close();
-   $('cycleStage').onchange=$('cycleRival').onchange=change
+   $('cycleStage').onchange=$('cycleRival').onchange=$('priorSplit').onchange=change;
  }
  return {draw,init}
 })();

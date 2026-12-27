@@ -10,7 +10,7 @@ const RiskReport=(()=>{
    const {market,plans,flows}=input;
    const people=[...plans.values()];
    data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
-     ['核心',unique([...flows.groups.values()].flatMap(g=>g.cores))]];
+     ['核心',unique([...data.cycle.groups.values()].flatMap(g=>g.monitors))]];
    data.roster=unique([...data.pools.flatMap(x=>x[1]),...[...market.groups.values()].flatMap(g=>g[3])]);
    const session=s.day+'/'+!!historical;
    if(key!==session){key=session;stale.clear();waiting.clear();saved=null}
@@ -76,7 +76,19 @@ const RiskReport=(()=>{
  const ratio=(n,d)=>d?n+'/'+d:'—';
  const line=(label,val,alarm=false)=>'<div class="reportLine'+(alarm?' incomplete':'')+'"><span>'+esc(label)+'</span><b>'+esc(val)+'</b></div>';
  function feed(){
-   return '<p>持仓、交易计划与核心按代码分别核对。交易中以个股报价为准，超过 6 秒待核，满 15 秒单独提醒。午休和非交易时段不报停更。</p>'+
+   const metrics=FastRisk.stats();
+   const timer=x=>x==null?'未测':(x/1000).toFixed(2)+' 秒';
+   const cover=historical?.source==='cloud'?'<h3>重点股 · 档案覆盖</h3>'+
+     ['000158','002261','600410','002467'].map(c=>{
+       const tape=!!historical.tape?.stocks[c]?.length;
+       return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
+     }).join(''):'';
+   return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
+     '<p>本页最近 500 条即时风险与题材信号。按行情时标到页面绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足各自判据的报价起算。</p>'+
+     (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 后台、遮挡或未确认上屏','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
+     (metrics.count?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
+     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+'（到达 '+timer(r.input)+'）',timer(r.total),r.total>5000||r.total==null)).join('')))+
+     '<p>持仓、交易计划与核心按代码分别核对。交易中以个股报价为准，超过 6 秒待核，满 15 秒单独提醒。午休和非交易时段不报停更。</p>'+
      health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
        rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
      '<h3>后排首板核查</h3><p>核对日内最高价用于判断是否触板。下方另列当前缺秒级报价的组内股票，含核心。</p>'+
@@ -87,6 +99,7 @@ const RiskReport=(()=>{
  function summary(r){
    const lead=r.lead,fake=r.fake;
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
+     (r.latency?line('5 秒内上屏 / 已测 · 未测 '+r.latency.missing+' 条',r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
      line('急杀后再跌 ≥1%　命中 / 可核',ratio(lead.hits,lead.n))+
@@ -108,7 +121,7 @@ const RiskReport=(()=>{
    if(!health)return;
    const history=tab==='history';
    $('reportDate').textContent=history?'本机汇总 · 最近 60 个交易日':
-     s.day+'　'+health.time+(historical?'　档案回放 · 按当前复盘名单重算':seek!=null?'　风控跟随最新行情':'　最新可用行情');
+     s.day+'　'+health.time+(historical?'　档案回放 · 复盘名单 '+Watch.day:seek!=null?'　风控跟随最新行情':'　最新可用行情');
    const list=history?RiskStats.history():[];
    set('reportContent',history?'<p>当日收盘数据到达时，本页在浏览器保存汇总。回放不写入，个股明细不上传。</p>'+
      (saved===false?'<p class="incomplete">本机存储不可用，本次未保存。</p>':'')+
@@ -127,10 +140,13 @@ const RiskReport=(()=>{
    el.classList.toggle('incomplete',!!(health.gaps||pending));
    set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
      (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
-     (pending?'<span>首板待核 '+pending+' 组</span>':''));
+     (pending?'<span>首板待核 '+pending+' 组</span>':'')+
+     (FastRisk.stats().text?'<span>'+FastRisk.stats().text+'</span>':''));
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
        s.day>Watch.day&&!data.stored){
-     data.stored=true;saved=RiskStats.save(report())
+     data.stored=true;
+     const {met,count,missing}=FastRisk.stats();
+     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing}:null})
    }
    if($('riskReport').open&&tab!=='history')render()
  }

@@ -38,6 +38,7 @@
  <div id="scrim" hidden></div>
  <div class="desk">
    <section id="guard" hidden aria-label="持仓和交易计划风控">
+    <div id="fastLine" role="alert" hidden></div>
     <div class="guardHead">
      <button id="guardToggle" aria-expanded="false" aria-controls="guardRows"><i data-icon="warning"></i><strong>持仓风控</strong><span id="guardCount"></span><i data-icon="chev"></i></button>
      <div id="guardPins"></div>
@@ -82,6 +83,7 @@
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <button id="cycleBar" hidden aria-haspopup="dialog" aria-label="题材纪律与退潮依据"></button>
+    <section id="phaseState" hidden aria-label="分歧与回流跟踪"></section>
     <div class="cards" id="cards"></div>
     <div id="relay" hidden aria-label="核心股与题材跟随"></div>
     <div class="subbar"><div class="subleft"><span id="breadth"></span><span id="strength"></span></div><button id="pin" hidden></button><div class="subright" id="coverage"></div></div>
@@ -189,6 +191,8 @@
    <label>题材阶段<select id="cycleStage"><option value="">待判断</option><option value="rise">主升期</option><option value="shock">主升期 · 外力强制退潮</option><option value="range">高位震荡</option><option value="fall">退潮期</option></select></label>
    <label>资金分流<select id="cycleRival"><option value="">待判断</option><option value="none">未见竞争题材</option><option value="yes">有竞争题材</option></select></label>
   </div>
+  <label class="priorSplit"><input type="checkbox" id="priorSplit"> 已核实上一交易日有分歧</label>
+  <p class="cycleHint">高位震荡或退潮期核心一触跌停，整组当日禁做。即使撬板修复仍锁定，下一交易日重新评估。常规跌停和无首板两项风险独立判断。</p>
   <p id="cyclePersonal"></p><p id="cycleSave" class="cycleHint"></p>
   <div id="cyclePressure" hidden></div>
   <h3>我的交易纪律</h3>

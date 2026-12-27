@@ -17,6 +17,9 @@ const base='https://radar.test/resonance/';
      const day='2026-12-22';
      const time=()=>new Date(Date.now()+8*3600000).toISOString().slice(11,19);
      window.prices={};
+     // Exercise a single-stock floor independently of the new quantum
+     // risk watch. Group escalation is covered in test-resonance-goal.cjs.
+     localStorage.setItem('theme-radar.edits.v1',JSON.stringify([{id:'量子科技',hide:[],add:[],core:{'002467':false}}]));
      const feeds={
        pools:async()=>({day,stamp:time().slice(0,5),up:window.pool||[],down:[]}),
        yesterday:async()=>({day:'2026-12-21',rows:[{code:'002583',name:'海能达',boards:3,tags:['量子科技']}]}),
@@ -76,6 +79,9 @@ const base='https://radar.test/resonance/';
    await tick(3450);assert.equal(await flash.isVisible(),false,'auto dismiss after 8s');
    assert.equal(await $('#riskList [data-risk="limit"][data-stock="002467"]').count(),1,'keep one record after fading');
    assert.equal(await $('#riskList [data-kind="涨超5%"]').count(),0);
+   // Let the simultaneous two-theme divergence and velocity alerts from
+   // these previous moves expire before exercising the isolated board path.
+   await fresh({});await tick(16000);
    await fresh({'002583':11});
    assert((await kinds()).includes('涨停'));
    await verifyStyle('涨停',null,8000);

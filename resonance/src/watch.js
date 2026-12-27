@@ -12,14 +12,20 @@ const Watch = (()=>{
  const eligible=r=>!/^(30|68)/.test(r.code);
  const plans=()=>ReviewSource.plans(source,STOCK_NAMES).filter(eligible);
  const holdings=()=>ReviewSource.holdings(source,STOCK_NAMES).filter(eligible);
+ let liveSource=source,archiveDay='',archiveTicket=0,editsKey=editKey;
  const edits=new Map();
- for(const e of [].concat(read(editKey)||[])){
+ function loadEdits(k){
+ editsKey=k;edits.clear();
+ for(const e of [].concat(read(k)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
    const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&[true,false,'lead','catch'].includes(b)));
    edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c)),core})
  }
- const original=title=>source.groups.find(g=>g.title===title).stocks.filter(eligible);
+ }
+ loadEdits(editKey);
+ const published=()=>Discipline.roster(source.groups,STOCK_NAMES);
+ const original=title=>published().find(g=>g.title===title).stocks.filter(eligible);
  const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[],core:{}};
  function members(title){
    const {add,hide,core}=changes(title);
@@ -27,10 +33,11 @@ const Watch = (()=>{
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
    return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>{
      const role=core[r.code];
-     return {...r,core:typeof role==='string'?true:role,positionRole:typeof role==='string'?role:null}
+     return {...r,core:typeof role==='string'?true:role,positionRole:typeof role==='string'?role:null,
+       priority:role===false?null:r.priority}
    })
  }
- const groups=()=>source.groups.map(({title})=>({title,stocks:members(title)}));
+ const groups=()=>published().map(({title})=>({title,stocks:members(title)}));
  function edit(title,action,stock){
    const e=changes(title);
    if(action==='reset')edits.delete(e.id);
@@ -46,7 +53,7 @@ const Watch = (()=>{
      if(action==='add'&&!fromSource)e.add.push({code:c,name:stock.name});
      if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
    }
-   return write(editKey,[...edits.values()])
+   return write(editsKey,[...edits.values()])
  }
  let busy=false,checked=0;
  function status(text,detail=''){
@@ -56,29 +63,57 @@ const Watch = (()=>{
    $('mobileReview').textContent=date+' 复盘'+(text==='同步失败'?' · 缓存':'');
    $('reviewLink').title=$('mobileReview').title=source.day+' 地利与题材 · 查看题材梯队';
    const btn=$('syncReview');
-   btn.disabled=busy;btn.querySelector('span').textContent=text;
+   btn.disabled=busy||!!archiveDay;btn.querySelector('span').textContent=text;
    btn.classList.toggle('failed',text==='同步失败');
    btn.title=detail||'重新同步最新复盘'
  }
+ function useArchive(record){
+   const ticket=++archiveTicket;
+   const day=record?.session?.prevDay;
+   archiveDay=record?.session.day||'';
+   loadEdits(archiveDay?editKey+'.archive.'+archiveDay:editKey);
+   source=liveSource;
+   if(!record){status(busy?'同步中':'最新名单');return}
+   const prior=[liveSource,REVIEW_SEED,REVIEW_HISTORY[day]].find(r=>r?.day===day&&ReviewSource.valid(r));
+   const show=r=>{
+     if(r)source=r;
+     const label=r?'前日复盘':'名单待核';
+     const detail=label+' '+source.day+(r?'':'，仅按现有名单对照');
+     status(label,detail);
+     record.summary=record.summaryBase+' · '+detail
+   };
+   record.summaryBase=record.summary;
+   show(prior);
+   if(!prior&&day&&day<archiveDay){
+     ReviewSource.latest(day).then(r=>{
+       if(ticket!==archiveTicket||r.day!==day||$('watchEditor').open)return;
+       show(r);$('archiveSummary').textContent=record.summary;
+       updateWatch();rebuild(record.session)
+     }).catch(()=>{})
+   }
+ }
  async function sync(force=false){
+   if(archiveDay)return;
    if(!reviewMode&&(historical||!Model.clock().active)||busy||$('watchEditor').open||!force&&Date.now()-checked<900000)return;
    busy=true;checked=Date.now();status('同步中');
    try{
      const next=await ReviewSource.latest();
+     if(archiveDay){busy=false;checked=0;return}
      if(next.day<source.day)throw Error('复盘目录尚未更新');
      if($('watchEditor').open){
        checked=0;busy=false;status('等待同步');return
      }
      const changed=JSON.stringify(next)!==JSON.stringify(source);
-     source=next;const saved=write(cacheKey,next);
+     source=liveSource=next;const saved=write(cacheKey,next);
      busy=false;status(saved?'已同步':'仅本次',saved?'重新同步最新复盘':'浏览器未保存，下次打开将重新读取');
      if(changed){
-       if(reviewMode&&!next.groups.some(g=>g.title===theme))theme=next.groups[0].title;
+       if(reviewMode&&!published().some(g=>g.title===theme))theme=next.groups[0].title;
        updateWatch();if(s)rebuild(s);
        if(reviewMode)toast('已同步 '+next.day+' 复盘 · '+next.groups.length+' 个题材')
      }
    }catch(err){
-     busy=false;status('同步失败',err.message+'，点击重试。当前名单来自 '+source.day);
+     busy=false;if(archiveDay){checked=0;return}
+     status('同步失败',err.message+'，点击重试。当前名单来自 '+source.day);
      if(force)toast('同步失败，保留 '+source.day+' 复盘名单')
    }
  }
@@ -96,14 +131,15 @@ const Watch = (()=>{
      const relay=flows.state(title,top);
      const state=cycle.state(title,top);
      const pressure=RiskWatch.forChart(title,top);
-     const warning=state.level===2?'退潮 · 禁做':state.level?'仓位＜2成':
-       state.quality.warning||state.quality.allBroken?state.label:pressure[0]?.kind||(state.returning?'回流观察':'');
+     const phase=RiskWatch.phase(title,top);
+     const warning=state.level===2?'退潮 · 禁做':state.retreat?'集体退潮':state.level?'仓位＜2成':
+       state.quality.warning||state.quality.allBroken?state.label:pressure[0]?.kind||phase?.kind||(state.returning?'回流观察':'');
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(warning==='回流观察'?0:1)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
@@ -125,7 +161,7 @@ const Watch = (()=>{
      $('watchTitle').textContent=theme+' · 管理个股';
      $('editCount').textContent='当前 '+stocks.length+' 只 · 已排除 20cm';
      $('resetStocks').disabled=!edits.has(key(theme));
-     set('editStocks',stocks.map(r=>row(r,'remove','移除',r.role)).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
+     set('editStocks',stocks.map(r=>row(r,'remove','移除',r.priority==='risk'?'重点风控':r.priority==='leader'?'重点核心':r.role)).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
      set('editRemoved',removed.length?'<h3>已从本题材移除</h3>'+removed.map(r=>row(r,'add','加回',r.role)).join(''):'')
    }
    async function search(){
@@ -152,7 +188,7 @@ const Watch = (()=>{
      for(const r of [...BUNDLED.up,...BUNDLED.down,...BUNDLED.yest,...s.up,...s.down,...s.yest,
        ...source.groups.flatMap(g=>g.stocks),...groups().flatMap(g=>g.stocks)])catalog.set(r.code,r.name);
      input.value='';search();draw();
-     $('editStatus').textContent='改动仅保存在本浏览器，同名题材下次同步时保留。';
+     $('editStatus').textContent=archiveDay?'演练改动仅用于本日回放，不影响实时名单。':'改动仅保存在本浏览器，同名题材下次同步时保留。';
      dialog.showModal();input.focus()
    };
    const change=(action,r)=>{
@@ -193,7 +229,7 @@ const Watch = (()=>{
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,plans,holdings,railRows,sync,get day(){return source.day},
+ return {init,groups,plans,holdings,railRows,sync,useArchive,get day(){return source.day},
    get holdingDay(){return source.holdingDay||''},
    get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();

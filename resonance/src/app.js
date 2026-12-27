@@ -115,6 +115,7 @@ function refreshWatched(){
  // Keep the review roster subscribed for the independent plan guard when
  // switching to a market chart. Its stocks never enter the market averages.
  const groups=watchGroups||(!historical&&planStocks.length?Watch.groups():[]);
+ stream.urgent(FastRisk.configure(groups,planStocks,HotCore.watch()));
  stream.watch([...HotCore.watch(),...groups.flatMap(g=>g.stocks),...planStocks])
 }
 function switchView(review,init=false){
@@ -227,7 +228,8 @@ function announce(){
  }
  if(!alerts.length)return;
  RiskRail.remember(alerts);
- presentAlerts(alerts)
+ presentAlerts(alerts);
+ FastRisk.announced(alerts)
 }
 function report(p){
  info=p;if(!s)return;
@@ -257,7 +259,7 @@ function rebuild(data){
    if(!reviewMode){flows=cycle=null;return}
    native=timeline===Three?compiled:Three.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);
    flows=Relay.compile(native,timeline,current,max);
-   cycle=Cycle.compile(native,s,flows,timeline,max);
+   cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day));
    return cycle
  });
  GuardPanel.compile(native);
@@ -492,7 +494,7 @@ function renderEvents(groups){
  }
  if(reviewMode&&(scope===2||scope===3||riskOnly)){
    events.push(...PlanMonitor.events.filter(e=>e.i<=top&&e.theme===theme))
-   events.push(...RiskWatch.events.filter(e=>e.i<=top&&(e.theme===theme||e.c&&starts.has(e.c))))
+   events.push(...RiskWatch.events.filter(e=>e.i<=top&&(!riskOnly||signalStyle(e.kind).risk)&&(e.theme===theme||e.c&&starts.has(e.c))))
  }
  const breaks=new Map();
  if(scope!==2&&scope!==6)for(const e of compiled.events){
@@ -593,7 +595,10 @@ function help(){
      '<p><b>退潮预警</b>　计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，都会点名提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指该幅度的回落、跌超 5% 或触板后尚未回封。这些条件用于提醒核查，不能确认退潮。查看其他题材时仍监测计划股所属各组。</p>'+
      '<p><b>核心观察</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端可比至少 3 只且覆盖本组一半，至少三分之二同向，平均变化达到 ±0.50 个百分点，去掉该方向变动最大一只后其余仍平均同向变化至少 0.20 个百分点，才记录同步走强或回落。图中沿用超过 6 秒的旧价不计入可比样本。样本不足不会解除去重，反向信号可以立即触发。</p>'+
-     '<p>复盘日期和行情日期分别显示。历史回放用当前名单查看所选日期的已有档案，缺少的分时留空，名单可能包含事后信息。切换「全市场」可查看原行情标签与全市统计。</p></div>'+window.radarHelp()
+     '<p><b>分歧与回流</b>　比较同一时段内的 3、15、30、60 秒价格。核心与同组个股明显反向或核心强弱分化，提示分歧。至少 3 只且超过半数组员同步走强，核心领涨并有后排参与，才提示启动。核心仍未翻红时单列水下修复。开盘走弱、同步回落或分歧后的启动，先报回流启动。强回流需要连续 9 秒全组有可核数据、至少三分之二走强、多数在昨收之上、无同窗明显走弱，且没有题材风险阻断。仅有三核心时会注明后排未覆盖。</p>'+
+     '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
+     '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。超过 5 秒的报价另标迟到，实测用时见行情完整度。</p>'+
+     '<p>历史回放优先使用上一交易日的复盘。名单待核时只作对照。演练的自选修改与实时名单分开保存。日期列表按个股标明分笔、仅分钟或缺行情，分钟价不能证明精确触发秒数。</p></div>'+window.radarHelp()
  }
  $('notes').insertAdjacentHTML('afterbegin','<div class="note">'+
    '<p><b>行情完整度</b>　持仓、计划和题材核心按个股报价时间独立核查。超过 6 秒待核，满 15 秒提醒停更。实时补到的最近 20 秒内的关联风险只报一次。点右侧停更提示查看缺价名单。</p>'+
@@ -698,11 +703,18 @@ document.addEventListener('keydown',e=>{
    else{stop();seek=null;pin='';render()}
  }
 });
-const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)});
+const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample);
 function viewArchive(record){
+ FastRisk.clear();
  stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;highFirst();
  $('events').scrollTop=0;$('toast').hidden=true;
+ const wasReplay=!!historical;
  historical=record;
+ if(record||wasReplay){
+   Watch.useArchive(record);updateWatch();
+   if(reviewMode&&!watchGroups.some(g=>g.title===theme))theme=watchGroups[0].title;
+   if(!record)Watch.sync()
+ }
  $('backLive').hidden=$('archiveBar').hidden=!record;
  $('refresh').hidden=!!record;
  const fineButton=document.querySelector('[data-step="10"]');
@@ -714,7 +726,12 @@ function viewArchive(record){
  if(record){
    const step=record.three?Three:record.fine?Ten:Model;
    timeline=step;({times,back,index,atLimit}=step);
-   rebuild(record.session)
+   if(reviewMode&&record.focus){
+     const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus));
+     if(target)theme=target.title
+   }
+   rebuild(record.session);
+   if(record.at)jump(index(record.at,true))
  }else{
    timeline=Three;({times,back,index,atLimit}=Three);
    stream.start()

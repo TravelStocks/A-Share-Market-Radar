@@ -65,6 +65,18 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(s['down'], [])
         self.assertEqual(archive.describe(s, {})['total'], 2)
 
+    def test_focus_coverage_is_not_a_market_pool(self):
+        s = session()
+        s['focus'] = list(archive.FOCUS)
+        for code in archive.FOCUS[:2]:
+            s['lines'][code] = dict(base=10, down=9, p=[9]*242)
+        tape = {archive.FOCUS[0]: [[34203, 9]]}
+        archive.include_touches(s, tape)
+        self.assertEqual(s['down'], [])
+        item = archive.describe(s, tape)
+        self.assertEqual(item['total'], 5)
+        self.assertEqual(list(item['focus'].values()), ['tape','minute','none','none'])
+
     @patch('close_archive.request')
     def test_crosscheck_fallback(self, request):
         zt = dict(c=CODE, n='首开股份', p=3200, lbc=3, hybk='房地产')

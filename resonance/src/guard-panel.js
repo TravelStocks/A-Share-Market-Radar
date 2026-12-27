@@ -11,7 +11,7 @@ const GuardPanel=(()=>{
      // Never use the full-market pools as a substitute for a review theme.
      native=Three.compile(s,false,false,historical?historical.tape:TRADE_TAPE,Watch.groups(),planStocks);
      nativeFlows=Relay.compile(native,Three,plans,native.end);
-     fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end)
+     fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end,Discipline.options(s.day,!!historical,s.day===Model.clock().day))
    }
    if(!plans.size){
      items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle);return
