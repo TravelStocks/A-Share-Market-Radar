@@ -15,6 +15,7 @@ const PhaseScan=(()=>{
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
    let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
    let barrier=-1,warning=null,rising=null,rearRisk=null;
+   const dispersed=(best,worst,lagging)=>best>=3-eps&&best-worst>=6-eps&&lagging>=Math.ceil(c/3);
    // A complete trade tape stores changes only. A minute bar or a price
    // extended for drawing must never fill in for a missing observation.
    function observe(i,start){
@@ -49,7 +50,7 @@ const PhaseScan=(()=>{
      }
      // A sealed leader can stay flat for hours while the other anchors
      // diverge. A wide cross-sectional split requires losses as well as gains.
-     const spread=best>=3-eps&&best-worst>=6-eps&&lagging>=Math.ceil(c/3);
+     const spread=dispersed(best,worst,lagging);
      return {enough:fresh&&count>=confirmed&&coreCount===c,full:complete&&count===n,green,corePositive,deep,missingMonitor,latest,earliest,spread}
    }
    // Negative k is exclusively the previous close. Only use it for an
@@ -101,7 +102,7 @@ const PhaseScan=(()=>{
      if(f.green*2<=n)return '仅 '+f.green+'/'+n+' 只高于昨收，需过半';
      return '广度守稳 '+Math.max(0,f.earliest-(ready??f.latest))+'/'+hold+' 秒'
    }
-   function describe(kind,a,since,why,f,ready){
+   function describe(kind,a,since,why,f,ready,frame){
      const bad=kind===split;
      const leaders=[];
      for(const {r,core,rate,monitor} of tracks){
@@ -120,7 +121,11 @@ const PhaseScan=(()=>{
        kind===returning?pending(a,f,ready)+' · ':'';
      // A risk can be visible with one anchor up to three seconds behind.
      // Identify these prices so a staggered comparison isn't read as simultaneous.
-     const lag=bad?tracks.filter(x=>x.ok&&x.held&&x.core).map(x=>x.r.name+' '+Three.hms(x.last)):[];
+     const lag=[];
+     if(bad)for(const [j,x] of tracks.entries()){
+       const q=frame?frame[j]:x;
+       if(x.core&&q.ok&&(frame?q.last<Three.toSec(since):q.held))lag.push(x.r.name+' '+Three.hms(q.last))
+     }
      const reason=(lag.length?'沿用上次报价 '+lag.join('、')+'，等待更新 · ':'')+stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
        (bad?a.down+' 只走弱':support);
      return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false,recovering}
@@ -192,33 +197,62 @@ const PhaseScan=(()=>{
        leaders.map(x=>x.name+' '+x.rate.toFixed(2)+'%').join('、');
      return {kind:split,reason,leaders,focus:leaders[0].code,unknown:false,since:Three.hms(at)}
    }
-   // Two different lows in the same chart cell need not be simultaneous.
-   // Inspect the group at each earlier observation, before updating peaks
-   // with the final prices. This path can veto strength, never create it.
-   function between(i){
-     if(!rising||!tracks.some(x=>x.r.extra?.has(i)))return;
-     const times=new Set();
-     for(const {r} of tracks){
-       if(r.quality[i]===2||r.history&&r.bucket[i]>Three.at(i-1))times.add(r.bucket[i]);
-       for(const [t] of r.extra?.get(i)?.points||[])times.add(t)
+   function rolling(i,start,frame){
+     let previous=-1;
+     for(const span of windows){
+       const k=Math.max(start,i-span);
+       if(k===i||k===previous||wave&&k<wave.i)break;
+       previous=k;
+       const x=compare(i,k,frame);
+       if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))return x
      }
-     const ordered=[...times].sort((a,b)=>a-b);
-     ordered.pop();
-     const book=rising.peaks.map(b=>({...b}));
-     for(const at of ordered){
-       let green=0,positive=false,known=0;
-       const frame=tracks.map(({r,core},idx)=>{
-         const q=Three.observedAt(r,i,at);
-         if(!q)return {ok:false};
-         known++;
-         if(q.price>r.base){green++;if(core)positive=true}
+   }
+   function snapshot(i,at,book){
+     let green=0,positive=false,known=0,coreCount=0,best=-Infinity,worst=Infinity,lagging=0;
+     const frame=tracks.map(({r,core},idx)=>{
+       const q=r.base>0&&Three.observedAt(r,i,at);
+       if(!q)return {ok:false};
+       known++;
+       if(q.price>r.base){green++;if(core)positive=true}
+       if(core){
+         coreCount++;
+         const v=Three.pct(q.price,r.base);
+         best=Math.max(best,v);worst=Math.min(worst,v);
+         if(v<=-2+eps)lagging++
+       }
+       if(book){
          const b=book[idx];
-         b.peak=Math.max(b.peak,q.price);b.lost=Relay.gaveBack(q.price,b.base,b.peak);
-         return {ok:true,...q}
-       });
-       if(known<confirmed||tracks.some((x,j)=>x.core&&!frame[j].ok))continue;
-       const risk=rearSplit(i,book,frame);
+         b.peak=Math.max(b.peak,q.price);b.lost=Relay.gaveBack(q.price,b.base,b.peak)
+       }
+       return {ok:true,...q}
+     });
+     return {frame,green,positive,known,enough:known>=confirmed&&coreCount===c,spread:dispersed(best,worst,lagging)}
+   }
+   // Two different lows in the same chart cell need not be simultaneous.
+   // Inspect each earlier observation before updating peaks with closing
+   // prices. This path can veto strength, never create it.
+   function between(i,start,now){
+     if(i===start||now<=Three.at(i)-2)return;
+     const ordered=Relay.moments(rows,i,now);
+     if(ordered.length===1)return;
+     ordered.pop();
+     const book=rising?.peaks.map(b=>({...b}));
+     for(const at of ordered){
+       const {frame,green,positive,known,enough,spread}=snapshot(i,at,book);
+       if(!enough)continue;
+       const risk=book&&rearSplit(i,book,frame);
        if(risk)return risk;
+       // The first split can precede any rising wave. Only use prices
+       // known at this instant, never independent highs and lows.
+       let signal=spread||!opened&&at<=34206?compare(i,-1,frame):null;
+       if(!spread&&!signal?.rise&&!signal?.fall&&!signal?.clash)signal=rolling(i,start,frame);
+       if(spread||signal?.clash){
+         // A shifted comparison baseline alone must not restart the
+         // calm clock when an unrelated symbol refreshes mid-cell.
+         const hit=describe(split,signal,Three.hms(at),spread?'核心强弱分化':'核心与同组个股分化',null,null,frame);
+         const prev=snapshot(i,at-1);
+         if(!prev.enough||!(spread?prev.spread:compare(i,signal.k,prev.frame).clash))return hit
+       }
        if(wave&&known===n){
          const a=compare(i,wave.k,frame);
          const lost=supported(a,book);
@@ -323,7 +357,7 @@ const PhaseScan=(()=>{
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
-     const inside=between(i);
+     const inside=between(i,start,t);
      const turn=rising?reversal(i):null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
@@ -334,7 +368,7 @@ const PhaseScan=(()=>{
        }
        warning=turn;rising=wave=calm=null;barrier=i;
        weak={i,at:t,why:'核心回落后修复'};
-       if(!f.enough)emit(i,turn.state)
+       if(!f.enough&&(!inside||divided||inside.since!==turn.state.since))emit(i,turn.state)
      }
      // Keep the risk until the full 15-second hold. A fresh group
      // impulse after the half-recovery can start a provisional watch,
@@ -346,6 +380,11 @@ const PhaseScan=(()=>{
      // rebound may still be measured from the preceding low.
      if(gated)barrier=i;
      if(!f.enough){
+       if(inside&&!divided){
+         divided={...inside,unknown:true};
+         weak={i,at:Three.toSec(inside.since),why:'分歧后修复'};
+         rising=null;barrier=i;emit(i,divided)
+       }
        if(divided)states[i]={...divided,unknown:true};
        else if(warning)states[i]=reversals[i];
        wave=calm=null;
@@ -365,15 +404,7 @@ const PhaseScan=(()=>{
        else if(!weak&&opening.down>=breadth&&opening.down>opening.up&&opening.cu===0)
          weak={i,at:t,why:'开盘走弱'}
      }
-     let previous=-1;
-     for(const span of windows){
-       if(signal)break;
-       const k=Math.max(start,i-span);
-       if(k===i||k===previous||wave&&k<wave.i)break;
-       previous=k;
-       const x=compare(i,k);
-       if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))signal=x
-     }
+     signal??=rolling(i,start);
      // The lead may already be inside every rolling window when a
      // genuine follower joins at second 60. Reuse the observed launch
      // baseline, still requiring a continuous, veto-free group move.
@@ -402,7 +433,9 @@ const PhaseScan=(()=>{
      }
      // Preserve the original comparison while the split remains visible.
      // Flat prices after a collapse do not establish breadth again.
-     let fading=!turn&&inside;
+     // A split already on screen may still be present while participants
+     // update in sequence. A complete new rise at the close can end it.
+     let fading=divided&&signal?.rise&&!blocked?null:inside;
      if(!fading&&!signal?.clash&&!turn&&rear>=2){
        const book=rising?.peaks||initial;
        if(book)fading=rearSplit(i,book);
@@ -416,13 +449,13 @@ const PhaseScan=(()=>{
        if(fresh)weak={i,at:t,why:'分歧后修复'};
        const since=divided?.since||fading?.since||Three.hms(t);
        divided=fading?{...fading,since,unknown:!f.full}:describe(split,signal,since,f.spread?'核心强弱分化':'核心与同组个股分化');
-       if(turn){
+       if(turn&&(!fading||turn.state.since===fading.since)){
          // One alert for a simultaneous clash, focused on the falling
          // stock even when a different leader gained more than it lost.
          divided.focus=turn.state.focus;
          divided.reason='核心回落 · '+turn.state.reason+' · '+divided.reason;
          if(!fresh||turn.state.since<since)emit(i,turn.state)
-       }
+       }else if(turn)emit(i,turn.state);
        // One alert per uninterrupted split. Re-arm only after a genuine
        // recovery or 15 seconds of complete, calm observations.
        if(fresh)emit(i,divided);

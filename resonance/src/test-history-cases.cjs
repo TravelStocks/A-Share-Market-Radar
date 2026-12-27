@@ -100,6 +100,10 @@ for(const item of days){
    assert(!ph.events.some(e=>e.kind==='强回流'&&e.time>=first&&e.time<=drop));
  }
  if(day==='2026-12-21'){
+   // The :37 off-grid update in 海汽集团 cannot, on its own, restart
+   // an older split by shifting the common comparison to :39.
+   const distinct=phases.groups.get('海南自贸港').events.filter(e=>e.kind==='题材分歧').map(e=>e.time);
+   for(const at of ['09:31:48','09:32:15'])assert(distinct.includes(at),at+' must remain a separate warning');
    checkChain('海南自贸港','002163','09:32:12','09:33:03',['002320','000566','002693','000955'],'09:33:09','09:33:21');
    const row=m.byCode.get('002163');
    assert.deepEqual([row.p[66],row.p[67]],[7.33,7.26]);

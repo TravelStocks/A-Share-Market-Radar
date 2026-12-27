@@ -60,20 +60,28 @@ const RiskWatch=(()=>{
    // The final snapshot can arrive before its auxiliary trades. Never
    // flash "strong" while an earlier dip may still be in flight. Only
    // the matching positive is held; every negative is delivered normally.
-   const verifying=new Map();
-   if(checking&&ongoing)for(const [area,group] of phases.groups){
-     const state=group.states[market.end];
-     if(state?.kind!=='强回流')continue;
-     const priorCheck=prior.verifying.get(area);
-     if(priorCheck!==state.since&&!RiskLink.fresh({theme:area,time:state.since},market,prior,times))continue;
-     if(!checking(day,flows.groups.get(area).cores))continue;
-     verifying.set(area,state.since);
-     group.states[market.end]={kind:'行情待核',leaders:state.leaders,since:state.since,
-       reason:'正在核对核心股采样间成交，暂缓确认走强'}
+   const verifying=new Map(),unverified=new Set();
+   // Rerunning the scan recreates every cell. Hold the original event and
+   // all its cells even if the current cell has since become a warning.
+   if(checking&&!archive)for(const event of phases.events){
+     if(event.kind!=='强回流')continue;
+     const {theme:area,time:since}=event,key=area+'/'+since;
+     const held=prior?.day===day&&prior.unverified.has(key);
+     const expired=Three.toSec(market.latest)-Three.toSec(since)>20;
+     if(!held&&(!ongoing||expired||!RiskLink.fresh(event,market,prior,times)))continue;
+     if(!expired&&checking(day,flows.groups.get(area).cores,since)===false)continue;
+     unverified.add(key);
+     const {states}=phases.groups.get(area);
+     if(states[market.end]?.since===since)verifying.set(area,since);
+     for(let i=event.i;i<=market.end&&states[i]?.since===since&&states[i].kind==='强回流';i++)
+       states[i]={kind:'行情待核',leaders:states[i].leaders,since,
+         reason:expired?'核心股采样间成交未能核实，本次不确认走强':'正在核对核心股采样间成交，暂缓确认走强'}
    }
+   const withheld=e=>e.kind==='强回流'&&unverified.has(e.theme+'/'+e.time);
+   if(unverified.size)phases.events=phases.events.filter(e=>!withheld(e));
    if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
    for(const event of list){
-     if(event.kind==='强回流'&&verifying.get(event.theme)===event.time)continue;
+     if(withheld(event))continue;
      const e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
      if(e.type==='cycle'){
        if(e.planLabel)linkedCycles.push(e)
@@ -95,7 +103,7 @@ const RiskWatch=(()=>{
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,phases,flows,verifying,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+   snapshot={themes,phases,flows,verifying,unverified,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs};
    RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }
@@ -136,11 +144,13 @@ const RiskWatch=(()=>{
      // the cores' decisive batch is still due. Use the last actual
      // candidate's clock for at most one such cell.
      const slot=group.states[end]?end:end-1,state=group.states[slot];
-     if(!state||!positive.has(state.kind)||state.kind==='强回流')continue;
+     if(!state)continue;
+     const retry=state.kind==='行情待核'&&snapshot.verifying.get(area)===state.since;
+     if(!retry&&(!positive.has(state.kind)||state.kind==='强回流'))continue;
      // Breadth can qualify well after the first impulse. Protect the
      // actual nine-second hold as well as the initial move.
      const age=Math.min(Three.at(slot),Three.toSec(latest))-Math.max(Three.toSec(state.since),state.qualifyingAt??0);
-     if(age<0||age>=9)continue;
+     if(age<0||(retry?age+Three.step>20:age>=9))continue;
      const members=linked.groups.get(area)?.members||[];
      if(area!==selected&&!members.length)continue;
      const priority=members.some(p=>p.planLabel)?3:members.length?2:1;

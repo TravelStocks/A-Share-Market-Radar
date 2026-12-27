@@ -39,6 +39,40 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // The following second may erase the price, never the observed split.
+ const opposed=(j,t)=>t===16?[9.88,10.12,10][j]:10;
+ for(const until of [15,16,17,18,24,36]){
+   const r=scan(opposed,{...input,until});
+   assert.deepEqual(r.events,until<16?[]:[['题材分歧',h(16)]],source+' brief split through '+h(until));
+   if(until>=16&&until<=24){
+     assert.match(r.states.at(-1).reason,/常山北明 -1\.20%/);
+     assert.match(r.states.at(-1).reason,/拓维信息 \+1\.20%/)
+   }
+ }
+ const apart=scan((j,t)=>!j&&t===16?9.88:j===1&&t===17?10.12:10,input);
+ assert.deepEqual(apart.events,[],'opposite shocks at different instants cannot be joined');
+ if(source!=='tape'){
+   const halted=last=>scan((j,t)=>j===2&&t>last?null:opposed(j,t),{source,extra:[13,16,17],until:21});
+   assert.deepEqual(halted(12).events,[],'a third quote four seconds old cannot prove a split');
+   const lost=halted(13);
+   assert.deepEqual(lost.events,[['题材分歧',h(16)]]);
+   assert(lost.states.at(-1).unknown,'a later missing quote cannot erase a verified split')
+ }
+ // Each symbol has at most one tick in the handoff cell. At :19 the
+ // first leader faded, at :21 the third replaced it. Order matters.
+ const handoff=(after,overlap)=>(j,t)=>{
+   const early=overlap?2:0;
+   if(t===after&&j!==early||t===after+2&&j===early)return null;
+   if(t<15)return 10;
+   return !j&&t>=after+(overlap?2:0)||j===2&&t<after+(overlap?0:2)?10.07:10.12
+ };
+ const swap=scan(handoff(19,false),{source,extra:[19]});
+ assert.deepEqual(swap.events,[start,['强回流',h(30)]],source+' handoff must restart the hold');
+ assert.deepEqual(scan(handoff(19,true),{source,extra:[19]}).events,[start,['强回流',h(24)]],
+   'an overlapping handoff maintains quorum');
+ const lateSwap=scan(handoff(25,false),{source,extra:[25]});
+ assert.equal(lateSwap.states[8]?.kind,'强回流');
+ assert.notEqual(lateSwap.states[9]?.kind,'强回流','a broken quorum must also withdraw confirmed strength');
  for(const until of [15,16,17,18,24,27,30,33,36]){
    const r=scan(spike,{...input,until});
    assert.deepEqual(r.events,until<17?[start]:[start,failure],source+' through '+h(until));

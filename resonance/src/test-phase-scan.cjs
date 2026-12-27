@@ -172,7 +172,8 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  const again=sample((j,i)=>i<13?opposed(j,i):10,{end:14});
  assert.deepEqual(again.events.map(e=>e.time),['09:30:15','09:30:39'],'a fresh split after calm has its own warning');
  const skew=sample((j,i)=>opposed(j,i-(j===1?1:0)),{delay:j=>j});
- assert.equal(skew.events[0].time,'09:30:18','opposing shocks can straddle a grid boundary');
+ assert.equal(skew.events[0].time,'09:30:17','the second opposing shock is visible before the grid closes');
+ assert.match(skew.events[0].reason,/沿用上次报价 常山北明 09:30:15/);
  const hole=sample((j,i)=>j===1&&i===5?null:opposed(j,i));
  assert.deepEqual(kinds(hole),['题材分歧'],'a short gap vetoes rises, not observable adverse moves');
  assert.equal(hole.events[0].time,'09:30:18');

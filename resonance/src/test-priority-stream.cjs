@@ -6,7 +6,7 @@ const day='2026-12-25',priorDay='2026-12-24',base=Date.parse(day+'T10:00:00+08:0
 const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本'+j}));
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
-function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,
+function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,
               low=price,high=()=>10,omit=()=>false,status=()=>200}={}){
  let now=0,id=0,peak=0;
  const timers=new Map(),calls=[],observed=[],paints=[],pending=new Set(),collisions=[],exceptions=[];
@@ -30,7 +30,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    const call=calls.at(-1);
    const body=syms.filter(sym=>!omit(sym.slice(2),at)).map(sym=>{
      const c=sym.slice(2),f=Array(49).fill('');
-     Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)).replaceAll(':',''),
+     Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)+offset).replaceAll(':',''),
        33:high(at,c),34:low(at,c),47:11,48:9});
      return 'v_'+sym+'="'+f.join('~')+'";'
    }).join('\n');
@@ -46,7 +46,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
      call.done=true
    }
  }
- class FakeDate extends Date{static now(){return base+now}}
+ class FakeDate extends Date{static now(){return base+now+offset}}
  const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,
    console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(){}}};
  ctx.window=ctx;
@@ -55,8 +55,11 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    if(wait)await sleep(wait);
    return {day,stamp:'10:00',up:[],down:[]}
  },minute:async()=>({}),yesterday:async()=>({}),recent:undefined,labels:undefined});
- const seed={day:session,stamp:'10:00',lines:{},up:[],down:[],yest:[{code:other,name:'对照'}]},recovered=[];
- const stream=marketStream(seed,s=>paints.push({at:now,price:s.lines[leader]?.tick?.price}),()=>{},()=>{},(s,c,q)=>{
+ const seed={day:session,stamp:time(offset).slice(0,5),lines:{},up:[],down:[],yest:[{code:other,name:'对照'}]},recovered=[];
+ const stream=marketStream(seed,s=>{
+   paints.push({at:now,price:s.lines[leader]?.tick?.price});
+   if(s.asof)onPaint?.(s,stream,now)
+ },()=>{},()=>{},(s,c,q)=>{
    observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev})
  },(s,c,time)=>recovered.push({day:s.day,c,time}));
  stream.urgent(watched.map(r=>r.code));stream.watch(watched);stream.start();
@@ -74,7 +77,93 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  }
  return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,get peak(){return peak}}
 }
+// Drive the real watch engine on every render, including partial replies,
+// without creating a second timer that could miss a one-frame false alarm.
+const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk','phase-scan','risk-link','risk-watch','spotlight']
+ .map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n')+`
+ let historical=null,seek=null,reviewMode=true,info={network:true},s,max,timeline=Three,times=Three.times;
+ const PlanMonitor={nextHoldings:[]},RiskReport={update(){},expired(){return []}},empty=new Map();
+ return {RiskWatch,run(session,stream,groups){
+   s=session;
+   const m=Three.compile(s,false,false,null,groups);
+   max=m.end;
+   const flows=Relay.compile(m,Three,empty);
+   RiskWatch.compile(m,flows,empty,empty,Cycle.compile(m,s,flows,Three,m.end),stream.checking);
+   stream.inspect(s.day,RiskWatch.inspecting('甲'));
+   return RiskWatch.take()
+ }}
+`);
+async function verifyStrong(mode){
+ const {RiskWatch,run}=watchRig(),log=[],events=[],requests=[];
+ const stocks=watched.slice(0,3).map(r=>({...r,core:true})),groups=[{title:'甲',stocks}];
+ const replacement=mode.startsWith('retry');
+ const x=rig({offset:-1800000,wait:90000,delay:()=>180,price:(at,c)=>at<15000?9.8:
+   mode==='risk'&&at>=27000&&c===leader?9.6:10.15,
+   omit:(c,at)=>replacement&&at===24000&&c===leader,
+   onPaint(s,stream,at){
+     for(const e of run(s,stream,groups))events.push({at,kind:e.kind,time:e.time});
+     log.push({at,state:RiskWatch.phase('甲',8)?.kind,strong:RiskWatch.events.some(e=>e.kind==='强回流')})
+   }});
+ await x.until(1500);
+ x.feeds.recent=async(code,d)=>{
+   const tick=x.stream.session.lines[code]?.time;
+   const normal={code,day:d,points:[[tick,10.15]]};
+   if(code!==leader)return normal;
+   requests.push(tick);
+   if(requests.length<3)return normal;
+   if(mode==='risk'||mode==='outage')return {...normal,points:[]};
+   if(requests.length>3)return mode==='old'?{...normal,points:[['09:30:23',9.87],[tick,10.15]]}:normal;
+   await x.sleep(mode==='timeout'?4600:800);
+   if(mode==='throw')throw Error('unavailable');
+   if(mode==='wrong')return {...normal,day:priorDay};
+   if(mode==='old')return {...normal,points:[['09:30:18',10.15]]};
+   if(mode==='retry-drop'||mode==='timeout')return {...normal,points:[['09:30:23',9.87]]};
+   return {...normal,points:[['09:30:24',10.15]]}
+ };
+ await x.until(24800);
+ assert(events.some(e=>e.kind==='回流启动'&&e.time==='09:30:15'),mode);
+ assert.equal(log.at(-1).state,'行情待核',mode);
+ const clean=mode==='retry-clean'||mode==='clean';
+ await x.until(clean?24990:mode==='timeout'?29600:26100);
+ assert(!log.some(row=>row.strong||row.state==='强回流'),mode+' flashed');
+ await x.until(mode==='outage'?71000:42000);
+ const signals=events.filter(e=>e.kind==='强回流');
+ if(['retry-drop','old','risk','outage'].includes(mode)){
+   assert(!signals.length&&!log.some(row=>row.strong||row.state==='强回流'),mode);
+   if(mode==='outage')assert(requests.length<=9,'stop retrying an expired candidate');
+   else assert(events.some(e=>e.kind==='核心回落'||e.kind==='题材分歧'),mode)
+ }else{
+   assert.deepEqual(signals.map(e=>e.time),['09:30:24'],mode);
+   if(clean)assert(signals[0].at<26000,'a clean result must request a redraw')
+ }
+ x.stream.stop()
+}
+// A monotone 0.5% decline need not trigger a single-stock warning. Its
+// exact second can still break the two-leader condition for the group.
+async function handoff(overlap){
+ const {RiskWatch,run}=watchRig(),events=[],third=watched[2].code;
+ const groups=[{title:'甲',stocks:watched.slice(0,3).map(r=>({...r,core:true}))}];
+ const price=(at,c)=>at<15000?9.93:c===leader&&at>=(overlap?21000:19000)||
+    c===third&&at<(overlap?19000:21000)?10:10.05;
+ const x=rig({offset:-1800000,wait:90000,delay:()=>180,price,onPaint(s,stream){
+   events.push(...run(s,stream,groups).filter(e=>['回流启动','强回流'].includes(e.kind)).map(e=>[e.kind,e.time]));
+   stream.inspect(s.day,RiskWatch.inspecting('甲'))
+ }});
+ await x.until(1500);
+ x.feeds.recent=async(code,day)=>{
+   const tick=x.stream.session.lines[code].tick;
+   const points=[[tick.time,tick.price]];
+   if(code===(overlap?third:leader)&&tick.time==='09:30:21')points.unshift(['09:30:19',price(19000,code)]);
+   return {code,day,points}
+ };
+ await x.until(33000);
+ assert.deepEqual(events,[['回流启动','09:30:15'],['强回流',overlap?'09:30:24':'09:30:30']]);
+ x.stream.stop()
+}
 async function main(){
+ for(const overlap of [false,true])await handoff(overlap);
+ for(const mode of ['clean','retry-clean','retry-drop','throw','wrong','old','timeout','outage','risk'])
+   await verifyStrong(mode);
  {
    const x=rig({wait:30000,delay:()=>180,high:(ms,c)=>c===leader&&ms>=18000?10.3:10});
    await x.until(15600);
@@ -120,7 +209,7 @@ async function main(){
    assert(requests.length<=1,'unchanged daily low is not a fresh reason to poll');
    x.stream.stop()
  }
- for(const price of [10.03,10.10,10.13]){
+ for(const price of [10.03,10.09,10.10,10.13]){
    const x=rig({wait:18000,delay:()=>180,price:ms=>ms===3000?10.09:10.12});
    await x.until(5700);
    x.stream.inspect(day,[leader]);
@@ -128,7 +217,7 @@ async function main(){
    await x.until(6650);
    const {m}=x.scan(),r=m.byCode.get(leader);
    const detail=r.extra?.get(m.end);
-   assert.equal(detail?.low,price===10.10?undefined:price,'retain intervening extremes only');
+   assert.equal(detail?.low,price===10.09?undefined:price,'retain a changed price during the hold, skip an unchanged repeat');
    assert(!detail?.jitter);
    assert.equal(r.p[m.end],10.12);
    x.stream.stop()

@@ -10,8 +10,8 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen'].includes(mode),'unknown benchmark mode');
-const fault=['confirm','intra'].includes(mode)?'stall':['touch','breadth','burst','interval','hold','reopen'].includes(mode)?'':mode;
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity'].includes(mode),'unknown benchmark mode');
+const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
 const reopen=mode==='reopen';
 const simultaneous=['600519','600036','601398','601288','000001','600030','600000'];
@@ -36,11 +36,17 @@ const breadthCases=[
  ['09:31:15','回流启动','002104','follow',/先动，60 秒后跟涨扩散/],
  ['09:31:24','强回流','002104','follow',/广度持续 9 秒/]
 ].map(([time,kind,code,path,expected])=>['2026-12-25',time,path?'量子科技与AI安全':'消费与老周期',kind,null,{code,path,expected}]);
+const continuityCases=[
+ ['09:30:16','题材分歧','blink','stall',2,/常山北明 -1\.20%/],
+ ['09:30:23','核心回落','retry','partial',1,/常山北明/],
+ ['09:30:24','强回流','unproven','',0],
+ ['09:30:30','强回流','handoff','',0,/广度持续 9 秒/]
+].map(([time,kind,path,fault,offset,expected])=>['2026-12-25',time,'华为算力',kind,null,{path,fault,offset,expected}]);
 function fixture(day,time,scenario){
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
  const review=reviews[s.prevDay],groups=Discipline.roster(review.groups,names);
  const roster=new Set([...groups.flatMap(g=>g.stocks),...review.plans].map(r=>r.code).filter(c=>!/^(30|68)/.test(c)));
- const target=Three.toSec(time)+(intra||reopen?1:0),stop=target-9,asof=Three.hms(stop);
+ const target=Three.toSec(time)+(scenario?.offset||(intra||reopen?1:0)),stop=target-9,asof=Three.hms(stop);
  const lines={},prints={},trades={};
  for(const c of roster){
    const changes=tape.stocks[c],l=s.lines[c];if(!changes?.length||!l?.open)continue;
@@ -65,7 +71,28 @@ function fixture(day,time,scenario){
  // minute closes in the preloaded session. Only yesterday's roster.
  const saved={day,prevDay:s.prevDay,asof,stamp:asof.slice(0,5),lines,up:[],down:[],log:[],
    yest:s.yest.filter(x=>roster.has(x.code))};
- if(scenario?.path){
+ if(mode==='continuity'){
+   for(const c of ['000158','002261','600410']){
+     const first=c==='000158',swap=scenario.path==='handoff';
+     const value=t=>{
+       if(scenario.path==='blink')return t===34216?(first?9.88:c==='002261'?10.12:10):10;
+       if(t<34215)return 10;
+       if(first&&t===34223&&scenario.path==='retry')return 9.98;
+       if(swap&&(first&&t>=34219||c==='600410'&&t<34221))return 10.07;
+       return 10.12
+     };
+     const frames3=Array.from({length:Three.index(asof)+1},(_,i)=>value(Three.at(i)));
+     const delays3=frames3.map(()=>0);
+     if(swap&&first)delays3[7]=2;
+     const at=Three.hms(stop-delays3.at(-1));
+     lines[c]={base:10,open:10,down:9,up:11,frames3,delays3,p:[10],time:at,
+       highFrom:'09:30:00',tick:{time:at,price:frames3.at(-1)}};
+     prints[c]=prints[c].map(({t})=>({t,price:value(t),high:Math.max(10,value(t)),low:Math.min(10,value(t))}));
+     trades[c]=[];
+     if(!(first&&scenario.path==='unproven'))for(let t=stop;t<=target+9;t++)
+       if(!(swap&&first&&t===stop)&&(t%3===0||value(t)!==value(t-1)))trades[c].push([t,Three.hms(t),value(t)])
+   }
+ }else if(scenario?.path){
    const cores=['002368','002017','002268'];
    const sample=(c,i)=>{
      if(i<5)return 10;
@@ -82,7 +109,7 @@ function fixture(day,time,scenario){
        const i=(t-34200)/3,price=sample(c,i);
        return {t,price,low:10,high:Math.max(price,sample(c,5))}
      });
-     trades[c]=[]
+     trades[c]=prints[c].map(({t,price})=>[t,Three.hms(t),price])
    }
  }
  // Add seven synthetic simultaneous falls to a real theme retreat.
@@ -124,12 +151,13 @@ function fixture(day,time,scenario){
  return {saved,review,prints,trades,target:Three.toSec(time),day,intra,reopen,hold:mode==='hold',burst:mode==='burst'?simultaneous:null}
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
+ const fault=scenario?.fault??batchFault;
  const p=await browser.newPage({viewport:{width:1560,height:1080}});
  const errors=[];p.on('pageerror',e=>errors.push(String(e)));
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew})=>{
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -174,7 +202,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      const fetch=window.fetch.bind(window);
      window.fetch=async(url,opts)=>{
-       if((hold||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
+       if((hold||kind==='强回流'&&fault!=='stall'||synthetic==='retry'||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          // The detail endpoint publishes the synthetic pair together.
          // Earlier background lookups have no data for this gap yet.
@@ -183,13 +211,13 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
          const response=log.repairs.at(-1);
-         await new Promise(resolve=>setTimeout(resolve,(hold||reopen||intra&&target>=34223)&&at>2000?450:140));response.received=now()-goal;
+         await new Promise(resolve=>setTimeout(resolve,synthetic==='retry'&&c==='000158'&&at>2000?800:(hold||reopen||intra&&target>=34223)&&at>2000?450:140));response.received=now()-goal;
          return Response.json({code:0,data:{date:day.replaceAll('-',''),code:sym,data}})
        }
        if(!String(url).startsWith('https://qt.gtimg.cn/q='))return fetch(url,opts);
        start??=performance.now();
-       const offset=touch?2000:intra||reopen?1000:0;
-       const n=now(),slots=Math.floor((n-goal-offset)/3000),t=target+slots*3+(intra||reopen?1:0);
+       const offset=touch?2000:intra||reopen?1000:skew*1000;
+       const n=now(),slots=Math.floor((n-goal-offset)/3000),t=target+slots*3+(intra||reopen?1:skew);
        const stamp=new RealDate(goal+28800000+slots*3000+offset).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
        // Remove the decisive print, e.g. the first move through +3%
@@ -276,9 +304,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        }
      })
    },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,
-     focusCode:scenario?.code,synthetic:scenario?.path});
+     focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0});
    await p.goto(base);await p.locator('[data-theme="'+theme+'"]').click();
-   const incomplete=mode==='confirm'&&kind==='强回流';
+   const incomplete=mode==='confirm'&&kind==='强回流'||scenario?.path==='unproven';
    if(touch==='repeat'){
      await p.waitForFunction(()=>window.bench.fastLine,null,{timeout:10800}).catch(()=>{})
    }else if(incomplete){
@@ -353,7 +381,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      const bad=result.calls.find(x=>x.slots===0);
      if(fault==='stall'){
        assert(bad.aborted-bad.poll>=840&&before.poll>=bad.aborted);
-       if(mode!=='intra')assert(before.slots>=1,'the replacement reads the newer market snapshot')
+       if(mode!=='intra'&&mode!=='continuity')assert(before.slots>=1,'the replacement reads the newer market snapshot')
        assert(result.repairs.length<=5);
        assert.equal(new Set(result.repairs.map(x=>x.c)).size,result.repairs.length);
        if(kind==='题材分歧'){
@@ -373,6 +401,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        assert.doesNotMatch(result.phase,/强回流/);
        return {day,time,kind,withheld:true,...result}
      }
+   }
+   if(mode==='continuity'&&incomplete){
+     assert(result.repairs.some(x=>x.c==='000158'&&x.rows===0&&x.received>0));
+     assert(!result.strongShown&&!result.phaseState&&result.pendingAt!=null);
+     return {day,time,kind,theme,withheld:true,synthetic:scenario.path,...result}
    }
    if(touch){
      assert(result.repairs.some(r=>r.c==='000158'&&r.hasTarget&&r.at>0));
@@ -411,6 +444,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert(result.pendingAt>=before.received&&result.pendingAt<result.firstStrongAt,'show the pending check');
      assert(checks.every(x=>x.received<=result.firstStrongAt),'no positive before the final detail arrives')
    }
+   if(mode==='continuity'){
+     if(scenario.path==='handoff')assert(result.firstStrongAt>=before.received,'no early confirmation at :24');
+     else assert(!result.strongShown,'a late correction must never follow a positive flash');
+     if(scenario.path==='retry'){
+       const proof=result.repairs.find(x=>x.c==='000158'&&x.hasTarget);
+       assert(proof.received>result.pendingAt&&proof.received<=result.phaseState.submitted)
+     }
+   }
    if(scenario){
      assert.match(result.phaseState.caption,scenario.expected);
      if(scenario.path==='rear')assert(!result.strongShown);
@@ -436,7 +477,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(intra){
+   if(mode==='continuity'){
+     for(const item of continuityCases)if(!selected||selected===item[1])results.push(await run(browser,item))
+   }else if(intra){
      results.push(await run(browser,['2026-12-25','09:30:17','华为算力','核心回落']))
      if(mode==='interval')for(const time of ['09:30:23','09:30:35'])
        results.push(await run(browser,['2026-12-25',time,'华为算力','核心回落']))
@@ -449,7 +492,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }else if(mode==='touch'){
      for(const type of ['first','repeat'])results.push(await run(browser,cases.at(-1),type))
    }else for(const item of mode==='breadth'?breadthCases:cases)if((!selected||selected===item[1])&&
-      (fault!=='stall'||['回流启动','强回流'].includes(item[3])===(mode==='confirm'))){
+       (batchFault!=='stall'||['回流启动','强回流'].includes(item[3])===(mode==='confirm'))){
      try{results.push(await run(browser,item))}catch(e){console.error(e);process.exitCode=1}
    }
    assert(results.length,'no benchmark scenarios ran');
