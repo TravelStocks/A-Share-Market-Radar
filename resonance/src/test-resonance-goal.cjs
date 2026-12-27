@@ -61,7 +61,7 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    await click('#cycleBar');await $('#cycleStage').selectOption('range');await click('#closeCycle');
    await change({...high,'000158':9},1650,2000);
    await tick(4800);
-   assert.match(await read('#fastLine'),/常山北明.*跌停/);
+   assert.match(await read('#fastLine'),/常山北明.*跌停.*华为算力 当日禁做/);
    assert.match(await read('#cycleBar'),/整组禁做/);
    await tick(1100);
    await click('#feedStatus');

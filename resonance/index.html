@@ -8677,7 +8677,7 @@ const REVIEW_SEED={
     try {
       const r = await fetch(url, {credentials:'omit', mode:'cors', cache:'no-store',
         referrerPolicy:'no-referrer', signal:ctl.signal});
-      if (!r.ok) throw Error('HTTP '+r.status);
+      if (!r.ok) throw Object.assign(Error('HTTP '+r.status),{status:r.status});
       if (mode==='json') return await r.json();
       const bytes = new Uint8Array(await r.arrayBuffer());
       if (mode==='gbk') return new TextDecoder('gbk').decode(bytes);
@@ -8742,13 +8742,21 @@ const REVIEW_SEED={
     trades.sort((a,b)=>a[0]===b[0]?a[2]-b[2]:a[0]<b[0]?-1:1);
     return {code,day,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day,{workers=3,onBatch}={}) {
+  async function quotes(codes,day,{workers=3,onBatch,recovery}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
-    await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
-      const body=await soft(read('https://qt.gtimg.cn/q='+batch.join(','),4800,'gbk'));
-      if (!body) return;
-      const part={};
+    async function fetchBatch(batch,timeout) {
+      let body;
+      try {body=await read('https://qt.gtimg.cn/q='+batch.join(','),timeout,'gbk')}
+      catch(error){
+        // Never retry rate limits, access denials or other client errors.
+        return error.status&&error.status<500?[]:batch
+      }
+      recovery?.arrived?.();
+      const part={},seen=new Set();
       for (const [,sym,row] of body.matchAll(/v_([a-z]{2}\d{6})="([^"]*)"/g)) {
+        // An explicit but old, suspended or malformed record is not a
+        // dropped symbol. Do not retry it or use it to advance the clock.
+        seen.add(sym);
         const f=row.split('~'), code=f[2], stamp=f[30]||'', time=hms(stamp.slice(8));
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
@@ -8757,6 +8765,15 @@ const REVIEW_SEED={
       }
       Object.assign(out,part);
       if(onBatch&&Object.keys(part).length)onBatch(part);
+      return batch.filter(sym=>!seen.has(sym))
+    }
+    await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
+      const missing=await fetchBatch(batch,recovery?.timeout||4800);
+      if(!missing.length||!recovery)return;
+      // The first request has settled. Valid rows already reached the
+      // detector. A single retry can use only the rest of this poll.
+      const remaining=recovery.reserve(missing.map(sym=>sym.slice(2)));
+      if(remaining>0)await fetchBatch(missing,remaining)
     });
     return out;
   }
@@ -9811,7 +9828,24 @@ const Cycle=(()=>{
 
 // The personal interpretation stays separate from the observable two signals.
 const CyclePanel=(()=>{
- let active='',choice={},saved=true;
+ let active='',choice={},saved=true,instant=null;
+ // A verified floor in a range/fall group is sufficient on its own.
+ // Show that decision immediately. The full rebuild owns the dated
+ // ledger, including earlier touches found in the bounded print repair.
+ function floor(title,code,name,time,observedOnly){
+   if(historical||!reviewMode||seek!=null||theme!==title||!cycle||cycle.state(title,max)?.lock)return;
+   if(instant?.book===cycle&&instant.title===title)return;
+   const reason=name+(observedOnly?' 曾触跌停，首触时刻待核':' 跌停')+' · 当日禁做，下一交易日重评';
+   instant={book:cycle,day:s.day,title,code,name,time,observedOnly,reason};
+   draw()
+ }
+ function recover(session,c,time){
+   if(!instant||instant.book!==cycle||session!==s||instant.day!==s.day||instant.code!==c||time>=instant.time||
+      historical||seek!=null||!reviewMode||instant.title!==theme)return;
+   instant.time=time;
+   instant.reason=instant.name+' '+time+' 触跌停 · 当日禁做，下一交易日重评';
+   draw()
+ }
  const key=()=>JSON.stringify([s.day,theme,!!historical]);
  function load(){
    active=key();saved=true;
@@ -9846,7 +9880,11 @@ const CyclePanel=(()=>{
    $('phaseState').hidden=true;
    if(!reviewMode){if(dialog.open)dialog.close();return}
    if(active!==key())load();
-   const g=cycle.groups.get(theme),st=cycle.state(theme,top),{level,checks,firsts,ready,absent}=st;
+   if(instant&&(instant.book!==cycle||instant.day!==s.day))instant=null;
+   const g=cycle.groups.get(theme),currentState=cycle.state(theme,top);
+   const quick=instant?.title===theme&&!historical&&seek==null;
+   const st=quick?{...currentState,lock:instant,reason:instant.reason,level:2}:currentState;
+   const {level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
    const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧';
    const focus=g.monitors.filter(r=>r.priority);
@@ -9854,7 +9892,7 @@ const CyclePanel=(()=>{
      const weak=!phase&&!level&&!st.retreat&&st.deepWatch;
      const names=st.lock||st.retreat?focus:phase?.leaders||focus;
      const kind=st.lock?'周期禁做':st.retreat?'集体退潮':weak?'重点股深水':phase?.kind||'重点跟踪';
-     const pending=st.retreat?.unknown||phase?.unknown;
+     const pending=!st.lock&&(st.retreat?.unknown||phase?.unknown);
      const note=st.lock?st.reason:st.retreat?st.retreat.reason:weak?
        weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
@@ -9875,7 +9913,7 @@ const CyclePanel=(()=>{
    const current=danger.find(c=>c.sealed)||danger[0];
    const progress=current&&(!current.known?'未修复 · 待核':current.sealed?'跌停':
      current.holding?'修复还需 '+(60-current.elapsed)+' 秒':'撬板未达标');
-   const core=current?current.name+' '+progress+(danger.length>1?' · 共 '+danger.length+' 只未修复':''):
+   const core=quick?instant.name+(instant.observedOnly?' 曾触跌停':' 跌停'):current?current.name+' '+progress+(danger.length>1?' · 共 '+danger.length+' 只未修复':''):
      fixed.some(c=>c.known&&!c.above)?'修复后回落':
      !checks.length?'未指定':!st.allKnown?'待核':fixed.length?fixed.length+' 已修复':'未见跌停';
    const early=Three.toSec(timeLabel(top))<35100;
@@ -9929,7 +9967,7 @@ const CyclePanel=(()=>{
    $('closeCycle').onclick=()=>dialog.close();
    $('cycleStage').onchange=$('cycleRival').onchange=$('priorSplit').onchange=change;
  }
- return {draw,init}
+ return {draw,init,floor,recover}
 })();
 
 // Browser-only observations. The daily catalog stays small even after many sessions.
@@ -10074,13 +10112,13 @@ const localArchive=(()=>{
 })();
 
 /* One browser tab samples public pools and quotes. No request is a trade. */
-function marketStream(seed,show,info,signal,onSample){
+function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  const {clock,idx,index,times,eq}=Model;
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
  const pending=new Set(),lastFetch=new Map(),preferred=new Set(),tradeFetch=new Map();
  let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
  const quoteInterval=Three.step*1000;
- const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:''});
+ const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
  const key='theme-radar.session.3';
@@ -10098,14 +10136,20 @@ function marketStream(seed,show,info,signal,onSample){
  function keepDay(){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
- let paintJob,paintAt=0;
+ let paintJob,paintAt=0,paintPending=0;
  function schedule(priorityQuote=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
    const delay=priorityQuote?48:160,target=Date.now()+delay;
    if(paused||paintJob&&paintAt<=target)return;
    clearTimeout(paintJob);paintAt=target;
-   paintJob=setTimeout(()=>{paintJob=0;if(!paused)show(s)},delay)
+   const draw=()=>{
+     // Give an urgent line two frames before a full-day chart rebuild.
+     // Bound this wait even in throttled or minimized windows.
+     if(paintPending&&Date.now()<paintPending){paintJob=setTimeout(draw,16);return}
+     paintJob=0;if(!paused)show(s)
+   };
+   paintJob=setTimeout(draw,delay)
  }
  // A full day can exceed localStorage quotas. The IndexedDB archive holds
  // the full grid. Keep over two minutes in the synchronous startup cache
@@ -10207,6 +10251,75 @@ function marketStream(seed,show,info,signal,onSample){
    if(l.frames3[i]==null||l.delays3[i]>=age){l.frames3[i]=price;l.delays3[i]=age}
    if(!s.asof||t>s.asof)s.asof=t
  }
+ // After a missed priority request, a replacement snapshot may already be
+ // past a brief split or floor. In parallel, ask for actual prints on at
+ // most three selected priority names. Accept only the bounded hole between
+ // two valid quotes. Do not change quote time or fabricate flat samples.
+ function recoverPrints(missing,day){
+   if(!Feeds.recent||day!==s.day||!clock().active)return;
+   const current=s,id=epoch,selected=new Set(missing);
+   const codes=urgentCodes().filter(c=>selected.has(c)&&preferred.has(c)&&current.lines[c]?.time);
+   const start=Date.now();
+   let pendingSave=false;
+   const tasks=codes.slice(0,3).map(async c=>{
+     const l=current.lines[c],from=l.time;
+     const base=Three.toSec(from);
+     if(base<34200||base>=41400&&base<46800||base>=53820)return;
+     // A single delayed response must not cause an unbounded backfill.
+     const age=Three.toSec(clock().time)-base;
+     if(age<Three.step||age>12)return;
+     try{
+       const trades=await Feeds.recent(c,day);
+       if(trades.day!==day||trades.code!==c||Date.now()-start>4500)return;
+       return {c,l,from,points:trades.points,received:Date.now()}
+     }catch{}
+   });
+   const valid=()=>!paused&&epoch===id&&current===s&&s.day===day&&day===clock().day;
+   let delivered=false;
+   const finish=()=>{
+     if(delivered)return;
+     delivered=true;
+     if(!valid())return;
+     // Freeze the replacement boundary even if a newer poll arrives before
+     // the prints. One slow peer must not hold other repairs in the queue.
+     const ends=new Map(codes.map(c=>[c,current.lines[c]?.time])),at=Date.now();
+     for(const task of tasks)task.then(x=>{
+       if(!valid()||!x)return;
+       const {c,l,from,points,received}=x,to=ends.get(c);
+       if(!watched.has(c)||s.lines[c]!==l||!to||to<=from||Three.toSec(to)-Three.toSec(from)>12||
+          from<'13:00:00'&&to>'11:30:00')return;
+       const ticks=new Map();
+       for(const [t,v] of points){
+         if(t<=from||t>=to||!Number.isFinite(v)||v<=0||l.up&&v>l.up||l.down&&v<l.down)continue;
+         const i=Three.index(t,true);
+         if(i<=Three.index(from,true)||i>=Three.index(to,true))continue;
+         if(ticks.has(t)&&ticks.get(t)!==v)ticks.set(t,null);else ticks.set(t,v)
+       }
+       const filled=[];
+       for(const [t,v] of ticks)if(v>0){
+         const i=Three.index(t,true);
+         if(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)>=Three.toSec(t))continue;
+         sampleFrame(l,t,v);filled.push(t)
+       }
+       if(filled.length){
+         l.repair={times:filled,received:Math.max(received,at)};
+         schedule(true);
+         const hit=filled.find(t=>{
+           const i=Three.index(t,true);
+           return l.down>0&&eq(l.frames3[i],l.down)&&Three.at(i)-l.delays3[i]===Three.toSec(t)
+         });
+         if(hit&&onRecoveredFloor){
+           try{onRecoveredFloor(s,c,hit)}catch(e){sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)}
+         }
+         if(!pendingSave){
+           pendingSave=true;
+           setTimeout(()=>{pendingSave=false;if(valid())save()},100)
+         }
+       }
+     })
+   };
+   return finish
+ }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
  // a bucket as well as the last trade. Only read the active day's visible universe.
  async function repairFrames(){
@@ -10215,6 +10328,7 @@ function marketStream(seed,show,info,signal,onSample){
    const queue=[...new Set([...preferred,...watched.keys()])].filter(c=>wanted(c)&&s.lines[c]?.base&&now-(tradeFetch.get(day+c)||0)>100000);
    if(!queue.length)return;
    loadingTrades=true;
+   let updated=false;
    async function worker(){
      while(!paused&&s===current&&queue.length){
        const c=queue.shift(),l=current.lines[c];
@@ -10223,6 +10337,8 @@ function marketStream(seed,show,info,signal,onSample){
        try{
          const trades=await Feeds.recent(c,day);
          if(paused||!wanted(c)||s!==current||trades.code!==c||trades.day!==day)continue;
+           if(!trades.points?.length)continue;
+           updated=true;
          const edgeMap=new Map(l.recentEdges||[]);
          let previous;
          for(const [t,price] of trades.points){
@@ -10238,7 +10354,7 @@ function marketStream(seed,show,info,signal,onSample){
      }
    }
    try{await Promise.all([worker(),worker()])}
-   finally{loadingTrades=false;if(s===current&&!paused){save();schedule()}}
+   finally{loadingTrades=false;if(updated&&s===current&&!paused){save();schedule()}}
  }
  function putQuotes(map,prior){
    let maxTime='';
@@ -10329,7 +10445,12 @@ function marketStream(seed,show,info,signal,onSample){
      }
      if(onSample&&changed&&isRecent&&q.time<='15:00:00'){
        if(maxTime>s.stamp)s.stamp=maxTime;
-       try{onSample(s,c,q)}catch(e){sampleErrorUntil=Date.now()+15000;console.warn('即时信号处理失败',e)}
+       try{
+         if(onSample(s,c,q)===true&&typeof requestAnimationFrame==='function'){
+           const due=paintPending=Date.now()+120;
+           requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
+         }
+       }catch(e){sampleErrorUntil=Date.now()+15000;console.warn('即时信号处理失败',e)}
      }
    }
    if(maxTime>s.stamp)s.stamp=maxTime;
@@ -10407,6 +10528,7 @@ function marketStream(seed,show,info,signal,onSample){
      if(fast&&roster.length)group.timer=setTimeout(()=>{group.timer=0;ensurePriority()},250);
      return
    }
+   if(group.day!==day){group.quick=0;group.retryAfter=0}
    group.day=day;
    group.codes=new Set(list);
    const workers=fast?1:3-Math.min(2,Math.ceil(high.length/80));
@@ -10428,17 +10550,35 @@ function marketStream(seed,show,info,signal,onSample){
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
      if(automatic)schedule(group===priority)
    }
-   const task=Promise.resolve().then(()=>valid()?Feeds.quotes(list,day,{workers,onBatch:deliver}):{}).then(q=>{
+   // Protect a fast priority lane against a single hung packet. After
+   // a sub-600ms reply leave room for recovery within this poll. Two
+   // consecutive fast replies allow more margin for layout on large days.
+   const armed=group===priority&&automatic&&begin>=group.retryAfter;
+   let retried=false,finishRepair,arrived;
+   const recovery=armed?{
+     timeout:group.quick>=2?850:group.quick?1100:4800,
+     arrived(){arrived=Date.now()},
+     reserve(missing){
+       const now=clock(),ms=Date.now(),remaining=begin+quoteInterval-250-ms;
+       if(retried||!valid()||!now.active||now.day!==day||remaining<350)return 0;
+       retried=true;group.quick=0;group.retryAfter=ms+12000;
+       finishRepair=recoverPrints(missing,day);
+       return remaining
+     }
+   }:null;
+   const task=Promise.resolve().then(()=>valid()?Feeds.quotes(list,day,{workers,onBatch:deliver,recovery}):{}).then(q=>{
      if(!valid())return;
      // Adapters predating the streaming callback return one aggregate.
      if(!streamed)deliver(q);
      const missing=list.filter(c=>watched.has(c)&&!q[c]).length;
+     if(group===priority)group.quick=!retried&&Object.keys(q).length&&(arrived??Date.now())-begin<=600?group.quick+1:0;
+     if(finishRepair)void finishRepair();
      group.errors=[];
      if(Object.keys(q).length<list.length)group.errors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
      if(missing)group.errors.push('监测名单中 '+missing+' 只暂缺同日报价');
      if(n.active&&n.day===s.day&&(!quoteTime||index(n.hm)-index(quoteTime)>2))group.errors.push('报价时间待核验');
      if(automatic&&day===s.day)save()
-   }).catch(()=>{if(valid())group.errors=['同日报价暂缺']}).finally(()=>{
+   }).catch(()=>{if(valid()){group.quick=0;group.errors=['同日报价暂缺']}}).finally(()=>{
      if(!valid())return;
      group.reading=null;group.codes.clear();
      const now=clock();
@@ -10522,7 +10662,9 @@ function marketStream(seed,show,info,signal,onSample){
      if(s.day<n.day&&n.active)errors.push('尚未收到今日行情');
      if(watched.size||s.day!==seed.day||list.some(c=>!s.lines[c]?.p?.[0]))queueMinutes();
      if(fresh)repairFrames();
-     save();schedule();
+     // A failed background pool poll with no market-lane quotes must
+     // not queue a second full-day rebuild ahead of the priority quote.
+     if(p||!fresh||manual||!urgent.size||!independent&&list.some(c=>!urgent.has(c))){save();schedule()}
    }catch(e){errors.push('部分数据异常，稍后重试');console.warn(e)}
    finally{
      busy=false;failures=[...new Set(errors.filter(f=>f!=='昨封池待核验'||!s.yest.length))];tickStatus();
@@ -12098,6 +12240,7 @@ const PhaseScan=(()=>{
        x.ok=r.base>0&&r.bucket[i]>=start&&Three.recent(r,i,boundary);
        if(!x.ok){if(x.monitor)missingMonitor=true;continue}
        const t=r.history?boundary:r.bucket[i],held=!r.history&&r.quality[i]===3;
+       x.held=held;
        const extra=r.extra?.get(held?i-1:i);
        if(!held)fresh=true;
        // A second distinct print in the previous cell is evidence of
@@ -12175,7 +12318,10 @@ const PhaseScan=(()=>{
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
      const stage=kind===bounce?'核心尚未翻红 · ':kind===returning?'强度待确认 · ':'';
-     const reason=stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
+     // A risk can be visible with one anchor up to three seconds behind.
+     // Identify these prices so a staggered comparison isn't read as simultaneous.
+     const lag=bad?tracks.filter(x=>x.ok&&x.held&&x.core).map(x=>x.r.name+' '+Three.hms(x.last)):[];
+     const reason=(lag.length?'沿用上次报价 '+lag.join('、')+'，等待更新 · ':'')+stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
        (bad?a.down+' 只走弱':support);
      return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false}
    }
@@ -12296,10 +12442,21 @@ const PhaseScan=(()=>{
 // Use the exchange clocks of the actual participants. A peer or a rear
 // constituent can complete a signal after the global market clock advances.
 const RiskLink=(()=>{
+ const participants=(e,market)=>e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
+     .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
+ function repairedAt(e,market,prior,repairs){
+   if(!repairs.size)return 0;
+   const slot=Three.index(e.time,true);
+   let at=0;
+   for(const c of participants(e,market)){
+     const r=repairs.get(c);
+     if(r&&r!==prior.repairs?.get(c)&&r.times.some(t=>Three.index(t,true)===slot))at=Math.max(at,r.received)
+   }
+   return at
+ }
  function fresh(e,market,prior,times){
    if(e.time>prior.latest)return true;
-   const ids=e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
-     .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
+   const ids=participants(e,market);
    const start=Three.at(Three.index(e.time,true))-2;
    return ids.some(c=>{
      const before=prior.times.get(c),after=times.get(c);
@@ -12362,7 +12519,7 @@ const RiskLink=(()=>{
    }
    return {groups,events}
  }
- return {fresh,scan}
+ return {fresh,scan,repairedAt}
 })();
 
 // Evaluate negative events on their source clock, independent of chart zoom.
@@ -12600,9 +12757,10 @@ const RiskReport=(()=>{
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
    return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
-     '<p>按行情时标到可见绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足判据的报价起算。刷新后保留本标签页当日最近 500 条匿名耗时，后台、遮挡或没有确切时标的另列未测。</p>'+
+     '<p>按行情时标到可见绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足判据的报价起算。到达已超 5 秒即计超时，其余无法确认上屏或缺确切时标的另列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
-     (metrics.count?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
+     (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
+     (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
      (metrics.count>metrics.met?line('超时分解','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint),true):'')+
      metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':'（到达 '+timer(r.input)+'）'),timer(r.total),r.total>5000||r.total==null)).join('')))+
      '<p>个股报价满 5 秒未更新即提示待核，暂停过期的走强提示。满 15 秒单独提醒停更。午休和非交易时段不报停更。</p>'+
@@ -12616,7 +12774,7 @@ const RiskReport=(()=>{
  function summary(r){
    const lead=r.lead,fake=r.fake;
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
-     (r.latency?line('5 秒内上屏 / 已测 · 未测 '+r.latency.missing+' 条',r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
+     (r.latency?line('5 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
      line('急杀后再跌 ≥1%　命中 / 可核',ratio(lead.hits,lead.n))+
@@ -12656,14 +12814,15 @@ const RiskReport=(()=>{
      (lost.length>2?'等 '+lost.length+' 只':'')+'　待核 ↗';
    const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
    el.classList.toggle('incomplete',!!(health.gaps||pending));
+   const metrics=FastRisk.stats();
    set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
      (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
      (pending?'<span>首板待核 '+pending+' 组</span>':'')+
-     (FastRisk.stats().text?'<span>'+FastRisk.stats().text+'</span>':''));
+     (metrics.text?'<span>'+metrics.text+'</span>':''));
+   const {met,count,missing}=metrics,signature=[met,count,missing].join('/');
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
-       s.day>Watch.day&&!data.stored){
-     data.stored=true;
-     const {met,count,missing}=FastRisk.stats();
+       s.day>Watch.day&&data.stored!==signature){
+     data.stored=signature;
      saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing}:null})
    }
    if($('riskReport').open&&tab!=='history')render()
@@ -12748,6 +12907,8 @@ const RiskWatch=(()=>{
    }
    const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
    const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
+   const repairs=new Map();
+   for(const c of times.keys())if(s.lines[c]?.repair)repairs.set(c,s.lines[c].repair);
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
    if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
@@ -12760,7 +12921,11 @@ const RiskWatch=(()=>{
      if(age<0||age>20)continue;
      seen.set(key,Three.toSec(event.time));
      if(!ongoing||prior.seen.has(key)||(!reviewMode||seek!=null)&&!e.planLabel)continue;
-     if(RiskLink.fresh(e,market,prior,times))live.push(e)
+     // An authenticated print can arrive after both enclosing quotes.
+     // Only a new negative for that participant and slot may bypass the
+     // clock-advance gate. A historical fill alone cannot announce a rally.
+     const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
+     if(repaired||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
@@ -12768,7 +12933,7 @@ const RiskWatch=(()=>{
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
    snapshot={themes,phases,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
-     online:!!info.network,latest:market.latest,end:market.end,times};
+     online:!!info.network,latest:market.latest,end:market.end,times,repairs};
    RiskReport.update({market,flows,cycle,risks,plans,log})
  }
  function extra(code,areas,i){
@@ -13455,7 +13620,7 @@ function signalValue(e){
  if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
  return num(e.d)?fmt(e.d)+' 个百分点':''
 }
-function createSpotlight(){
+function createSpotlight(onMount){
  const box=$('spotlight'),list=$('flashes'),toggle=$('largeAlerts'),storage='theme-radar.large-alerts';
  let enabled=true,waiting=[],active=[],skipped=0;
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
@@ -13510,6 +13675,7 @@ function createSpotlight(){
      (e.type==='cycle'||e.type==='guard'||e.type==='watch'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
+   if(!x.replay)onMount?.(e,el);
    x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);
    x.expire=setTimeout(()=>{remove(x);fill()},ms)
  }
@@ -13800,6 +13966,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
+ const onMount=Symbol('noticePaint');
  let saveTimer;
  function persist(){
    clearTimeout(saveTimer);saveTimer=null;
@@ -13858,12 +14025,12 @@ const FastRisk=(()=>{
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
  }
- function visible(el){
-   if(!el||el.hidden)return false;
+ function visible(el,painted=false){
+   if(!el?.isConnected||el.hidden||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:painted}))return false;
    const b=el.getBoundingClientRect();
    return b.height>0&&b.width>0&&b.top<innerHeight&&b.bottom>0&&b.left<innerWidth&&b.right>0
  }
- function measure(time,kind,name,received,line,observedOnly=false){
+ function measure(time,kind,name,received,line,observedOnly=false,event){
    const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),dayAt=day;
    if(origin>submitted)return;
    const r={time,kind,name,input:received?received-origin:null,compute:submitted-(received||submitted),total:null,observedOnly};
@@ -13871,19 +14038,30 @@ const FastRisk=(()=>{
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
    // or a clock mismatch must not count toward the five-second success rate.
-   if(observedOnly||document.hidden||document.querySelector('dialog[open]'))return;
-   requestAnimationFrame(()=>{
-     const shown=line?visible($('fastLine'))&&$('fastLine').textContent.includes(line):
-       (theme===name&&visible($('phaseState'))&&$('phaseState').textContent.includes(kind)&&$('phaseState').textContent.includes(time))||
-       [...$('flashes').children].some(node=>node.dataset.kind===kind&&node.textContent.includes(name)&&node.textContent.includes(time)&&visible(node));
-     if(!shown||document.hidden||historical||document.querySelector('dialog[open]'))return;
+   if(observedOnly)return;
+   const eligible=()=>dayAt===day&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
+   function watch(node){
+     if(!eligible())return;
+     const shown=painted=>{
+       if(!eligible())return false;
+       if(node)return visible(node,painted);
+       const box=$('phaseState');
+       return !event?.c&&theme===name&&visible(box,painted)&&
+         box.querySelector('b')?.textContent===kind&&box.querySelector('time')?.textContent===time
+     };
      requestAnimationFrame(()=>{
-       if(dayAt===day&&Date.now()>=origin&&!document.hidden&&!historical&&!document.querySelector('dialog[open]')){
-         r.total=Date.now()-origin;queueSave()
-       }
+       if(!shown(false))return;
+       requestAnimationFrame(()=>{
+         if(shown(true)&&Date.now()>=origin){r.total=Date.now()-origin;queueSave()}
+       })
      })
-   })
+   }
+   // Preserve identity through alert merging. A queued card gets another
+   // chance when it really mounts, still timed from the original quote.
+   if(event)event[onMount]=watch;
+   watch(line)
  }
+ function mounted(e,el){e[onMount]?.(el)}
  function sample(session,c,q){
    if(historical||!members.has(c))return;
    const received=Date.now(),now=Model.clock();
@@ -13902,23 +14080,36 @@ const FastRisk=(()=>{
    last.set(id,eventTime);
    const source=plan?.planLabel|| (plan?'交易计划':core?'题材核心':rank?'情绪核心':theme);
    const size=signal.rate==null?Three.pct(q.price,q.prev):signal.rate;
+   const locked=signal.rank===4&&typeof cycle!=='undefined'&&s===session?areas.filter(area=>{
+     const g=cycle?.groups.get(area);
+     return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
+   }):[];
    const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+' '+size.toFixed(2)+'%'+
-     (signal.observedOnly?' · 首触时刻待核':'');
+     (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received-midnight-eventTime*1000;
    if(age<0)return;
    const label=age>5000?'迟到报价':'即时风险';
    const bar=$('fastLine');
    if(!active||received-active.at>=5000)active={at:received,items:[]};
    const weight=signal.rank*10+(plan?.planLabel?3:plan?2:core?1:0);
-   active.items.push({c,weight,reason,time:q.time,label});
-   active.items.sort((a,b)=>b.weight-a.weight);
+   const node=document.createElement('span');
+   if(!active.items.some(x=>x.c===c&&x.weight>weight)){
+     active.items=active.items.filter(x=>x.c!==c);
+     active.items.unshift({c,weight,reason,time:q.time,label,node});
+     active.items.sort((a,b)=>b.weight-a.weight);
+   }
    const head=active.items[0],shown=active.items.slice(0,3);
-   const line=shown.map(x=>(x.label===head.label&&x.time===head.time?'':x.label+' '+x.time+' ')+x.reason).join('　');
-   bar.textContent=head.label+'　'+head.time+'　'+line+(active.items.length>3?' 等 '+active.items.length+' 项':'');
+   bar.replaceChildren(...shown.map((x,i)=>{
+     const title=i===0?x.label+'　'+x.time+'　':x.label===head.label&&x.time===head.time?'':' '+x.label+' '+x.time+' ';
+     x.node.textContent=(i?'　':'')+title+x.reason;
+     return x.node
+   }));
+   if(active.items.length>3)bar.append(' 等 '+active.items.length+' 只');
    bar.hidden=false;
+   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
-   measure(q.time,signal.kind,name,received,reason,signal.observedOnly);
+   measure(q.time,signal.kind,name,received,node,signal.observedOnly);
    // Price-limit and 5% transitions have their own full board notices.
    if(signal.rank===3||signal.rank===1||signal.observedOnly){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
@@ -13927,6 +14118,7 @@ const FastRisk=(()=>{
      journal.push(e);
      if(age<=5000)alertSound.notify([e]);
    }
+   return true
  }
  function announced(events){
    if(!day||day!==s.day||historical)return;
@@ -13938,23 +14130,25 @@ const FastRisk=(()=>{
      if(rendered.has(id))continue;
      rendered.add(id);
      const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(c===e.c||members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
-     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly)
+     if(e.repairedAt)arrivals.push(e.repairedAt);
+     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e)
    }
  }
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
    const met=valid.filter(r=>r.total<=5000).length;
-   const missing=records.length-valid.length;
+   const unseenLate=records.filter(r=>!r.observedOnly&&r.input>5000&&r.total==null).length;
+   const count=valid.length+unseenLate,missing=records.length-count;
    const totals=valid.map(r=>r.total).sort((a,b)=>a-b);
    const p95=totals[Math.ceil(totals.length*.95)-1]??null;
-   const lateInput=valid.filter(r=>r.input>5000).length;
+   const lateInput=valid.filter(r=>r.input>5000).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>5000&&r.input!=null&&r.input<=5000).length;
-   const text=[valid.length?'5 秒内 '+met+'/'+valid.length:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,count:valid.length,missing,p95,lateInput,latePaint,text}
+   const text=[count?'5 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
+   return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,text}
  }
  function clear(){active=null;quotes.clear();$('fastLine').hidden=true}
- return {configure,detect,sample,stats,announced,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {configure,detect,sample,stats,announced,mounted,clear,get events(){return !historical&&day===s.day?journal:[]}}
 })();
 
 'use strict';
@@ -14011,7 +14205,7 @@ function highFirst(){
  document.querySelector('.tablewrap').scrollTop=0
 }
 const plot=graphView(i=>jump(i));
-const spotlight=createSpotlight();
+const spotlight=createSpotlight(FastRisk.mounted);
 const alertSound=createAlertSound();
 function presentAlerts(events,replay=false,manual=false){
  // A high-to-low drawdown, a sharp fall and a limit hit can all start
@@ -14188,8 +14382,8 @@ function announce(){
  }
  if(!alerts.length)return;
  RiskRail.remember(alerts);
- presentAlerts(alerts);
- FastRisk.announced(alerts)
+ FastRisk.announced(alerts);
+ presentAlerts(alerts)
 }
 function report(p){
  info=p;if(!s)return;
@@ -14670,7 +14864,7 @@ document.addEventListener('keydown',e=>{
    else{stop();seek=null;pin='';render()}
  }
 });
-const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample);
+const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample,CyclePanel.recover);
 function viewArchive(record){
  FastRisk.clear();
  stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;highFirst();

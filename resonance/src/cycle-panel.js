@@ -1,6 +1,23 @@
 // The personal interpretation stays separate from the observable two signals.
 const CyclePanel=(()=>{
- let active='',choice={},saved=true;
+ let active='',choice={},saved=true,instant=null;
+ // A verified floor in a range/fall group is sufficient on its own.
+ // Show that decision immediately. The full rebuild owns the dated
+ // ledger, including earlier touches found in the bounded print repair.
+ function floor(title,code,name,time,observedOnly){
+   if(historical||!reviewMode||seek!=null||theme!==title||!cycle||cycle.state(title,max)?.lock)return;
+   if(instant?.book===cycle&&instant.title===title)return;
+   const reason=name+(observedOnly?' 曾触跌停，首触时刻待核':' 跌停')+' · 当日禁做，下一交易日重评';
+   instant={book:cycle,day:s.day,title,code,name,time,observedOnly,reason};
+   draw()
+ }
+ function recover(session,c,time){
+   if(!instant||instant.book!==cycle||session!==s||instant.day!==s.day||instant.code!==c||time>=instant.time||
+      historical||seek!=null||!reviewMode||instant.title!==theme)return;
+   instant.time=time;
+   instant.reason=instant.name+' '+time+' 触跌停 · 当日禁做，下一交易日重评';
+   draw()
+ }
  const key=()=>JSON.stringify([s.day,theme,!!historical]);
  function load(){
    active=key();saved=true;
@@ -35,7 +52,11 @@ const CyclePanel=(()=>{
    $('phaseState').hidden=true;
    if(!reviewMode){if(dialog.open)dialog.close();return}
    if(active!==key())load();
-   const g=cycle.groups.get(theme),st=cycle.state(theme,top),{level,checks,firsts,ready,absent}=st;
+   if(instant&&(instant.book!==cycle||instant.day!==s.day))instant=null;
+   const g=cycle.groups.get(theme),currentState=cycle.state(theme,top);
+   const quick=instant?.title===theme&&!historical&&seek==null;
+   const st=quick?{...currentState,lock:instant,reason:instant.reason,level:2}:currentState;
+   const {level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
    const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧';
    const focus=g.monitors.filter(r=>r.priority);
@@ -43,7 +64,7 @@ const CyclePanel=(()=>{
      const weak=!phase&&!level&&!st.retreat&&st.deepWatch;
      const names=st.lock||st.retreat?focus:phase?.leaders||focus;
      const kind=st.lock?'周期禁做':st.retreat?'集体退潮':weak?'重点股深水':phase?.kind||'重点跟踪';
-     const pending=st.retreat?.unknown||phase?.unknown;
+     const pending=!st.lock&&(st.retreat?.unknown||phase?.unknown);
      const note=st.lock?st.reason:st.retreat?st.retreat.reason:weak?
        weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
@@ -64,7 +85,7 @@ const CyclePanel=(()=>{
    const current=danger.find(c=>c.sealed)||danger[0];
    const progress=current&&(!current.known?'未修复 · 待核':current.sealed?'跌停':
      current.holding?'修复还需 '+(60-current.elapsed)+' 秒':'撬板未达标');
-   const core=current?current.name+' '+progress+(danger.length>1?' · 共 '+danger.length+' 只未修复':''):
+   const core=quick?instant.name+(instant.observedOnly?' 曾触跌停':' 跌停'):current?current.name+' '+progress+(danger.length>1?' · 共 '+danger.length+' 只未修复':''):
      fixed.some(c=>c.known&&!c.above)?'修复后回落':
      !checks.length?'未指定':!st.allKnown?'待核':fixed.length?fixed.length+' 已修复':'未见跌停';
    const early=Three.toSec(timeLabel(top))<35100;
@@ -118,5 +139,5 @@ const CyclePanel=(()=>{
    $('closeCycle').onclick=()=>dialog.close();
    $('cycleStage').onchange=$('cycleRival').onchange=$('priorSplit').onchange=change;
  }
- return {draw,init}
+ return {draw,init,floor,recover}
 })();

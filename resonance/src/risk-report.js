@@ -86,9 +86,10 @@ const RiskReport=(()=>{
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
    return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
-     '<p>按行情时标到可见绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足判据的报价起算。刷新后保留本标签页当日最近 500 条匿名耗时，后台、遮挡或没有确切时标的另列未测。</p>'+
+     '<p>按行情时标到可见绘制估算，包含数据源延迟，依赖本机时钟。分歧和回流从满足判据的报价起算。到达已超 5 秒即计超时，其余无法确认上屏或缺确切时标的另列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
-     (metrics.count?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
+     (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
+     (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
      (metrics.count>metrics.met?line('超时分解','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint),true):'')+
      metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':'（到达 '+timer(r.input)+'）'),timer(r.total),r.total>5000||r.total==null)).join('')))+
      '<p>个股报价满 5 秒未更新即提示待核，暂停过期的走强提示。满 15 秒单独提醒停更。午休和非交易时段不报停更。</p>'+
@@ -102,7 +103,7 @@ const RiskReport=(()=>{
  function summary(r){
    const lead=r.lead,fake=r.fake;
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
-     (r.latency?line('5 秒内上屏 / 已测 · 未测 '+r.latency.missing+' 条',r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
+     (r.latency?line('5 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
      line('急杀后再跌 ≥1%　命中 / 可核',ratio(lead.hits,lead.n))+
@@ -142,14 +143,15 @@ const RiskReport=(()=>{
      (lost.length>2?'等 '+lost.length+' 只':'')+'　待核 ↗';
    const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
    el.classList.toggle('incomplete',!!(health.gaps||pending));
+   const metrics=FastRisk.stats();
    set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
      (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
      (pending?'<span>首板待核 '+pending+' 组</span>':'')+
-     (FastRisk.stats().text?'<span>'+FastRisk.stats().text+'</span>':''));
+     (metrics.text?'<span>'+metrics.text+'</span>':''));
+   const {met,count,missing}=metrics,signature=[met,count,missing].join('/');
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
-       s.day>Watch.day&&!data.stored){
-     data.stored=true;
-     const {met,count,missing}=FastRisk.stats();
+       s.day>Watch.day&&data.stored!==signature){
+     data.stored=signature;
      saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing}:null})
    }
    if($('riskReport').open&&tab!=='history')render()

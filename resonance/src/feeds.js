@@ -32,7 +32,7 @@
     try {
       const r = await fetch(url, {credentials:'omit', mode:'cors', cache:'no-store',
         referrerPolicy:'no-referrer', signal:ctl.signal});
-      if (!r.ok) throw Error('HTTP '+r.status);
+      if (!r.ok) throw Object.assign(Error('HTTP '+r.status),{status:r.status});
       if (mode==='json') return await r.json();
       const bytes = new Uint8Array(await r.arrayBuffer());
       if (mode==='gbk') return new TextDecoder('gbk').decode(bytes);
@@ -97,13 +97,21 @@
     trades.sort((a,b)=>a[0]===b[0]?a[2]-b[2]:a[0]<b[0]?-1:1);
     return {code,day,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day,{workers=3,onBatch}={}) {
+  async function quotes(codes,day,{workers=3,onBatch,recovery}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
-    await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
-      const body=await soft(read('https://qt.gtimg.cn/q='+batch.join(','),4800,'gbk'));
-      if (!body) return;
-      const part={};
+    async function fetchBatch(batch,timeout) {
+      let body;
+      try {body=await read('https://qt.gtimg.cn/q='+batch.join(','),timeout,'gbk')}
+      catch(error){
+        // Never retry rate limits, access denials or other client errors.
+        return error.status&&error.status<500?[]:batch
+      }
+      recovery?.arrived?.();
+      const part={},seen=new Set();
       for (const [,sym,row] of body.matchAll(/v_([a-z]{2}\d{6})="([^"]*)"/g)) {
+        // An explicit but old, suspended or malformed record is not a
+        // dropped symbol. Do not retry it or use it to advance the clock.
+        seen.add(sym);
         const f=row.split('~'), code=f[2], stamp=f[30]||'', time=hms(stamp.slice(8));
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
@@ -112,6 +120,15 @@
       }
       Object.assign(out,part);
       if(onBatch&&Object.keys(part).length)onBatch(part);
+      return batch.filter(sym=>!seen.has(sym))
+    }
+    await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
+      const missing=await fetchBatch(batch,recovery?.timeout||4800);
+      if(!missing.length||!recovery)return;
+      // The first request has settled. Valid rows already reached the
+      // detector. A single retry can use only the rest of this poll.
+      const remaining=recovery.reserve(missing.map(sym=>sym.slice(2)));
+      if(remaining>0)await fetchBatch(missing,remaining)
     });
     return out;
   }

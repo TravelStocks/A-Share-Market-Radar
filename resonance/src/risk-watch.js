@@ -53,6 +53,8 @@ const RiskWatch=(()=>{
    }
    const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
    const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
+   const repairs=new Map();
+   for(const c of times.keys())if(s.lines[c]?.repair)repairs.set(c,s.lines[c].repair);
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
    if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
@@ -65,7 +67,11 @@ const RiskWatch=(()=>{
      if(age<0||age>20)continue;
      seen.set(key,Three.toSec(event.time));
      if(!ongoing||prior.seen.has(key)||(!reviewMode||seek!=null)&&!e.planLabel)continue;
-     if(RiskLink.fresh(e,market,prior,times))live.push(e)
+     // An authenticated print can arrive after both enclosing quotes.
+     // Only a new negative for that participant and slot may bypass the
+     // clock-advance gate. A historical fill alone cannot announce a rally.
+     const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
+     if(repaired||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
@@ -73,7 +79,7 @@ const RiskWatch=(()=>{
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
    snapshot={themes,phases,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
-     online:!!info.network,latest:market.latest,end:market.end,times};
+     online:!!info.network,latest:market.latest,end:market.end,times,repairs};
    RiskReport.update({market,flows,cycle,risks,plans,log})
  }
  function extra(code,areas,i){

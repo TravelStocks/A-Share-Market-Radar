@@ -26,6 +26,7 @@ const PhaseScan=(()=>{
        x.ok=r.base>0&&r.bucket[i]>=start&&Three.recent(r,i,boundary);
        if(!x.ok){if(x.monitor)missingMonitor=true;continue}
        const t=r.history?boundary:r.bucket[i],held=!r.history&&r.quality[i]===3;
+       x.held=held;
        const extra=r.extra?.get(held?i-1:i);
        if(!held)fresh=true;
        // A second distinct print in the previous cell is evidence of
@@ -103,7 +104,10 @@ const PhaseScan=(()=>{
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
      const stage=kind===bounce?'核心尚未翻红 · ':kind===returning?'强度待确认 · ':'';
-     const reason=stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
+     // A risk can be visible with one anchor up to three seconds behind.
+     // Identify these prices so a staggered comparison isn't read as simultaneous.
+     const lag=bad?tracks.filter(x=>x.ok&&x.held&&x.core).map(x=>x.r.name+' '+Three.hms(x.last)):[];
+     const reason=(lag.length?'沿用上次报价 '+lag.join('、')+'，等待更新 · ':'')+stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
        (bad?a.down+' 只走弱':support);
      return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false}
    }

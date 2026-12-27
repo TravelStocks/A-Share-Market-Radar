@@ -5,6 +5,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
+ const onMount=Symbol('noticePaint');
  let saveTimer;
  function persist(){
    clearTimeout(saveTimer);saveTimer=null;
@@ -63,12 +64,12 @@ const FastRisk=(()=>{
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
  }
- function visible(el){
-   if(!el||el.hidden)return false;
+ function visible(el,painted=false){
+   if(!el?.isConnected||el.hidden||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:painted}))return false;
    const b=el.getBoundingClientRect();
    return b.height>0&&b.width>0&&b.top<innerHeight&&b.bottom>0&&b.left<innerWidth&&b.right>0
  }
- function measure(time,kind,name,received,line,observedOnly=false){
+ function measure(time,kind,name,received,line,observedOnly=false,event){
    const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),dayAt=day;
    if(origin>submitted)return;
    const r={time,kind,name,input:received?received-origin:null,compute:submitted-(received||submitted),total:null,observedOnly};
@@ -76,19 +77,30 @@ const FastRisk=(()=>{
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
    // or a clock mismatch must not count toward the five-second success rate.
-   if(observedOnly||document.hidden||document.querySelector('dialog[open]'))return;
-   requestAnimationFrame(()=>{
-     const shown=line?visible($('fastLine'))&&$('fastLine').textContent.includes(line):
-       (theme===name&&visible($('phaseState'))&&$('phaseState').textContent.includes(kind)&&$('phaseState').textContent.includes(time))||
-       [...$('flashes').children].some(node=>node.dataset.kind===kind&&node.textContent.includes(name)&&node.textContent.includes(time)&&visible(node));
-     if(!shown||document.hidden||historical||document.querySelector('dialog[open]'))return;
+   if(observedOnly)return;
+   const eligible=()=>dayAt===day&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
+   function watch(node){
+     if(!eligible())return;
+     const shown=painted=>{
+       if(!eligible())return false;
+       if(node)return visible(node,painted);
+       const box=$('phaseState');
+       return !event?.c&&theme===name&&visible(box,painted)&&
+         box.querySelector('b')?.textContent===kind&&box.querySelector('time')?.textContent===time
+     };
      requestAnimationFrame(()=>{
-       if(dayAt===day&&Date.now()>=origin&&!document.hidden&&!historical&&!document.querySelector('dialog[open]')){
-         r.total=Date.now()-origin;queueSave()
-       }
+       if(!shown(false))return;
+       requestAnimationFrame(()=>{
+         if(shown(true)&&Date.now()>=origin){r.total=Date.now()-origin;queueSave()}
+       })
      })
-   })
+   }
+   // Preserve identity through alert merging. A queued card gets another
+   // chance when it really mounts, still timed from the original quote.
+   if(event)event[onMount]=watch;
+   watch(line)
  }
+ function mounted(e,el){e[onMount]?.(el)}
  function sample(session,c,q){
    if(historical||!members.has(c))return;
    const received=Date.now(),now=Model.clock();
@@ -107,23 +119,36 @@ const FastRisk=(()=>{
    last.set(id,eventTime);
    const source=plan?.planLabel|| (plan?'交易计划':core?'题材核心':rank?'情绪核心':theme);
    const size=signal.rate==null?Three.pct(q.price,q.prev):signal.rate;
+   const locked=signal.rank===4&&typeof cycle!=='undefined'&&s===session?areas.filter(area=>{
+     const g=cycle?.groups.get(area);
+     return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
+   }):[];
    const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+' '+size.toFixed(2)+'%'+
-     (signal.observedOnly?' · 首触时刻待核':'');
+     (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received-midnight-eventTime*1000;
    if(age<0)return;
    const label=age>5000?'迟到报价':'即时风险';
    const bar=$('fastLine');
    if(!active||received-active.at>=5000)active={at:received,items:[]};
    const weight=signal.rank*10+(plan?.planLabel?3:plan?2:core?1:0);
-   active.items.push({c,weight,reason,time:q.time,label});
-   active.items.sort((a,b)=>b.weight-a.weight);
+   const node=document.createElement('span');
+   if(!active.items.some(x=>x.c===c&&x.weight>weight)){
+     active.items=active.items.filter(x=>x.c!==c);
+     active.items.unshift({c,weight,reason,time:q.time,label,node});
+     active.items.sort((a,b)=>b.weight-a.weight);
+   }
    const head=active.items[0],shown=active.items.slice(0,3);
-   const line=shown.map(x=>(x.label===head.label&&x.time===head.time?'':x.label+' '+x.time+' ')+x.reason).join('　');
-   bar.textContent=head.label+'　'+head.time+'　'+line+(active.items.length>3?' 等 '+active.items.length+' 项':'');
+   bar.replaceChildren(...shown.map((x,i)=>{
+     const title=i===0?x.label+'　'+x.time+'　':x.label===head.label&&x.time===head.time?'':' '+x.label+' '+x.time+' ';
+     x.node.textContent=(i?'　':'')+title+x.reason;
+     return x.node
+   }));
+   if(active.items.length>3)bar.append(' 等 '+active.items.length+' 只');
    bar.hidden=false;
+   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
-   measure(q.time,signal.kind,name,received,reason,signal.observedOnly);
+   measure(q.time,signal.kind,name,received,node,signal.observedOnly);
    // Price-limit and 5% transitions have their own full board notices.
    if(signal.rank===3||signal.rank===1||signal.observedOnly){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
@@ -132,6 +157,7 @@ const FastRisk=(()=>{
      journal.push(e);
      if(age<=5000)alertSound.notify([e]);
    }
+   return true
  }
  function announced(events){
    if(!day||day!==s.day||historical)return;
@@ -143,21 +169,23 @@ const FastRisk=(()=>{
      if(rendered.has(id))continue;
      rendered.add(id);
      const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(c===e.c||members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
-     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly)
+     if(e.repairedAt)arrivals.push(e.repairedAt);
+     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e)
    }
  }
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
    const met=valid.filter(r=>r.total<=5000).length;
-   const missing=records.length-valid.length;
+   const unseenLate=records.filter(r=>!r.observedOnly&&r.input>5000&&r.total==null).length;
+   const count=valid.length+unseenLate,missing=records.length-count;
    const totals=valid.map(r=>r.total).sort((a,b)=>a-b);
    const p95=totals[Math.ceil(totals.length*.95)-1]??null;
-   const lateInput=valid.filter(r=>r.input>5000).length;
+   const lateInput=valid.filter(r=>r.input>5000).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>5000&&r.input!=null&&r.input<=5000).length;
-   const text=[valid.length?'5 秒内 '+met+'/'+valid.length:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,count:valid.length,missing,p95,lateInput,latePaint,text}
+   const text=[count?'5 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
+   return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,text}
  }
  function clear(){active=null;quotes.clear();$('fastLine').hidden=true}
- return {configure,detect,sample,stats,announced,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {configure,detect,sample,stats,announced,mounted,clear,get events(){return !historical&&day===s.day?journal:[]}}
 })();

@@ -6,7 +6,8 @@ const day='2026-12-25',priorDay='2026-12-24',base=Date.parse(day+'T10:00:00+08:0
 const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本'+j}));
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
-function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day}={}){
+function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,
+              omit=()=>false,status=()=>200}={}){
  let now=0,id=0,peak=0;
  const timers=new Map(),calls=[],observed=[],paints=[],pending=new Set(),collisions=[],exceptions=[];
  const later=(fn,ms)=>{timers.set(++id,{fn,t:now+ms});return id};
@@ -21,22 +22,29 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    }
    now=t
  }
- async function fetch(url){
+ async function fetch(url,{signal}={}){
    const at=now,syms=url.split('q=')[1].split(','),codes=syms.map(c=>c.slice(2));
    calls.push({at,codes});
    for(const c of codes){if(pending.has(c))collisions.push(c);pending.add(c)}
    peak=Math.max(peak,calls.filter(x=>!x.done).length);
    const call=calls.at(-1);
-   const body=syms.map(sym=>{
+   const body=syms.filter(sym=>!omit(sym.slice(2),at)).map(sym=>{
      const c=sym.slice(2),f=Array(49).fill('');
      Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)).replaceAll(':',''),
        33:10,34:price(at,c),47:11,48:9});
      return 'v_'+sym+'="'+f.join('~')+'";'
    }).join('\n');
-   await sleep(delay(codes,at));
-   for(const c of codes)pending.delete(c);
-   call.done=true;
-   return {ok:true,arrayBuffer:async()=>new TextEncoder().encode(body).buffer}
+   try{
+     await new Promise((resolve,reject)=>{
+       const job=later(resolve,delay(codes,at));
+       signal?.addEventListener('abort',()=>{timers.delete(job);call.aborted=true;reject(Error('aborted'))},{once:true})
+     });
+     const code=status(codes,at);
+     return {ok:code===200,status:code,arrayBuffer:async()=>new TextEncoder().encode(body).buffer}
+   }finally{
+     for(const c of codes)pending.delete(c);
+     call.done=true
+   }
  }
  class FakeDate extends Date{static now(){return base+now}}
  const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,
@@ -47,14 +55,88 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    if(wait)await sleep(wait);
    return {day,stamp:'10:00',up:[],down:[]}
  },minute:async()=>({}),yesterday:async()=>({}),recent:undefined,labels:undefined});
- const seed={day:session,stamp:'10:00',lines:{},up:[],down:[],yest:[{code:other,name:'对照'}]};
+ const seed={day:session,stamp:'10:00',lines:{},up:[],down:[],yest:[{code:other,name:'对照'}]},recovered=[];
  const stream=marketStream(seed,s=>paints.push({at:now,price:s.lines[leader]?.tick?.price}),()=>{},()=>{},(s,c,q)=>{
    observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev})
- });
+ },(s,c,time)=>recovered.push({day:s.day,c,time}));
  stream.urgent(watched.map(r=>r.code));stream.watch(watched);stream.start();
- return {stream,calls,observed,paints,until,collisions,exceptions,get peak(){return peak}}
+ return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,get peak(){return peak}}
 }
 async function main(){
+ for(const mode of ['ok','expired','stopped','bad-date','bad-code','no-boundary','bad-price']){
+   const x=rig({wait:15000,delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,
+     stamp:at=>at===6850?7000:at,omit:(c,at)=>mode==='no-boundary'&&at===6850&&c===leader});
+   await x.until(5900);
+   x.stream.prefer(watched.slice(0,6));
+   const requests=[];
+   x.feeds.recent=async(code,requestedDay)=>{
+     requests.push(code);
+     assert.equal(requestedDay,day);
+     await x.sleep(code!==leader?4200:mode==='expired'?4600:mode==='no-boundary'?2300:450);
+     return {code:mode==='bad-code'?tail:code,day:mode==='bad-date'?priorDay:day,points:[
+       [time(3000),9.3],[time(6000),mode==='bad-price'?8:9],[time(7000),9.4],[time(9000),9.8]]}
+   };
+   await x.until(7100);
+   if(mode==='stopped')x.stream.stop();
+   await x.until(mode==='expired'?11900:mode==='no-boundary'?9900:8000);
+   const l=x.stream.session.lines[leader];
+   assert.deepEqual(requests,watched.slice(0,3).map(r=>r.code));
+   assert.equal(l.tick.price,10);
+   if(mode==='ok'){
+     assert.deepEqual(x.recovered,[{day,c:leader,time:time(6000)}]);
+     assert.equal(l.time,time(7000));
+     assert.equal(l.repair.received,base+7300);
+     assert.deepEqual(Array.from(l.repair.times),[time(6000)]);
+     assert(l.frames3.includes(9),'missing slot repaired before slower peers');
+     assert(!l.frames3.some(v=>v>9&&v<10),'ignore endpoint and future prints')
+   }else{
+     assert(!x.recovered.some(r=>r.c===leader),mode);
+     if(mode==='expired')assert.equal(x.recovered.length,2,'unexpired peers may still repair their own slots');
+     assert(!l.repair,mode);
+     assert(!l.frames3.includes(9),mode)
+   }
+   x.stream.stop()
+ }
+ {
+   // The first two complete snapshots establish the usual low latency.
+   // A hang on the next request must not cost the following sampling slot.
+   const x=rig({delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,
+     price:(at,c)=>c===leader&&at>=4000?9:10,stamp:at=>at>=6000&&at<9000?4000:at});
+   await x.until(10800);
+   const calls=x.calls.filter(k=>k.codes.includes(leader));
+   assert.deepEqual(calls.map(k=>k.at),[0,3000,6000,6850,9000]);
+   assert(calls[2].aborted);
+   assert.deepEqual(x.collisions,[]);
+   const hit=x.observed.find(q=>q.c===leader&&q.price===9);
+   assert.equal(hit.at,7030);
+   assert.equal(hit.time,'10:00:04');
+   assert(x.paints.find(p=>p.price===9).at-4000<5000);
+   x.stream.stop()
+ }
+ {
+   const x=rig({delay:()=>180,omit:(c,at)=>c===leader&&at===3000,price:(at,c)=>c===leader&&at>=3000?9:10});
+   await x.until(6700);
+   assert.deepEqual(x.calls.filter(k=>k.codes.includes(leader)).map(k=>k.at),[0,3000,3180,6000]);
+   assert.deepEqual(x.calls.find(k=>k.at===3180).codes,[leader]);
+   assert.equal(x.observed.find(q=>q.c===leader&&q.price===9).at,3360);
+   assert.equal(x.observed.find(q=>q.c===watched[1].code&&q.at>=3000).at,3180);
+   assert.deepEqual(x.collisions,[]);
+   x.stream.stop()
+ }
+ for(const [status,expected] of [[503,[0,180,3000,6000,9000,12000]],[429,[0,3000,6000,9000,12000]]]){
+   const x=rig({delay:()=>180,status:()=>status});
+   await x.until(12500);
+   assert.deepEqual(x.calls.filter(k=>k.codes.includes(leader)).map(k=>k.at),expected);
+   assert(!x.observed.length);
+   assert(x.calls.filter(k=>k.codes.includes(other)).every(k=>k.at%3000===0));
+   x.stream.stop()
+ }
+ {
+   const x=rig({delay:()=>180,omit:(c,at)=>c===leader&&at===3000});
+   await x.until(3100);x.stream.stop();await x.until(4200);
+   assert(!x.calls.some(k=>k.at>3100),'no fallback after switching to archive');
+   assert.deepEqual(x.collisions,[])
+ }
  {
    const x=rig({stamp:ms=>ms===3000?1000:ms===6000?3000:ms,
      price:ms=>ms===3000?9.7:10});

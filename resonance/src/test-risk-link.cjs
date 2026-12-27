@@ -63,11 +63,16 @@ function input(env,end,fn,past=false){
  assert(x.RiskWatch.transmission(held.code,6),'earlier evidence remains addressable')
 }
 {
- const x=rig(),{fresh}=x.RiskLink;
+ const x=rig(),{fresh,repairedAt}=x.RiskLink;
  const m={groups:new Map([['乙',[0,0,0,[{code:'P'}]]]])};
  const e={theme:'甲',peer:'乙',time:'09:30:12'};
  const prior={latest:'09:30:12',times:new Map([['P','09:30:09']])};
  assert(fresh(e,m,prior,new Map([['P','09:30:12']])));
- assert(!fresh(e,m,prior,new Map([['P','09:30:09'],['Q','09:30:12']])))
+ assert(!fresh(e,m,prior,new Map([['P','09:30:09'],['Q','09:30:12']])));
+ const repairs=new Map([['P',{times:['09:30:11'],received:555}]]);
+ assert.equal(repairedAt(e,m,prior,repairs),555);
+ assert.equal(repairedAt({...e,c:'Q'},m,prior,repairs),0);
+ assert.equal(repairedAt({...e,time:'09:30:15'},m,prior,repairs),0);
+ assert.equal(repairedAt(e,m,{...prior,repairs},repairs),0)
 }
 console.log('Delayed core, rear and peer alerts, deduplication, green holdings and recovery passed.');

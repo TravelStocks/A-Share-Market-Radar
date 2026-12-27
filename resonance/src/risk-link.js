@@ -1,10 +1,21 @@
 // Use the exchange clocks of the actual participants. A peer or a rear
 // constituent can complete a signal after the global market clock advances.
 const RiskLink=(()=>{
+ const participants=(e,market)=>e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
+     .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
+ function repairedAt(e,market,prior,repairs){
+   if(!repairs.size)return 0;
+   const slot=Three.index(e.time,true);
+   let at=0;
+   for(const c of participants(e,market)){
+     const r=repairs.get(c);
+     if(r&&r!==prior.repairs?.get(c)&&r.times.some(t=>Three.index(t,true)===slot))at=Math.max(at,r.received)
+   }
+   return at
+ }
  function fresh(e,market,prior,times){
    if(e.time>prior.latest)return true;
-   const ids=e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
-     .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
+   const ids=participants(e,market);
    const start=Three.at(Three.index(e.time,true))-2;
    return ids.some(c=>{
      const before=prior.times.get(c),after=times.get(c);
@@ -67,5 +78,5 @@ const RiskLink=(()=>{
    }
    return {groups,events}
  }
- return {fresh,scan}
+ return {fresh,scan,repairedAt}
 })();

@@ -52,7 +52,7 @@ function highFirst(){
  document.querySelector('.tablewrap').scrollTop=0
 }
 const plot=graphView(i=>jump(i));
-const spotlight=createSpotlight();
+const spotlight=createSpotlight(FastRisk.mounted);
 const alertSound=createAlertSound();
 function presentAlerts(events,replay=false,manual=false){
  // A high-to-low drawdown, a sharp fall and a limit hit can all start
@@ -229,8 +229,8 @@ function announce(){
  }
  if(!alerts.length)return;
  RiskRail.remember(alerts);
- presentAlerts(alerts);
- FastRisk.announced(alerts)
+ FastRisk.announced(alerts);
+ presentAlerts(alerts)
 }
 function report(p){
  info=p;if(!s)return;
@@ -711,7 +711,7 @@ document.addEventListener('keydown',e=>{
    else{stop();seek=null;pin='';render()}
  }
 });
-const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample);
+const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample,CyclePanel.recover);
 function viewArchive(record){
  FastRisk.clear();
  stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;highFirst();

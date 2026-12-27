@@ -45,7 +45,7 @@ function signalValue(e){
  if(num(e.change))return pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2);
  return num(e.d)?fmt(e.d)+' 个百分点':''
 }
-function createSpotlight(){
+function createSpotlight(onMount){
  const box=$('spotlight'),list=$('flashes'),toggle=$('largeAlerts'),storage='theme-radar.large-alerts';
  let enabled=true,waiting=[],active=[],skipped=0;
  try{enabled=localStorage.getItem(storage)!=='off'}catch{}
@@ -100,6 +100,7 @@ function createSpotlight(){
      (e.type==='cycle'||e.type==='guard'||e.type==='watch'?'<div class="flashReason">'+esc(e.reason)+'</div>':rank===4?'<div class="flashReason">'+(e.hot?'同花顺人气前 30':esc(e.theme))+' · '+esc(e.reason)+'</div>':'');
    active.push(x);active.sort(order);
    list.insertBefore(el,active[active.indexOf(x)+1]?.node||null);
+   if(!x.replay)onMount?.(e,el);
    x.fade=setTimeout(()=>el.classList.add('fading'),ms-450);
    x.expire=setTimeout(()=>{remove(x);fill()},ms)
  }

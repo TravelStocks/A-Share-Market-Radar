@@ -167,6 +167,10 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,...opts}=
  const hole=sample((j,i)=>j===1&&i===5?null:opposed(j,i));
  assert.deepEqual(kinds(hole),['题材分歧'],'a short gap vetoes rises, not observable adverse moves');
  assert.equal(hole.events[0].time,'09:30:18');
+ const spread=(j,i)=>[9.65,10.01,i<5?10.25:10.31][j];
+ const held=sample((j,i)=>!j&&i===5?null:spread(j,i));
+ assert.match(held.events[0].reason,/沿用上次报价 常山北明 09:30:12/);
+ assert.doesNotMatch(held.states[6].reason,/沿用上次报价/);
  const moved=sample((j,i)=>surge(j,i-(j===1?1:0)),{delay:j=>j});
  assert.deepEqual(kinds(moved),['回流启动','强回流']);
  assert.equal(moved.events[0].time,'09:30:18','wait for all three quotes across a boundary');
