@@ -44,7 +44,10 @@ const Discipline=(()=>{
      remember(title,lock){
        if(!archive&&!active)return;
        const settings=get(day,title,archive);
-       if(!settings.lock)set(day,title,archive,{lock})
+       if(!settings.lock)set(day,title,archive,{lock});
+       else if(settings.lock.observedOnly&&settings.lock.code===lock.code&&lock.day===day&&
+          !lock.observedOnly&&lock.time<=settings.lock.time)
+         write(key(day,title,archive),{...settings,lock:{...settings.lock,time:lock.time,observedOnly:false}})
      }
    }
  }

@@ -4,10 +4,10 @@ const CyclePanel=(()=>{
  // A verified floor in a range/fall group is sufficient on its own.
  // Show that decision immediately. The full rebuild owns the dated
  // ledger, including earlier touches found in the bounded print repair.
- function floor(title,code,name,time,observedOnly){
+ function floor(title,code,name,time,observedOnly,kind){
    if(historical||!reviewMode||seek!=null||theme!==title||!cycle||cycle.state(title,max)?.lock)return;
    if(instant?.book===cycle&&instant.title===title)return;
-   const reason=name+(observedOnly?' 曾触跌停，首触时刻待核':' 跌停')+' · 当日禁做，下一交易日重评';
+   const reason=name+' '+(kind||'跌停')+(observedOnly?'，首触时刻待核':'')+' · 当日禁做，下一交易日重评';
    instant={book:cycle,day:s.day,title,code,name,time,observedOnly,reason};
    draw()
  }

@@ -127,7 +127,10 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
     const evidence=[],dated=j===0?row.first:row.last;
     if(dated)evidence.push([eventIndex(dated),dated,j===0?'短线侠或东财首封':'东财末封']);
     const hit=data.raw.reduce((a,x)=>eq(x.price,limit)&&(!a||x.time<a.time)?x:a,null);
-    if(hit&&(!dated||hit.i<eventIndex(dated)))evidence.push([hit.i,seconds(hit.time),hit.source]);
+    // The down pool gives the LAST seal. An earlier floor in the same
+    // cell matters. The up pool's dated first seal keeps its precedence.
+    if(hit&&(!dated||hit.i<eventIndex(dated)||j===2&&seconds(hit.time)<seconds(dated)))
+      evidence.push([hit.i,seconds(hit.time),hit.source]);
     if(row.observed)evidence.push([eventIndex(row.observed),row.observed,'盘中采样']);
     if(!evidence.length)evidence.push([index(s.stamp||'15:00'),s.stamp||'15:00','本次股池']);
     [first,at,how]=evidence.sort((a,b)=>a[0]-b[0]||a[1].localeCompare(b[1]))[0];

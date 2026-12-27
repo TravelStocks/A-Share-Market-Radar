@@ -74,6 +74,14 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    assert(after.rows.at(-1).total>=6000,'preserve time waiting in queue');
    assert.equal(after.latePaint,1);
    assert.equal(after.count,r.count+1);
+   const safeguards=await p.evaluate(()=>{
+     const am={time:'11:30:00',price:9.45,prev:10,down:9,low:9.1};
+     const pm={...am,time:'13:00:00',price:9.2,low:9};
+     return [FastRisk.detect(undefined,{...am,price:9,low:9}),FastRisk.detect(am,pm),
+       FastRisk.detect(am,{...pm,low:9.1})??null]
+   });
+   assert.deepEqual(safeguards,[{kind:'已在跌停',rank:4,observedOnly:true},
+     {kind:'触跌停已撬',rank:4,observedOnly:true},null]);
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

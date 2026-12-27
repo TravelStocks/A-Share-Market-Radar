@@ -43,6 +43,19 @@ for(const item of days){
    return row.raw.find(q=>Three.eq(q.price,line.down))?.time||null
  });
  const lockTimes=[];
+ // Audit each core independently. One unrepaired peer can suppress a
+ // theme-level recovery even after this particular name has recovered.
+ function checkRepair(code,first,start,finish){
+   const group=[...normal.groups.values()].find(g=>g.monitors.some(r=>r.code===code));
+   const at=t=>group.states[Three.index(t)].checks.find(c=>c.code===code);
+   assert(at(first).sealed&&at(first).risk);
+   assert.equal(at(start).elapsed,0);assert(at(start).holding);
+   for(let i=Three.index(first);i<Three.index(finish);i++){
+     const item=at(Three.times[i]);assert(item.risk&&!item.repaired,day+' '+code+' '+Three.times[i])
+   }
+   assert.equal(at(Three.hms(Three.toSec(finish)-3)).elapsed,57);
+   assert(at(finish).repaired&&!at(finish).risk)
+ }
  for(const stage of ['range','fall']){
    const opts={read:title=>({stage:title===hw?stage:''})};
    const late=Cycle.compile(m,s,flows,Three,m.end,opts),states=late.groups.get(hw).states;
@@ -51,18 +64,27 @@ for(const item of days){
      assert(!states.slice(0,first).some(x=>x.lock));
      assert(states.slice(first).every(x=>x.level===2&&x.lock&&!x.returning),'day lock '+day);
      lockTimes.push(states[first].lock.time);
+     if(day==='2026-12-22'){
+       assert.equal(states[first].lock.code,'600410');
+       assert.equal(states[first].lock.time,'10:33:00');
+       assert(states[first].lock.observedOnly,'minute-only floor has no exact first print')
+     }
      const after=PhaseScan.compile(m,flows,late,ThemeRisk.compile(m,flows)).groups.get(hw);
      assert(!after.events.some(x=>x.i>=first&&x.kind!=='题材分歧'));
    }
  }
  if(day==='2026-12-22'){
+   checkRepair('000158','13:02:57','13:09:36','13:10:36');
    assert.equal(hits[3],'09:32:03');
    assert(events.some(e=>e.time==='09:32:03'&&e.kind==='集体退潮'&&e.focus==='002467'&&e.level===1));
    assert(events.some(e=>e.time==='09:45:00'&&e.kind==='题材退潮'&&e.level===2));
    assert.equal(hits[0],'13:02:57');
    assert.equal(lockTimes.length,2)
  }
+ if(day==='2026-12-24')checkRepair('000721','09:30:57','09:32:09','09:33:09');
  if(day==='2026-12-25'){
+   checkRepair('002467','09:35:54','09:37:21','09:38:21');
+   assert(normal.groups.get(hw).states.slice(Three.index('14:16:42')).every(x=>x.checks.find(c=>c.code==='000158').risk));
    assert(tape.stocks['000559']?.length);
    assert.equal(item.review.ten,item.review.total);
    assert(phases.events.some(e=>e.theme==='机器人'&&e.kind==='题材分歧'&&e.time==='09:30:12'));
@@ -108,5 +130,10 @@ assert.equal(Discipline.get(day,title,false).lock.code,'000158');
 assert.equal(Discipline.get(day,title,true).lock,null);
 assert.equal(Discipline.get('2026-12-28',title,false).lock,null);
 assert.equal(Discipline.get('2026-12-28',title,false).stage,'');
+const opt=Discipline.options(day,false,true);
+opt.remember('分笔核对',{day,time:'10:00:03',code:'000158',stage:'fall',observedOnly:true});
+opt.remember('分笔核对',{day,time:'10:00:01',code:'000158',stage:'fall',observedOnly:false});
+opt.remember('分笔核对',{day,time:'10:00:05',code:'000158',stage:'rise',observedOnly:false});
+assert.deepEqual(Discipline.get(day,'分笔核对',false).lock,{day,time:'10:00:01',code:'000158',stage:'fall',observedOnly:false});
 if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'dated-cases.json'),JSON.stringify(cases,null,2));
 console.log('Dated coverage, replay, limit timestamps, same-day lock, next session and archive isolation passed.');

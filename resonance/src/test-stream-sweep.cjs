@@ -1,4 +1,4 @@
-// Compare every verifiable core's first limit touch with the normal detector
+// Compare every verifiable core's touches and repairs with the normal detector
 // under all three integer polling offsets. Input is a sequence of snapshots,
 // never the final day's limit pools or prices from a missing tape.
 const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib'),assert=require('node:assert/strict');
@@ -28,6 +28,31 @@ function sample(line,rows,offset){
  }
  return out
 }
+// Independent reference on the generated quote stream. Use integer cents
+// and a trailing minute of evidence, including the starting observation.
+function verifyCore(result,g,c,line,m){
+ const {day,offset}=result,down=Math.round(100*line.down),base=Math.round(100*line.base);
+ let active=false,closed=false,seen=false;
+ const segment=[],expected=[];
+ for(let i=0;i<=Three.last;i++){
+   const t=Three.at(i)-line.delays3[i],price=Math.round(100*line.frames3[i]),floor=price===down;
+   const state=g.states[i].checks.find(r=>r.code===c);
+   if(floor!==closed){
+     expected.push([Three.hms(t),floor?seen?'再跌停':'跌停':'撬板']);
+     if(floor){result[seen?'retouches':'firsts']++;active=seen=true}
+     else result.breaks++;
+     closed=floor
+   }
+   if(i===Three.mid+1||!active||100*(price-down)<base)segment.length=0;
+   else segment.push(t);
+   if(segment.length&&t-segment[0]>=60){result.repairs++;active=false}
+   if(state.sealed!==floor||state.risk!==active||state.repaired!==(seen&&!active)){
+     failures.push({day,offset,c,time:Three.hms(t),state,active,floor});break
+   }
+ }
+ const observed=m.events.filter(e=>e.c===c&&e.j===2&&e.type==='board').map(e=>[e.time,e.kind]);
+ assert.deepEqual(observed,expected,day+' '+c+' offset '+offset)
+}
 function audit(entry){
  const {day,prevDay}=entry;
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
@@ -54,10 +79,14 @@ function audit(entry){
    const normal=Cycle.compile(m,replay,flows,Three,m.end);
    const late=Cycle.compile(m,replay,flows,Three,m.end,{read:()=>({stage:'range'})});
    const phases=PhaseScan.compile(m,flows,normal,ThemeRisk.compile(m,flows));
-   const result={day,offset,eligible:eligible.size,tested:tested.length,
+   const result={day,offset,eligible:eligible.size,tested:tested.length,firsts:0,retouches:0,breaks:0,repairs:0,
      full:{touch:0,clear:0},partial:{touch:0,unknown:0},unavailable:0,hits:[],phases:[]};
+   const verified=new Set();
    for(const [theme,g] of late.groups){
      const monitored=g.monitors.filter(r=>ref.has(r.code));
+     for(const {code} of monitored)if(!verified.has(code)){
+       verified.add(code);verifyCore(result,normal.groups.get(theme),code,lines[code],m)
+     }
      if(!monitored.length){result.unavailable++;continue}
      const full=monitored.length===g.monitors.length;
      const first=Math.min(...monitored.map(r=>ref.get(r.code)??Infinity));
@@ -92,7 +121,8 @@ function audit(entry){
  }
 }
 for(const item of load('../history/index.json'))audit(item);
-for(const r of summary)console.log(r.day,r.offset,'verified',r.tested+'/'+r.eligible,'full',r.full,'partial',r.partial,
+for(const r of summary)console.log(r.day,r.offset,'verified',r.tested+'/'+r.eligible,'floor / retouch / open / repair',
+  [r.firsts,r.retouches,r.breaks,r.repairs].join('/'),'full',r.full,'partial',r.partial,
   'lag',r.hits.map(x=>x.lag).join(','),'cases',JSON.stringify(r.cases||[]));
 if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'stream-sweep.json'),JSON.stringify(summary,null,2));
 assert(summary.length>=18);

@@ -38,12 +38,14 @@ const FastRisk=(()=>{
  }
  function detect(prior,q){
    if(!q||!(q.prev>0&&q.price>0)||!q.time)return;
-   if(!prior||prior.time>q.time||prior.prev!==q.prev)return;
+   if(!prior)return Three.eq(q.price,q.down)?{kind:'已在跌停',rank:4,observedOnly:true}:undefined;
+   if(prior.time>q.time||prior.prev!==q.prev)return;
    if(Three.eq(q.price,q.down)&&!Three.eq(prior.price,q.down))return {kind:'跌停',rank:4};
    const t=Three.toSec(q.time),elapsed=t-Three.toSec(prior.time);
-   if(t<34200||t>41400&&t<46800||t>=46800&&t-elapsed<46800||t-elapsed<34200)return;
+   if(t<34200||t>41400&&t<46800)return;
    if(!prior.floorSeen&&Three.eq(q.down,prior.down)&&Three.eq(q.low,q.down)&&q.price>q.down&&
       prior.low>q.down&&prior.low<=prior.price)return {kind:'触跌停已撬',rank:4,observedOnly:true};
+   if(t>=46800&&t-elapsed<46800||t-elapsed<34200)return;
    if(q.down>0&&q.price>q.down&&q.price-q.down<=q.prev*.01+1e-8&&prior.price-q.down>q.prev*.01+1e-8)
      return {kind:'逼近跌停',rank:3};
    if(q.price<=q.prev*.95+1e-8&&prior.price>q.prev*.95+1e-8)return {kind:'深水',rank:2};
@@ -110,7 +112,24 @@ const FastRisk=(()=>{
    if(prev&&prev.time>q.time)return;
    quotes.set(c,{...q,received,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
    const signal=detect(prev,q);
-   if(!signal)return;
+   if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
+   return display(session,c,q,signal,received)
+ }
+ function recovered(session,c,time,to,proof){
+   if(historical||day!==session.day||!members.has(c))return;
+   CyclePanel.recover(session,c,time);
+   const prior=quotes.get(c);
+   if(!prior||time>=to||journal.some(e=>e.c===c&&e.time===time&&e.kind==='触跌停已撬'&&!e.observedOnly))return;
+   const q=proof&&prior.time<time?{...prior,...proof}:prior;
+   if(q.time!==to||!(q.price>q.down&&q.down>0))return;
+   prior.floorSeen=true;
+   // Only the event is backdated. Do not roll the live quote or its low
+   // backwards, or replay the sound already delivered for this observation.
+   const previous=journal.findIndex(e=>e.c===c&&e.time===to&&e.kind==='触跌停已撬'&&e.observedOnly);
+   if(previous!==-1)journal.splice(previous,1);
+   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},Date.now())
+ }
+ function display(session,c,q,signal,received){
    const {name,core,areas,rank}=members.get(c);
    const plan=PlanMonitor.guarded.get(c);
    if(!plan&&!core&&!areas.includes(theme)&&(!rank||signal.rank===1))return;
@@ -123,7 +142,7 @@ const FastRisk=(()=>{
      const g=cycle?.groups.get(area);
      return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
    }):[];
-   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+' '+size.toFixed(2)+'%'+
+   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.verified?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received-midnight-eventTime*1000;
    if(age<0)return;
@@ -145,17 +164,17 @@ const FastRisk=(()=>{
    }));
    if(active.items.length>3)bar.append(' 等 '+active.items.length+' 只');
    bar.hidden=false;
-   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly);
+   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
    measure(q.time,signal.kind,name,received,node,signal.observedOnly);
    // Price-limit and 5% transitions have their own full board notices.
-   if(signal.rank===3||signal.rank===1||signal.observedOnly){
+   if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
-       type:'watch',rate:signal.rate,span:signal.span,reason,source:reason,drop:signal.observedOnly?null:-size,
+       type:'watch',rate:signal.rate,span:signal.span,reason,source:reason,drop:signal.observedOnly||signal.verified?null:-size,
        fast:true,hot:!!rank,rank,observedOnly:!!signal.observedOnly};
      journal.push(e);
-     if(age<=5000)alertSound.notify([e]);
+     if(age<=5000&&!signal.quiet)alertSound.notify([e]);
    }
    return true
  }
@@ -187,5 +206,5 @@ const FastRisk=(()=>{
    return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,text}
  }
  function clear(){active=null;quotes.clear();$('fastLine').hidden=true}
- return {configure,detect,sample,stats,announced,mounted,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {configure,detect,sample,recovered,stats,announced,mounted,clear,get events(){return !historical&&day===s.day?journal:[]}}
 })();

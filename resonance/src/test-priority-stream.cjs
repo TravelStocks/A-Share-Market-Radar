@@ -1,13 +1,13 @@
 // Exercise the real per-batch HTTP adapter and three-second timers on a
 // deterministic clock. No request leaves the process.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const src=['model','feeds','live'].map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n');
+const src=['model','feeds','live','cycle'].map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n');
 const day='2026-12-25',priorDay='2026-12-24',base=Date.parse(day+'T10:00:00+08:00');
 const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本'+j}));
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
 function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,
-              omit=()=>false,status=()=>200}={}){
+              low=price,omit=()=>false,status=()=>200}={}){
  let now=0,id=0,peak=0;
  const timers=new Map(),calls=[],observed=[],paints=[],pending=new Set(),collisions=[],exceptions=[];
  const later=(fn,ms)=>{timers.set(++id,{fn,t:now+ms});return id};
@@ -31,7 +31,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    const body=syms.filter(sym=>!omit(sym.slice(2),at)).map(sym=>{
      const c=sym.slice(2),f=Array(49).fill('');
      Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)).replaceAll(':',''),
-       33:10,34:price(at,c),47:11,48:9});
+       33:10,34:low(at,c),47:11,48:9});
      return 'v_'+sym+'="'+f.join('~')+'";'
    }).join('\n');
    try{
@@ -50,7 +50,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,
    console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(){}}};
  ctx.window=ctx;
- const marketStream=vm.runInNewContext(src+'\n;marketStream',ctx);
+ const {marketStream,Three,Cycle}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle})',ctx);
  Object.assign(ctx.Feeds,{pools:async()=>{
    if(wait)await sleep(wait);
    return {day,stamp:'10:00',up:[],down:[]}
@@ -60,9 +60,81 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev})
  },(s,c,time)=>recovered.push({day:s.day,c,time}));
  stream.urgent(watched.map(r=>r.code));stream.watch(watched);stream.start();
- return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,get peak(){return peak}}
+ function scan(){
+   const s=stream.session,stocks=[watched[0]],m=Three.compile(s,false,false,null,[{title:'组',stocks}]);
+   const r=m.byCode.get(leader),g=Cycle.scan('组',[r],[r],m,s,{read:()=>({stage:'range'})});
+   return {m,g,state:t=>g.states[Three.index(time(t),true)]}
+ }
+ return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,get peak(){return peak}}
 }
 async function main(){
+ {
+   // Background details already contain the floor AND a later break
+   // before the next quote arrives. Do not wait an extra poll to warn.
+   const x=rig({wait:5100,delay:()=>180,price:()=>9.2});
+   x.stream.prefer([watched[0]]);
+   x.feeds.recent=async(code,day)=>({day,code,points:code===leader?[
+     [time(4000),9],[time(5000),9.12],[time(6000),9]]:[]});
+   await x.until(5700);
+   assert.deepEqual(x.recovered,[{day,c:leader,time:time(4000)}]);
+   assert.equal(x.stream.session.lines[leader].time,time(3000));
+   assert.equal(x.scan().state(5000).lock.time,time(4000));
+   assert(!x.scan().state(5000).checks[0].sealed);
+   x.stream.stop()
+ }
+ for(const [stamp,cached] of [[7000,false],[6000,false],[7000,true]]){
+   // A floor and a break in the same otherwise empty cell or inside
+   // the closing quote's cell. Neither endpoint can be overwritten.
+   const x=rig({wait:15000,delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,
+     stamp:at=>at===6850?stamp:at,price:()=>9.2});
+   await x.until(5900);x.stream.prefer([watched[0]]);
+   if(cached)x.stream.session.lines[leader].recentEdges=[[time(4000),9],[time(5000),9.15]];
+   x.feeds.recent=async(code,day)=>({day,code,points:[
+     [time(3000),9],[time(5000),9.15],[time(4000),9],[time(4000),9],[time(stamp),9],[time(9000),9]]});
+   await x.until(7900);
+   const l=x.stream.session.lines[leader],{m,state}=x.scan();
+   assert.deepEqual(x.recovered,[{day,c:leader,time:time(4000)}]);
+   assert.deepEqual(Array.from(m.events.filter(e=>e.type==='board'),e=>[e.kind,e.time]),
+     [['跌停',time(4000)],['撬板',time(5000)]]);
+   assert.equal(l.tick.time,time(stamp));assert.equal(l.tick.price,9.2);
+   assert.equal(m.byCode.get(leader).p[m.end],9.2);
+   assert(!state(stamp).checks[0].sealed);
+   assert.equal(state(stamp).lock.time,time(4000));
+   assert(!state(3000).lock);
+   x.stream.stop()
+ }
+ for(const dip of [9,9.09,9.10,'conflict']){
+   // Two successful snapshots, same daily low. The quote lane cannot
+   // see the retest. Drive the live collector and real 60-second tracker.
+   const x=rig({wait:130000,delay:()=>180,price:(ms,c)=>c===leader?(ms?9.2:9):10,
+     low:(_,c)=>c===leader?9:10});
+   const checks=[];
+   x.feeds.recent=async(code,day)=>{
+     checks.push(code);await x.sleep(150);
+     const points=[[time(31000),dip==='conflict'?9:dip],[time(32000),9.2]];
+     if(dip==='conflict')points.push([time(31000),9.18]);
+     return {code,day,points}
+   };
+   await x.until(94500);
+   const {m,state}=x.scan(),at=t=>state(t).checks[0];
+   assert.equal(checks.length,30);assert(checks.every(c=>c===leader));
+   assert.equal(x.calls.filter(k=>k.codes.includes(leader)).length,32);
+   assert.equal(x.recovered.length,Number(dip===9));
+   assert.equal(m.events.filter(e=>e.kind==='再跌停').length,Number(dip===9));
+   if(dip===9||dip===9.09){
+     assert(at(63000).risk);assert.equal(at(63000).elapsed,31);
+     assert(!at(90000).repaired);assert(at(93000).repaired)
+   }else assert(at(63000).repaired);
+   assert.equal(state(93000).lock.time,time(0));assert.deepEqual(x.exceptions,[]);
+   x.stream.stop()
+ }
+ {
+   const x=rig({wait:15000,delay:()=>180,price:()=>9.16,low:()=>9});
+   let count=0;
+   x.feeds.recent=async(code,day)=>{count++;await x.sleep(3500);return {code,day,points:[[time(1000),9]]}};
+   await x.until(6300);assert.equal(count,2,'two probes maximum, never queue behind them');
+   x.stream.stop();await x.until(7300);assert.deepEqual(x.recovered,[])
+ }
  for(const current of [true,false]){
    const x=rig({wait:15000,delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,
      stamp:at=>at===6850?7000:at});
@@ -82,6 +154,19 @@ async function main(){
    assert.equal(x.stream.session.lines[tail]?.repair!=null,current);
    assert.deepEqual(x.collisions,[]);
    x.stream.stop()
+ }
+ for(const status of [503,429]){
+   const x=rig({wait:15000,delay:()=>180,price:(_,c)=>c===leader||c==='600002'?9.14:10,
+     low:(ms,c)=>c===leader||c==='600002'&&ms>=6000?9:10});
+   const requests=[];
+   x.feeds.recent=async(code,day)=>{
+     requests.push(code);
+     if(code===leader)throw Object.assign(Error('source'),{status});
+     return {code,day,points:[[time(4000),9]]}
+   };
+   await x.until(7100);
+   assert.deepEqual(requests,status===429?[leader]:[leader,'600002']);
+   assert.equal(x.recovered.length,Number(status!==429));x.stream.stop()
  }
  for(const mode of ['ok','expired','stopped','bad-date','bad-code','no-boundary','bad-price']){
    const x=rig({wait:15000,delay:(codes,at)=>codes.includes(leader)&&at===6000?4500:180,

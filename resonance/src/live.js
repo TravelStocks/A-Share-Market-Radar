@@ -24,7 +24,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
  function keepDay(){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
- let paintJob,paintAt=0,paintPending=0;
+ let paintJob,paintAt=0,paintPending=0,probeUntil=0;
  function schedule(priorityQuote=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
@@ -34,7 +34,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    const draw=()=>{
      // Give an urgent line two frames before a full-day chart rebuild.
      // Bound this wait even in throttled or minimized windows.
-     if(paintPending&&Date.now()<paintPending){paintJob=setTimeout(draw,16);return}
+     if(Date.now()<paintPending||probing.size&&Date.now()<probeUntil){paintJob=setTimeout(draw,16);return}
      paintJob=0;if(!paused)show(s)
    };
    paintJob=setTimeout(draw,delay)
@@ -139,6 +139,54 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
    if(l.frames3[i]==null||l.delays3[i]>=age){l.frames3[i]=price;l.delays3[i]=age}
    if(!s.asof||t>s.asof)s.asof=t
  }
+ // Preserve the actual seconds, even if multiple prints close in a single
+ // grid cell. Colliding prices without a unique second cannot date a turn.
+ function prints(l,points,from,to,inclusive=false){
+   const byTime=new Map();
+   for(const [t,v] of points){
+     if(typeof t!=='string'||t<=from||t>to||!inclusive&&t===to||Three.hms(Three.toSec(t))!==t||
+       t<'09:30:00'||t>'11:30:00'&&t<'13:00:00'||t>'14:57:00'||
+       !Number.isFinite(v)||v<=0||l.up&&v>l.up||l.down&&v<l.down)continue;
+     if(byTime.has(t)&&byTime.get(t)!==v)byTime.set(t,null);else byTime.set(t,v)
+   }
+   return [...byTime].filter(([,v])=>v>0).sort(([a],[b])=>a.localeCompare(b))
+ }
+ function recovered(c,hit,to,proof){
+   if(!onRecoveredFloor)return;
+   try{if(onRecoveredFloor(s,c,hit,to,proof)===true)waitForPaint()}catch(e){
+     sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)
+   }
+ }
+ function mergeGap(c,l,from,to,points,received,near=false){
+   const ticks=prints(l,points,from,to);
+   // The extra near-limit probe may interrupt a repair but must not
+   // manufacture bullish continuity when there is no adverse print.
+   if(!ticks.length||near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
+   const edges=new Map(l.recentEdges||[]),filled=[];
+   let hit;
+   for(const [t,v] of ticks){
+     const i=Three.index(t,true);
+     const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
+     if(stored||edges.has(t)){
+       // A slow background scan can have saved the same floor before
+       // the enclosing quote arrived. Confirm it once at that boundary.
+       if(eq(v,l.down)&&(!stored||eq(l.frames3[i],v))&&(!edges.has(t)||eq(edges.get(t),v)))hit??=t;
+       continue
+     }
+     // Keep the enclosing snapshots intact. A different print inside
+     // either endpoint cell is still evidence on the event timeline.
+     if(!near&&i>Three.index(from,true)&&i<Three.index(to,true))sampleFrame(l,t,v);
+     edges.set(t,v);filled.push(t);
+     if(eq(v,l.down))hit??=t
+   }
+   if(hit&&!filled.includes(hit))filled.push(hit);
+   if(!filled.length)return false;
+   l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
+   l.repair={times:filled,received};
+   schedule(true);
+   if(hit)recovered(c,hit,to);
+   return true
+ }
  // After a missed priority request, a replacement snapshot may already be
  // past a brief split or floor. In parallel, ask for actual prints on at
  // most three chart names and two additional holdings/plans. Accept only the bounded hole between
@@ -178,73 +226,102 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
        const {c,l,from,points,received}=x,to=ends.get(c);
        if(!watched.has(c)||s.lines[c]!==l||!to||to<=from||Three.toSec(to)-Three.toSec(from)>12||
           from<'13:00:00'&&to>'11:30:00')return;
-       const ticks=new Map();
-       for(const [t,v] of points){
-         if(t<=from||t>=to||!Number.isFinite(v)||v<=0||l.up&&v>l.up||l.down&&v<l.down)continue;
-         const i=Three.index(t,true);
-         if(i<=Three.index(from,true)||i>=Three.index(to,true))continue;
-         if(ticks.has(t)&&ticks.get(t)!==v)ticks.set(t,null);else ticks.set(t,v)
-       }
-       const filled=[];
-       for(const [t,v] of ticks)if(v>0){
-         const i=Three.index(t,true);
-         if(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)>=Three.toSec(t))continue;
-         sampleFrame(l,t,v);filled.push(t)
-       }
-       if(filled.length){
-         l.repair={times:filled,received:Math.max(received,at)};
-         schedule(true);
-         const hit=filled.find(t=>{
-           const i=Three.index(t,true);
-           return l.down>0&&eq(l.frames3[i],l.down)&&Three.at(i)-l.delays3[i]===Three.toSec(t)
-         });
-         if(hit&&onRecoveredFloor){
-           try{onRecoveredFloor(s,c,hit)}catch(e){sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)}
-         }
-         if(!pendingSave){
-           pendingSave=true;
-           setTimeout(()=>{pendingSave=false;if(valid())save()},100)
-         }
+       if(mergeGap(c,l,from,to,points,Math.max(received,at))&&!pendingSave){
+         pendingSave=true;
+         setTimeout(()=>{pendingSave=false;if(valid())save()},100)
        }
      })
    };
    return finish
  }
+ // Once the daily low is at the floor it cannot reveal a second dip.
+ // Probe only near it, in urgent order, without waiting in the quote lane.
+ const probing=new Set(),probeAfter=new Map();
+ let probePause=0;
+ function checkFloors(before,day){
+   const now=clock(),start=Date.now(),id=epoch,current=s;
+   if(!now.active||day!==now.day||s.day!==day||start<probePause)return;
+   for(const c of urgentCodes()){
+     if(probing.size>=2)break;
+     const prev=before.get(c),l=current.lines[c],next=l?.tick;
+     if(!prev||!next||!l.downSeenAt||!(l.down>0)||prev.price<=l.down||next.price<=l.down||
+        (Math.min(prev.price,next.price)-l.down>l.base*.02+1e-8&&l.downSeenAt!==next.time)||
+        probing.has(c)||start<(probeAfter.get(c)||0))continue;
+     const from=prev.time,to=next.time,span=Three.toSec(to)-Three.toSec(from);
+     if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
+        to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
+     probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
+     // A full-day rebuild can block an arriving detail response. Coalesce
+     // fast replies only. Slow providers cannot stall the regular chart.
+     probeUntil=start+180;
+     const valid=()=>!paused&&id===epoch&&s===current&&watched.has(c)&&s.lines[c]===l&&clock().day===day;
+     Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
+       const received=Date.now();
+       if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500)return;
+       if(mergeGap(c,l,from,to,reply.points,received,true))setTimeout(()=>{if(valid())save()},100)
+     }).catch(e=>{
+       if(!valid())return;
+       if(e?.status===429||e?.status===403)probePause=Date.now()+100000;
+       else probeAfter.set(c,Date.now()+12000)
+     }).finally(()=>probing.delete(c))
+   }
+ }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
  // a bucket as well as the last trade. Only read the active day's visible universe.
  async function repairFrames(){
    if(loadingTrades||paused||!Feeds.recent||s.day!==clock().day||!clock().active)return;
-   const current=s,now=Date.now(),day=s.day;
+   const current=s,now=Date.now(),day=s.day,id=epoch;
    const queue=[...new Set([...preferred,...watched.keys()])].filter(c=>wanted(c)&&s.lines[c]?.base&&now-(tradeFetch.get(day+c)||0)>100000);
    if(!queue.length)return;
    loadingTrades=true;
    let updated=false;
    async function worker(){
-     while(!paused&&s===current&&queue.length){
+     while(!paused&&epoch===id&&s===current&&queue.length){
        const c=queue.shift(),l=current.lines[c];
        if(!wanted(c)||!preferred.has(c)&&!watched.has(c))continue;
        tradeFetch.set(day+c,Date.now());
        try{
          const trades=await Feeds.recent(c,day);
-         if(paused||!wanted(c)||s!==current||trades.code!==c||trades.day!==day)continue;
+         if(paused||epoch!==id||!wanted(c)||s!==current||s.lines[c]!==l||trades.code!==c||
+           trades.day!==day||day!==clock().day)continue;
            if(!trades.points?.length)continue;
            updated=true;
          const edgeMap=new Map(l.recentEdges||[]);
-         let previous;
-         for(const [t,price] of trades.points){
-           if(t>clock().time||t<='09:30:00'||price<=0||price>l.up&&l.up>0||price<l.down)continue;
+         const until=clock().time,from=l.tick?.time;
+         let previous,hit,latest;
+         for(const [t,price] of prints(l,trades.points,'09:30:00',until,true)){
+           const i=Three.index(t,true);
+           if(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(price,l.frames3[i]))continue;
+           if(t>from&&l.down>0&&l.tick.price>l.down){
+             if(eq(price,l.down))hit??=t;
+             latest={time:t,price}
+           }
            sampleFrame(l,t,price);
-           const key=Model.band(Model.pct(price,l.base))+'-'+eq(price,l.up)+'-'+eq(price,l.down);
-           if(previous!=null&&key!==previous)edgeMap.set(t,price);
+           const under=l.down>0&&(price-l.down)*100<l.base-1e-7;
+           const key=Model.band(Model.pct(price,l.base))+'-'+eq(price,l.up)+'-'+eq(price,l.down)+'-'+under;
+           if((previous!=null||under||eq(price,l.up))&&key!==previous&&!edgeMap.has(t))edgeMap.set(t,price);
            previous=key
          }
          l.recentEdges=[...edgeMap].sort(([a],[b])=>a.localeCompare(b));
+         // Both prints can arrive before the next snapshot. Their own
+         // timestamps bound the touch and break. Never advance l.time.
+         if(hit&&latest.time>hit&&latest.price>l.down&&Three.toSec(until)-Three.toSec(hit)<=5&&
+            Three.toSec(latest.time)-Three.toSec(from)<=12&&watched.has(c)){
+           l.repair={times:[hit,latest.time],received:Date.now()};
+           recovered(c,hit,latest.time,latest);
+           schedule(true)
+         }
        }catch{/* The regular quote poll remains authoritative when details are unavailable. */}
        await new Promise(resolve=>setTimeout(resolve,200))
      }
    }
    try{await Promise.all([worker(),worker()])}
-   finally{loadingTrades=false;if(updated&&s===current&&!paused){save();schedule()}}
+   finally{loadingTrades=false;if(updated&&epoch===id&&s===current&&!paused){save();schedule()}}
+ }
+ function waitForPaint(){
+   if(typeof requestAnimationFrame!=='function')return;
+   const due=paintPending=Date.now()+120;
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
  }
  function putQuotes(map,prior){
    let maxTime='';
@@ -270,7 +347,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
          l.highFrom??=q.time;
          if(eq(q.high,q.up))l.upSeenAt??=q.time
        }else if(l.highFrom&&q.time!==l.noHigh?.at(-1))(l.noHigh??=[]).push(q.time);
-       if(eq(q.low,q.down)&&q.low<=q.price)l.downSeenAt??=q.time
+       if(eq(q.price,q.down)||eq(q.low,q.down)&&q.low<=q.price)l.downSeenAt??=q.time
      }
      // Two successive HTTP snapshots can fall in one 3s cell, leaving the
      // next one blank. Keep both exchange times for the review universe.
@@ -336,10 +413,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
      if(onSample&&changed&&isRecent&&q.time<='15:00:00'){
        if(maxTime>s.stamp)s.stamp=maxTime;
        try{
-         if(onSample(s,c,q)===true&&typeof requestAnimationFrame==='function'){
-           const due=paintPending=Date.now()+120;
-           requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
-         }
+         if(onSample(s,c,q)===true)waitForPaint()
        }catch(e){sampleErrorUntil=Date.now()+15000;console.warn('即时信号处理失败',e)}
      }
    }
@@ -437,7 +511,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor){
          watched.has(c)&&r?.day===day&&r.code===c&&r.time>='09:25:00'&&r.time<=now.time&&r.price>0&&r.prev>0))return;
        openDay(day);prior=null
      }
+     const before=automatic&&group===priority&&Feeds.recent&&!retried?
+       new Map(Object.keys(q).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior);
+     if(before)checkFloors(before,day);
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
      if(automatic)schedule(group===priority)
    }

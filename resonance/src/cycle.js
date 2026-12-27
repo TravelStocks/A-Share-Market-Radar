@@ -119,10 +119,13 @@ const Cycle=(()=>{
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
-   const firstTouch=new Map();
+   const firstTouch=new Map(),minuteOnly=new Set();
    for(const e of market.events)if(e.kind==='跌停'||e.kind==='再跌停'){
      const id=e.i+'/'+e.c;
-     if(!firstTouch.has(id)||e.time<firstTouch.get(id))firstTouch.set(id,e.time)
+     if(!firstTouch.has(id)||e.time<firstTouch.get(id)){
+       firstTouch.set(id,e.time);
+       if(e.source==='分钟价')minuteOnly.add(id);else minuteOnly.delete(id)
+     }
    }
    let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
    const end=seconds(market.latest);
@@ -154,10 +157,19 @@ const Cycle=(()=>{
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
      const lockBefore=lock;
-     const indirect=c=>s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
+     const indirect=c=>minuteOnly.has(i+'/'+c.code)||s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
        seconds(s.lines[c.code].downSeenAt)<=t&&(!i||seconds(s.lines[c.code].downSeenAt)>Three.at(i-1))&&!c.sealed;
      const touchAt=c=>firstTouch.get(i+'/'+c.code)||(indirect(c)?s.lines[c.code].downSeenAt:stamp(t));
      if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
+     // A detail reply can precede the observation by one second within the
+     // same cell. Refine the evidence without relaxing the saved day lock.
+     if(lock===prior&&prior&&prior.observedOnly){
+       const at=firstTouch.get(i+'/'+prior.code);
+       if(at&&at<=prior.time&&!minuteOnly.has(i+'/'+prior.code)){
+         lock={...prior,time:at,observedOnly:false};
+         options?.remember?.(title,lock)
+       }
+     }
      if(!lock&&late&&active.length){
        const hit=active.filter(c=>!states[i-1]?.checks.some(old=>old.code===c.code&&old.risk)||
          firstTouch.has(i+'/'+c.code)).sort((a,b)=>touchAt(a).localeCompare(touchAt(b)))[0];
@@ -219,7 +231,10 @@ const Cycle=(()=>{
      const key=active.map(c=>c.code).join('/')+'|'+absent;
      if(!lock&&level&&lastKey!==key&&(!wasRisk||level>states[i-1].level||active.some(c=>!states[i-1].checks.some(x=>x.code===c.code&&x.risk)))){
        const observedOnly=active.some(indirect);
-       note(label,reason+(observedOnly?' · 首触时刻待核':''),active[0]?.code,t,{observedOnly})
+       const fresh=active.filter(c=>!states[i-1]?.checks.some(x=>x.code===c.code&&x.risk))
+         .sort((a,b)=>touchAt(a).localeCompare(touchAt(b)))[0];
+       const time=fresh&&(!absent||states[i-1]?.absent)?seconds(touchAt(fresh)):t;
+       note(label,reason+(observedOnly?' · 首触时刻待核':''),(fresh||active[0])?.code,time,{observedOnly})
      }else if(!level){
        if(returning&&!wasReturn)note('回流观察','核心撬板修复 · 组内后排首板接力',repaired[0].code);
        else if(wasRisk&&repaired.length&&states[i-1].checks.some(c=>c.risk))
