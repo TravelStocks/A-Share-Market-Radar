@@ -15,6 +15,31 @@ const rig=()=>new Function(code+`
    return RiskWatch.take()
  }}
 `)();
+// A same-second quote can correct a price without advancing the clock.
+// Accept only a newly observed negative, never a duplicate or a rally.
+{
+ const day='2026-12-22',title='量子科技',rows=['002467','002017','000555'].map(code=>({code,name:code,core:true}));
+ const test=()=>{
+   const env=rig();
+   return (values,end=5)=>{
+     const asof=env.Three.times[end],lines={};
+     for(const [j,{code}] of rows.entries()){
+       const frames3=Array.from({length:end+1},(_,i)=>i<5?10:values[j]);
+       lines[code]={time:asof,base:10,up:11,down:9,frames3,tick:{price:values[j],time:asof}}
+     }
+     return env.run({day,asof,stamp:'09:30',lines,up:[],down:[],yest:[]},[{title,stocks:rows}],new Map(),new Map()).map(e=>e.kind)
+   }
+ };
+ const emit=test(),flat=[10,10,10],bad=[9,9.4,9.45];
+ emit(flat,4);emit(flat);
+ const warnings=emit(bad);
+ for(const kind of ['集体退潮','核心跌停'])assert(warnings.includes(kind),'same-second correction lost '+kind);
+ assert.deepEqual(emit(bad),[]);
+ assert(!emit(bad,6).includes('集体退潮'));
+ const up=test();
+ up(flat,4);up(flat);
+ assert(!up([10.2,10.2,10.2]).includes('题材启动'))
+}
 const stocks=Array.from({length:6},(_,j)=>({name:'样本'+j,code:String(600000+j),core:j===0}));
 const groups=[{title:'甲',stocks:stocks.slice(0,5)}],held={...stocks[5],planLabel:'持仓处理计划',theme:'甲'};
 const plans=new Map([[held.code,held]]),risks=new Map([[held.code,{themes:['甲']}]]);

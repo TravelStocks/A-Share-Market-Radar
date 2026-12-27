@@ -53,8 +53,16 @@ const RiskWatch=(()=>{
    }
    const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
    const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
-   const repairs=new Map();
-   for(const c of times.keys())if(s.lines[c]?.repair)repairs.set(c,s.lines[c].repair);
+   const repairs=new Map(),quotes=new Map(),corrected=new Set();
+   for(const [c,time] of times){
+     const line=s.lines[c],tick=line?.tick;
+     if(line?.repair)repairs.set(c,line.repair);
+     if(archive||!time||tick?.time!==time||!(tick.price>0))continue;
+     // Keep a value snapshot: the upstream session is mutated in place.
+     const old=prior?.quotes.get(c),floor=line.downSeenAt===time;
+     if(old&&prior.times.get(c)===time&&(old.price!==tick.price||!old.floor&&floor))corrected.add(c);
+     quotes.set(c,{price:tick.price,floor})
+   }
    const ongoing=prior&&prior.day===day&&prior.archive===archive&&prior.config===config&&
      market.latest>=prior.latest&&!archive&&info.network&&prior.online;
    // The final snapshot can arrive before its auxiliary trades. Never
@@ -96,7 +104,8 @@ const RiskWatch=(()=>{
      const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
      const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&
        phases.groups.get(e.theme)?.states[market.end]?.since===e.time;
-     if(repaired||released||RiskLink.fresh(e,market,prior,times))live.push(repaired?{...e,repairedAt:repaired}:e)
+     if(repaired||released||RiskLink.fresh(e,market,prior,times,signalStyle(e.kind).risk&&corrected))
+       live.push(repaired?{...e,repairedAt:repaired}:e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
      if(prior.active.some(a=>a.theme===g.theme))continue;
@@ -104,7 +113,7 @@ const RiskWatch=(()=>{
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
    snapshot={themes,phases,flows,verifying,unverified,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
-     online:!!info.network,latest:market.latest,end:market.end,times,repairs};
+     online:!!info.network,latest:market.latest,end:market.end,times,repairs,quotes};
    RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }
  function extra(code,areas,i){
@@ -136,10 +145,13 @@ const RiskWatch=(()=>{
  const positive=new Set(['题材启动','水下修复','回流启动','强回流']);
  // During qualification, check for adverse prints between two successful
  // polls too. Bound the scope to three cores, never the entire review list.
- function inspecting(selected){
+ function inspecting(selected,lagging){
    if(!snapshot||historical||!info.network)return [];
    const {phases,flows,linked,end,latest}=snapshot,targets=new Map();
    for(const [area,group] of phases.groups){
+     const members=linked.groups.get(area)?.members||[];
+     if(area!==selected&&!members.length)continue;
+     if(lagging&&group.lagging?.length)lagging.push(...group.lagging);
      // Another theme can advance the clock into the final cell while
      // the cores' decisive batch is still due. Use the last actual
      // candidate's clock for at most one such cell.
@@ -150,9 +162,10 @@ const RiskWatch=(()=>{
      // Breadth can qualify well after the first impulse. Protect the
      // actual nine-second hold as well as the initial move.
      const age=Math.min(Three.at(slot),Three.toSec(latest))-Math.max(Three.toSec(state.since),state.qualifyingAt??0);
-     if(age<0||(retry?age+Three.step>20:age>=9))continue;
-     const members=linked.groups.get(area)?.members||[];
-     if(area!==selected&&!members.length)continue;
+     // The last participant in a staggered group can cross the threshold
+     // just after the 9 s boundary. Keep its actual intervening prints.
+     const window=9+(state.staggered?Three.step:0);
+     if(age<0||(retry?age+Three.step>20:age>=window))continue;
      const priority=members.some(p=>p.planLabel)?3:members.length?2:1;
      for(const r of flows.groups.get(area)?.cores||[]){
        const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);

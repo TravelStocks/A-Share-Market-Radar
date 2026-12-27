@@ -122,7 +122,10 @@ def validate(quotes, line):
             require(value <= line['up'], 'price above limit')
         if line.get('down'):
             require(value >= line['down'], 'price below limit')
-        if not changes or value != changes[-1][1]:
+        # A flat price can span the lunch break. Preserve the first
+        # actual afternoon print so playback never needs to carry the
+        # morning price across sessions or assume a 13:00 transaction.
+        if not changes or value != changes[-1][1] or changes[-1][0] < 46800 <= t:
             changes.append([t, value])
     require(morning and afternoon, 'incomplete trading day')
     return changes

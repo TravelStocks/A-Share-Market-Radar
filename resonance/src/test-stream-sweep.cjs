@@ -9,7 +9,7 @@ pub['2026-12-21']=load('review-seed.json');
 const src=['model','relay','discipline','cycle','theme-risk','phase-scan','review-source'].map(f=>read(f+'.js')).join('\n');
 const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,ReviewSource}=new Function(src+
   ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,ReviewSource}')();
-const summary=[],failures=[];
+const summary=[],failures=[],mixed=[];
 function sample(line,rows,offset){
  const {base,open,down,up}=line,out={base,open,down,up,frames3:[],delays3:[],highFrom:'09:30:00'};
  let k=0,p=open||line.p[0],lo=p,hi=p;
@@ -53,6 +53,73 @@ function verifyCore(result,g,c,line,m){
  const observed=m.events.filter(e=>e.c===c&&e.j===2&&e.type==='board').map(e=>[e.time,e.kind]);
  assert.deepEqual(observed,expected,day+' '+c+' offset '+offset)
 }
+// Independent quote clocks. Keep actual prints and snapshot-only inputs
+// separate. Never fill a missing tape with synthetic quotes.
+function skewSweep(s,tape,group){
+ const title=group.title,quantum=title==='量子科技',day=s.day;
+ const asof=quantum?'09:33:00':'09:54:00',end=Three.index(asof);
+ const codes=group.stocks.map(r=>r.code).filter(c=>tape.stocks[c]?.length&&s.lines[c]?.open);
+ assert.equal(codes.length,quantum?6:3);
+ const inputs=codes.map(c=>[0,1,2].map(delay=>{
+   const line=sample(s.lines[c],tape.stocks[c],delay);
+   line.frames3.length=line.delays3.length=end+1;
+   if(line.downSeenAt>asof)delete line.downSeenAt;
+   if(line.upSeenAt>asof)delete line.upSeenAt;
+   return line
+ }));
+ const details=codes.map(c=>tape.stocks[c].filter(([t])=>t>=Three.toSec('09:49:48')&&t<=Three.toSec('09:50:09'))
+   .map(([t,p])=>[Three.hms(t),p]));
+ const submit=(delays,withPrints,until=asof,patch={})=>{
+   const lines=Object.fromEntries(codes.map((c,i)=>[c,{...inputs[i][delays[i]],recentEdges:withPrints?details[i]:[],...patch[c]}]));
+   const replay={day,prevDay:s.prevDay,asof:until,stamp:until.slice(0,5),lines,yest:s.yest,up:[],down:[]};
+   const m=Three.compile(replay,false,false,null,[group]),flows=Relay.compile(m,Three,new Map(),m.end);
+   const normal=Cycle.compile(m,replay,flows,Three,m.end);
+   return quantum?normal:PhaseScan.compile(m,flows,normal,ThemeRisk.compile(m,flows)).groups.get(title)
+ };
+ const near=(events,kind,ref,max=3)=>{
+   const hits=events.filter(e=>e.kind===kind&&Math.abs(Three.toSec(e.time)-Three.toSec(ref))<10);
+   assert.equal(hits.length,1,kind+' around '+ref);
+   const diff=Three.toSec(hits[0].time)-Three.toSec(ref);
+   assert(diff>=0&&diff<=max,kind+' '+ref+' lag '+diff);
+   return hits[0]
+ };
+ for(let j=0;j<3**codes.length;j++){
+   const delays=codes.map((_,i)=>Math.floor(j/(3**i))%3);
+   const row={day,title,delays:Object.fromEntries(codes.map((c,i)=>[c,delays[i]]))};
+   const {events}=submit(delays,false);
+   if(quantum){
+     const risk=near(events,'集体退潮','09:32:03',2);
+     assert.equal(risk.focus,'002467');
+     assert.equal(Three.toSec(risk.time)-Three.toSec('09:32:03'),(3-row.delays['002467'])%3);
+     row.retreat=risk.time
+   }else{
+     const augmented=submit(delays,true).events;
+     for(const [k,stream] of [['snapshot',events],['detail',augmented]]){
+       const first=near(stream,'回流启动','09:49:48'),second=near(stream,'回流启动','09:51:27');
+       const confirmation=near(stream,'强回流','09:50:06',k==='detail'?3:6);
+       assert.deepEqual(new Set(first.leaders.map(r=>r.code)),new Set(codes));
+       assert.deepEqual(new Set(confirmation.leaders.map(r=>r.code)),new Set(codes));
+       assert.equal(stream.filter(e=>e.kind==='强回流').length,1,'a staggered baseline must not qualify the second rally');
+       row[k]={first:first.time,strong:confirmation.time,split:near(stream,'题材分歧','09:50:39').time,
+         second:second.time,drop:near(stream,'核心回落','09:51:48').time,late:near(stream,'题材分歧','09:53:18').time}
+     }
+   }
+   mixed.push(row)
+ }
+ if(!quantum){
+   const late=[0,1,0],until='09:50:39';
+   const before=submit(late,false,until);
+   assert.deepEqual(before.lagging,[{code:'002261',through:until}]);
+   assert(!before.events.some(e=>e.time===until));
+   const corrected=submit(late,false,until,{'002261':{recentEdges:[[until,23.98]]}});
+   assert.equal(near(corrected.events,'题材分歧',until).time,until);
+   // Counterfactual: the losing core recovered before the late stock moved.
+   const recovered=submit(late,false,'09:50:41',{'000158':{extra3:[['09:50:40',17.78]]}});
+   assert(!recovered.events.some(e=>e.kind==='题材分歧'&&e.time>='09:50:39'));
+   const cautious=submit([1,0,1],false,'09:51:27');
+   assert.match(cautious.states.at(-1).reason,/起点报价错时/)
+ }
+}
 function audit(entry){
  const {day,prevDay}=entry;
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
@@ -60,6 +127,7 @@ function audit(entry){
  if(!source)return;
  assert.equal(source.day,prevDay);
  const groups=Discipline.roster(source.groups,names).map(g=>({...g,stocks:g.stocks.filter(r=>!/^(30|68)/.test(r.code))}));
+ if(day==='2026-12-22'||day==='2026-12-25')skewSweep(s,tape,groups.find(g=>g.title===(day==='2026-12-22'?'量子科技':'华为算力')));
  const plans=ReviewSource.plans(pub[prevDay],names).filter(p=>!p.executionDay||p.executionDay===day);
  const planMap=new Map(plans.map(r=>[r.code,r]));
  const eligible=new Set(groups.flatMap(g=>g.stocks.map(r=>r.code)));
@@ -125,6 +193,10 @@ for(const r of summary)console.log(r.day,r.offset,'verified',r.tested+'/'+r.elig
   [r.firsts,r.retouches,r.breaks,r.repairs].join('/'),'full',r.full,'partial',r.partial,
   'lag',r.hits.map(x=>x.lag).join(','),'cases',JSON.stringify(r.cases||[]));
 if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'stream-sweep.json'),JSON.stringify(summary,null,2));
+assert.equal(mixed.length,729+27);
+if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'clock-skew.json'),JSON.stringify(mixed,null,2));
+console.log('Independent offsets',mixed.length,'snapshot-only strong confirmations after :11',
+ mixed.filter(r=>r.snapshot?.strong>'09:50:11').length);
 assert(summary.length>=18);
 assert(summary.some(r=>r.full.touch>0)&&summary.some(r=>r.full.clear>0));
 assert.deepEqual(failures,[]);

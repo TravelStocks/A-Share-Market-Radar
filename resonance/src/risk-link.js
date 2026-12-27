@@ -13,12 +13,13 @@ const RiskLink=(()=>{
    }
    return at
  }
- function fresh(e,market,prior,times){
+ function fresh(e,market,prior,times,corrected){
    if(e.time>prior.latest)return true;
    const ids=participants(e,market);
    const start=Three.at(Three.index(e.time,true))-2;
    return ids.some(c=>{
      const before=prior.times.get(c),after=times.get(c);
+     if(corrected&&after===e.time&&corrected.has(c))return true;
      return before&&after&&after>before&&before<e.time&&Three.toSec(after)>=start
    })
  }

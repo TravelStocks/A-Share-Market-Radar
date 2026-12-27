@@ -335,7 +335,8 @@ function calculate(){
  cache={sets,stats,velocity,signals};
  if(!historical){
    stream.prefer(sets.flat());
-   stream.inspect(s.day,RiskWatch.inspecting(reviewMode?theme:null))
+   const lagging=[];
+   stream.inspect(s.day,RiskWatch.inspecting(reviewMode?theme:null,lagging),lagging)
  }
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
@@ -585,7 +586,15 @@ function renderEvents(groups){
  }).join('')||'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
 }
 function choose(k){
- resetAlerts();
+ // putQuotes writes the live session before the scheduled rebuild. Keep
+ // the prior quote snapshot across a chart switch so that the rebuild
+ // can still detect that batch's moves, including cross-theme leaders.
+ const now=Model.clock();
+ if(reviewMode&&!historical&&seek==null&&info.network&&now.active&&s.day===now.day){
+   signalStart=lastCycle=null;
+   for(let i=pendingNotices.length-1;i>=0;i--)if(!pendingNotices[i].planLabel)pendingNotices.splice(i,1);
+   spotlight.prune(e=>!e.fast&&!e.planLabel)
+ }else resetAlerts();
  if(reviewMode)$('toast').hidden=true;
  theme=k;cache=null;pin='';scope=3;query='';$('filter').value='';
  tab=ALL;

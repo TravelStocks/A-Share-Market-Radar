@@ -14,7 +14,7 @@ const PhaseScan=(()=>{
    const prior=options.priorSplit?.(title);
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
    let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
-   let barrier=-1,warning=null,rising=null,rearRisk=null;
+   let barrier=-1,warning=null,rising=null,rearRisk=null,recheck=null;
    const dispersed=(best,worst,lagging)=>best>=3-eps&&best-worst>=6-eps&&lagging>=Math.ceil(c/3);
    // A complete trade tape stores changes only. A minute bar or a price
    // extended for drawing must never fill in for a missing observation.
@@ -88,11 +88,35 @@ const PhaseScan=(()=>{
        up>=breadth&&up-cu>=neededRear&&down*4<n;
      const fall=enough&&!clash&&fastDown>0&&down>=breadth;
      const decisive=rise&&count===n&&fastUp>=Math.min(c,2)&&max>=1-eps&&up>=confirmed&&!down;
-     return {k,up,down,cu,max,clash,rise,fall,lead,decisive,count,fastUp}
+     return {k,up,down,cu,max,clash,rise,fall,lead,decisive,count,fastUp,fastDown}
+   }
+   // At a staggered baseline a slightly older, lower quote can supply
+   // the second fast leader by itself. Recheck with the first observation
+   // just across that boundary, but never use the launch itself or later
+   // quotes as a baseline. A complete change tape needs no such bracket.
+   function verifyLeaders(a,launchSlot,frame){
+     if(!a.decisive||a.k<0||a.k+1>=launchSlot)return;
+     const k=a.k,edge=Math.max(...tracks.map(({r})=>r.history?Three.at(k):r.bucket[k]));
+     let fast=0,top=0;
+     for(const [j,x] of tracks.entries()){
+       if(!x.core||!(x.rate>0))continue;
+       const r=x.r,at=r.bucket[k];
+       let base=r.p[k];
+       if(!r.history&&at<edge&&r.quality[k+1]===2){
+         const first=r.extra?.get(k+1)?.points[0];
+         const after=first?.[0]??r.bucket[k+1];
+         if(after-at<=Three.step)base=Math.max(base,first?.[1]??r.p[k+1])
+       }
+       const p=frame?frame[j].price:r.p[x.slot],rate=Three.pct(p,base);
+       if(rate>=a.lead-eps&&p-base>=.03-eps)fast++;
+       top=Math.max(top,rate)
+     }
+     if(fast<Math.min(2,c)||top<1-eps){a.decisive=false;a.skew=true}
    }
    // Explain the first unmet condition from the same comparison used
    // by the detector. Never advance a hold from a wall-clock timer.
    function pending(a,f,ready){
+     if(a.skew)return '起点报价错时，等待核心涨幅再次达标';
      if(a.count<n)return '可比报价 '+a.count+'/'+n+'，等待补齐';
      if(a.down)return '仍有 '+a.down+' 只同窗走弱';
      const needed=Math.min(c,2);
@@ -128,7 +152,8 @@ const PhaseScan=(()=>{
      }
      const reason=(lag.length?'沿用上次报价 '+lag.join('、')+'，等待更新 · ':'')+stage+why+' · '+scope+' '+moves+' · '+a.up+'/'+n+' 只走强，'+
        (bad?a.down+' 只走弱':support);
-     return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false,recovering}
+     return {kind,reason,since,leaders:list,focus:list[0]?.code,unknown:false,recovering,
+       staggered:!!f&&f.earliest<f.latest}
    }
    function emit(i,state){
      events.push({...state,theme:title,time:state.since,i})
@@ -228,9 +253,20 @@ const PhaseScan=(()=>{
      });
      return {frame,green,positive,known,enough:known>=confirmed&&coreCount===c,spread:dispersed(best,worst,lagging)}
    }
+   // A lost leader can be observed one quote before a second follower.
+   // Recheck the very same peak for one polling interval, using current
+   // prices for everyone. Do not combine non-overlapping extremes.
+   function fromPeak(i,at,frame){
+     if(!recheck||recheck.i!==i-1||at>recheck.until)return;
+     const {idx,peak,base,k}=recheck;
+     const p=frame?frame[idx].price:tracks[idx].r.p[i];
+     if(!Relay.gaveBack(p,base,peak))return;
+     const a=compare(i,k,frame);
+     if(a.clash)return describe(split,a,Three.hms(at),'前排回吐后同组分化',null,null,frame)
+   }
    // Two different lows in the same chart cell need not be simultaneous.
-   // Inspect each earlier observation before updating peaks with closing
-   // prices. This path can veto strength, never create it.
+   // Observe each earlier instant before updating the peaks. A qualifying
+   // instant may start the hold. Only a complete close can confirm it.
    function between(i,start,now){
      if(i===start||now<=Three.at(i)-2)return;
      const ordered=Relay.moments(rows,i,now);
@@ -240,7 +276,7 @@ const PhaseScan=(()=>{
      for(const at of ordered){
        const {frame,green,positive,known,enough,spread}=snapshot(i,at,book);
        if(!enough)continue;
-       const risk=book&&rearSplit(i,book,frame);
+       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame);
        if(risk)return risk;
        // The first split can precede any rising wave. Only use prices
        // known at this instant, never independent highs and lows.
@@ -256,10 +292,11 @@ const PhaseScan=(()=>{
        if(wave&&known===n){
          const a=compare(i,wave.k,frame);
          const lost=supported(a,book);
+         verifyLeaders(a,wave.i,frame);
          if(lost>=0||!a.decisive||!positive||green*2<=n){
            wave.ready=null;
            if(wave.state.kind===strong)wave=null
-         }
+         }else if(wave.state.kind===returning)wave.ready??=at
        }
      }
    }
@@ -357,7 +394,8 @@ const PhaseScan=(()=>{
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
      if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
-     const inside=between(i,start,t);
+     const inside=between(i,start,t)||(f.enough&&fromPeak(i,t));
+     recheck=null;
      const turn=rising?reversal(i):null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
@@ -427,6 +465,11 @@ const PhaseScan=(()=>{
          // When later starters oppose the first leader, use its actual
          // peak as the common reference, without waiting for a fixed window.
          const opposite=compare(i,lost);
+         if(!opposite.clash&&opposite.fastUp&&opposite.fastDown&&f.earliest<t){
+           const idx=initial.findIndex((b,j)=>tracks[j].core&&b.lost);
+           const {base,peak}=initial[idx];
+           recheck={i,k:lost,idx,base,peak,until:t+Three.step}
+         }
          signal=opposite.clash?opposite:null;
          barrier=i
        }
@@ -485,6 +528,7 @@ const PhaseScan=(()=>{
      }
      if(blocked){wave=null;continue}
      if(!wave&&signal?.rise&&(weak||t-lastUp>=90)){
+       verifyLeaders(signal,i);
        const kind=!f.corePositive?bounce:weak?returning:launch;
        const why=(weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
          (follow?' · '+lead.time+' '+lead.name+'先动，'+chain.firstAge+' 秒后跟涨扩散':'');
@@ -501,6 +545,7 @@ const PhaseScan=(()=>{
      const x=compare(i,wave.k);
      if(!x.rise||t-wave.at>90){wave=null;continue}
      if(supported(x,rising.peaks)>=0){wave=null;barrier=i;continue}
+     verifyLeaders(x,wave.i);
      if(!x.rise){wave=null;barrier=i;continue}
      if(!f.corePositive&&wave.state.kind!==bounce){wave=null;continue}
      if(f.corePositive&&wave.state.kind===bounce){
@@ -521,7 +566,14 @@ const PhaseScan=(()=>{
      rising.kind=wave.state.kind;rising.until=t+15;
      states[i]=wave.state
    }
-   return {states,events,reversals}
+   // Only request evidence up to the observed group time. A print later
+   // than this cannot prove two moves overlapped at the earlier instant.
+   const lagging=[];
+   if(recheck&&!divided)for(const x of tracks){
+     const at=recheck.until-Three.step;
+     if(x.ok&&x.last<at&&at-x.last<=Three.step)lagging.push({code:x.r.code,through:Three.hms(at)})
+   }
+   return {states,events,reversals,lagging}
  }
  function compile(market,flows,cycle,themes,options={}){
    const groups=new Map(),events=[];

@@ -110,6 +110,18 @@ for(const item of days){
    assert(!flows.groups.get('海南自贸港').states[56],'the lead was below half of its new peak')
  }
  if(day==='2026-12-25'){
+   // Verified via the dated page directory and every underlying print.
+   // A price unchanged since morning must still have an afternoon anchor.
+   for(const [code,price] of Object.entries({'002101':10.66,'002212':8.47,'002104':13.43,'002242':30})){
+     const changes=tape.stocks[code];
+     assert.deepEqual(changes.at(-1),[46800,price]);
+     assert(changes.at(-2)[0]<46800&&changes.at(-2)[1]===price);
+     assert.equal(m.byCode.get(code).bucket[Three.mid+1],46800)
+   }
+   for(const [area,when] of [['机器人','14:51:45'],['量子科技与AI安全','13:25:36']]){
+     const group=phases.groups.get(area);
+     assert(group.events.some(e=>e.kind==='题材分歧'&&e.time===when),area+' afternoon split')
+   }
    checkChain('消费与老周期','000888','09:30:18','09:30:39',['002086','002242'],'09:30:45','09:30:54');
    assert.deepEqual(m.groups.get('消费与老周期')[3].map(r=>[r.p[15],r.p[18]]),[[7.48,7.61],[30.59,30.73],[19.58,19.34]])
  }

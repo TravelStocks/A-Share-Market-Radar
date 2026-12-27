@@ -161,6 +161,32 @@ async function handoff(overlap){
  x.stream.stop()
 }
 async function main(){
+ // Only the time window between the lagging tick and the group's price
+ // can prove this split. Later reports must not alter that instant.
+ for(const mode of ['exact','otherDay','conflict','stale','future','later','stopped']){
+   const x=rig({wait:18000,delay:()=>180}),probes=[];
+   await x.until(5200);
+   const l=x.stream.session.lines[leader],from=l.time;
+   assert.equal(from,time(3000));
+   x.feeds.recent=async(code,d)=>{
+     probes.push(code);
+     await x.sleep(200);
+     return {code,day:mode==='otherDay'?priorDay:d,points:[
+       [time(3000),9.8],...(mode==='later'?[]:[[time(4000),10.1]]),
+       ...(mode==='conflict'?[[time(4000),9.9]]:[]),[time(5000),9.7]
+     ]}
+   };
+   const through=time(mode==='future'?6000:mode==='stale'?3000:4000);
+   const pending=[{code:leader,through}];
+   x.stream.inspect(day,[],pending);x.stream.inspect(day,[],pending);
+   if(mode==='stopped')x.stream.stop();
+   await x.until(5750);
+   assert(probes.length<=1,'overlapping renders must not repeat a lookup');
+   if(mode==='exact')assert.deepEqual(Array.from(l.recentEdges,point=>Array.from(point)),[[time(4000),10.1]]);
+   else assert(!l.recentEdges?.length,mode);
+   assert.equal(l.time,from);assert.equal(l.tick.price,10);
+   x.stream.stop()
+ }
  for(const overlap of [false,true])await handoff(overlap);
  for(const mode of ['clean','retry-clean','retry-drop','throw','wrong','old','timeout','outage','risk'])
    await verifyStrong(mode);

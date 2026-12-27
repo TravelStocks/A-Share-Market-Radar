@@ -29,6 +29,13 @@ class TapeTests(unittest.TestCase):
         self.addCleanup(no_network.stop)
         self.addCleanup(self.network.assert_not_called)
 
+    def test_flat_price_keeps_first_afternoon_execution(self):
+        trades = [[33900, 10], [34201, 10.1], [41400, 10.1],
+                  [46817, 10.1], [46820, 10.1], [53820, 10.2], [54000, 10.5]]
+        self.assertEqual(tape.validate(trades, LINE), [[34201, 10.1], [46817, 10.1], [53820, 10.2]])
+        with self.assertRaisesRegex(ValueError, 'incomplete trading day'):
+            tape.validate(trades[:3] + trades[-1:], LINE)
+
     @patch('ten_archive.time.sleep', return_value=None)
     def test_incremental_fetch_and_date_checks(self, _sleep):
         existing = {'000001': [[34201, 4]]}

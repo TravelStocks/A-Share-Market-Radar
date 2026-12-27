@@ -168,8 +168,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)
    }
  }
- function mergeGap(c,l,from,to,points,received,near=false,impulse){
-   const ticks=prints(l,points,from,to);
+ function mergeGap(c,l,from,to,points,received,{near=false,impulse,inclusive=false}={}){
+   const ticks=prints(l,points,from,to,inclusive);
    // The extra near-limit probe may interrupt a repair but must not
    // manufacture bullish continuity when there is no adverse print.
    if(!ticks.length)return false;
@@ -247,7 +247,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(gap.l!==l||gap.to>to)continue;
      // The caller has already processed the current interval. Repair
      // earlier intervals too before releasing their held confirmations.
-     if(gap.to<to&&mergeGap(c,l,gap.from,gap.to,points,received,true,gap))changed=true;
+     if(gap.to<to&&mergeGap(c,l,gap.from,gap.to,points,received,{near:true,impulse:gap}))changed=true;
      if(points.length===100&&points[0][0]>gap.from)continue;
      if(last<gap.to&&(last<gap.from||Three.toSec(gap.to)-Three.toSec(last)>Three.step||
         !eq(gap.prev,gap.next)||!eq(price,gap.next)))continue;
@@ -328,7 +328,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const probing=new Set(),probeAfter=new Map(),waveProbes=new Set();
  let probePause=0;
  function checkIntervals(before,day){
-   const now=clock(),start=Date.now(),id=epoch,current=s;
+   const now=clock(),current=s;
    if(!now.active||day!==now.day||s.day!==day)return;
    for(const [c,queue] of gaps){
      while(queue.length&&Three.toSec(now.time)-Three.toSec(queue[0].to)>40)queue.shift();
@@ -348,16 +348,24 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!prev||!next)continue;
      const inspect=inspectDay===day&&inspectCodes.includes(c);
      if(inspect)trackGap(c,l,prev,next);
-     if(start<probePause||probing.has(c)||start<(probeAfter.get(c)||0))continue;
      const floor=l.downSeenAt&&l.down>0&&prev.price>l.down&&next.price>l.down&&
        (Math.min(prev.price,next.price)-l.down<=l.base*.02+1e-8||l.downSeenAt===next.time);
      const wave=!floor&&inspect;
-     if(wave?waveProbes.size>=3:(!floor&&!turns.has(c))||probing.size-waveProbes.size>=2)continue;
+     if(!wave&&!floor&&!turns.has(c))continue;
      const from=prev.time,to=next.time,span=Three.toSec(to)-Three.toSec(from);
      if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
         to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
      const impulse=floor?null:{prev:prev.price,next:next.price,wave};
-     if(wave)waveProbes.add(c);
+     probe(day,c,l,from,to,{wave,floor,impulse})
+   }
+ }
+ function probe(day,c,l,from,to,{wave,floor,impulse,split}){
+     const id=epoch,current=s,start=Date.now();
+     if(start<probePause||probing.has(c)||start<(probeAfter.get(c)||0))return;
+     if(wave||split){
+       if(waveProbes.size>=3)return;
+       waveProbes.add(c)
+     }else if(probing.size-waveProbes.size>=2)return;
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
@@ -367,8 +375,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
-       const merged=mergeGap(c,l,from,to,reply.points,received,true,impulse);
-       if(verifyPage(c,l,to,reply.points,received)||merged)
+       const merged=mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
+       if(!split&&verifyPage(c,l,to,reply.points,received)||merged)
          setTimeout(()=>{if(valid())save()},100)
      }).catch(e=>{
        if(!valid())return;
@@ -377,6 +385,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }).finally(()=>{
        if(id===epoch&&s===current){probing.delete(c);waveProbes.delete(c)}
      })
+ }
+ function inspect(day,codes,lagging){
+   inspectDay=day;inspectCodes=codes.slice(0,3);
+   if(!lagging?.length||!Feeds.recent||paused||day!==s.day)return;
+   const now=clock();
+   if(!now.active||now.day!==day)return;
+   for(const {code:c,through:to} of lagging){
+     const l=s.lines[c],from=l?.tick?.time;
+     if(!watched.has(c)||!from||from>=to||to>now.time||to>'14:57:00'||from<'09:30:00'||
+       Three.toSec(to)-Three.toSec(from)>Three.step||Three.toSec(now.time)-Three.toSec(to)>5)continue;
+     probe(day,c,l,from,to,{split:true})
    }
  }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
@@ -796,7 +815,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
-   inspect(day,codes){inspectDay=day;inspectCodes=codes.slice(0,3)},
+   inspect,
    checking(day,cores,since){
      if(day!==s.day||paused)return false;
      let pending=false;

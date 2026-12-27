@@ -224,7 +224,24 @@ def describe(s, stocks):
                 warnings=len(s.get('warnings', [])), focus=coverage, **detail)
 
 
-def save(dest, s, stocks, old=None):
+def restore_resume(s, stocks, cache):
+    """Restore only a missing same-price afternoon opener from dated raw trades."""
+    import ten_archive
+    restored = dict(stocks)
+    for code, old in stocks.items():
+        if not old or old[-1][0] >= 46800:
+            continue
+        path = cache / s['day'] / (code + '.json.gz')
+        if not path.is_file():
+            continue
+        fresh = ten_archive.validate(read(path), s['lines'][code])
+        if (fresh[:-1] != old or fresh[-1][0] < 46800 or fresh[-1][1] != old[-1][1]):
+            raise ValueError('午后首笔核对未通过 ' + code)
+        restored[code] = fresh
+    return restored
+
+
+def save(dest, s, stocks, old=None, *, resume_cache=None):
     day = s['day']
     if s.get('review') and s['review'] != normalize(s['review'], s['prevDay']):
         raise ValueError('复盘归档只能包含公开题材字段')
@@ -242,6 +259,8 @@ def save(dest, s, stocks, old=None):
         if (not old['session']['lines'].keys() <= s['lines'].keys()
                 or not old['tape']['stocks'].items() <= stocks.items()):
             raise ValueError('拒绝缩减已有分时或分笔')
+    if resume_cache is not None:
+        stocks = restore_resume(s, stocks, resume_cache)
     item = describe(s, stocks)
     print(item)
     dest.mkdir(exist_ok=True, parents=True)

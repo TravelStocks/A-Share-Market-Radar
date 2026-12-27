@@ -1,5 +1,6 @@
 """Exercise archive construction and retries with local data only."""
 import json
+import gzip
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -22,6 +23,28 @@ def session(day=FRIDAY):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_restore_only_verified_flat_afternoon_print(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            s = session()
+            tape = {CODE:[[34200,10.5]]}
+            raw = [[33900,10.5],[34200,10.5],[46821,10.5],[54000,10]]
+            cache = root / FRIDAY
+            cache.mkdir()
+            f = cache / (CODE + '.json.gz')
+            before = archive.save(root, s, tape)
+            f.write_bytes(gzip.compress(json.dumps(raw).encode()))
+            self.assertEqual(archive.restore_resume(session(THURSDAY), tape, root), tape)
+            after = archive.save(root, deepcopy(s), tape, before, resume_cache=root)
+            self.assertEqual(after['tape']['stocks'][CODE], [[34200,10.5],[46821,10.5]])
+            self.assertEqual(before['tape']['stocks'][CODE], [[34200,10.5]])
+            for idx in [1,2]:
+                other = deepcopy(raw)
+                other[idx][1] = 10.4
+                f.write_bytes(gzip.compress(json.dumps(other).encode()))
+                with self.assertRaises(ValueError):
+                    archive.restore_resume(s, tape, root)
+
     def test_no_skipping_missing_day(self):
         known = {THURSDAY, FRIDAY}
         self.assertEqual(archive.prior_day('2026-12-21', (), known), FRIDAY)
