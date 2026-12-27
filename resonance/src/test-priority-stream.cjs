@@ -47,10 +47,20 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    }
  }
  class FakeDate extends Date{static now(){return base+now+offset}}
- const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,
+ const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,URLSearchParams,
    console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(){}}};
  ctx.window=ctx;
  const {marketStream,Three,Cycle,Velocity,Relay,PositionRisk}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle,Velocity,Relay,PositionRisk})',ctx);
+ const getTrades=ctx.Feeds.recent;
+ function useTrades(rows){
+   ctx.Feeds.recent=getTrades;
+   ctx.fetch=async(url,opts)=>{
+     if(!url.includes('getMingxiV2'))return fetch(url,opts);
+     const sym=new URL(url).searchParams.get('code'),code=sym.slice(2);
+     const data=rows(code,stream.session.lines[code].tick,now);
+     return {ok:true,json:async()=>({code:0,data:{date:'20261225',symbol:sym,data}})}
+   }
+ }
  Object.assign(ctx.Feeds,{pools:async()=>{
    if(wait)await sleep(wait);
    return {day,stamp:'10:00',up:[],down:[]}
@@ -75,7 +85,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
      ...PositionRisk.drawdown(row,m).events];
    return alerts.map(e=>(e.kind||'持仓回撤')+' '+e.time)
  }
- return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,get peak(){return peak}}
+ return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,useTrades,Three,get peak(){return peak}}
 }
 // Drive the real watch engine on every render, including partial replies,
 // without creating a second timer that could miss a one-frame false alarm.
@@ -138,6 +148,36 @@ async function verifyStrong(mode){
  }
  x.stream.stop()
 }
+// Pass malformed and corrected exchange data through the real adapter.
+async function verifySequences(mode){
+ const {RiskWatch,run}=watchRig(),events=[],states=[];
+ const stocks=watched.slice(0,3).map(r=>({...r,core:true})),groups=[{title:'甲',stocks}];
+ const correction=mode==='correction';
+ const x=rig({offset:-1800000,wait:90000,delay:()=>180,
+   stamp:t=>correction&&t===27000?24000:t,
+   price:(t,c)=>t<15000?9.8:correction&&t===24000&&c===leader?9.9:10.15,
+   onPaint(s,stream){
+     events.push(...run(s,stream,groups));
+     states.push(RiskWatch.phase('甲',8)?.kind)
+   }});
+ await x.until(1500);
+ x.useTrades((c,tick)=>{
+   if(c!==leader||tick.time<'09:30:24')return ['99/'+tick.time+'/'+tick.price];
+   if(correction)return [];
+   const middle={clean:'101/09:30:23/10.15',broken:'101/invalid/9.87',left:'101/09:30:21/9.87',
+     duplicate:'100/09:30:22/10.15',risk:'103/09:30:23/9.87',missing:null}[mode];
+   return ['102/09:30:24/10.15',middle,'100/09:30:21/10.15'].filter(Boolean)
+ });
+ await x.until(correction?30600:24900);
+ assert.deepEqual(x.exceptions,[]);
+ const pending=x.stream.checking(day,stocks,'09:30:24');
+ assert.equal(pending,mode!=='clean',mode);
+ assert.equal(states.includes('强回流'),mode==='clean',mode);
+ assert.equal(events.some(e=>e.kind==='强回流'),mode==='clean',mode);
+ if(correction||mode==='risk')assert(events.some(e=>e.kind==='核心回落'||e.kind==='题材分歧'),mode);
+ if(correction)assert.equal(states.at(-1),'行情待核');
+ x.stream.stop()
+}
 // A monotone 0.5% decline need not trigger a single-stock warning. Its
 // exact second can still break the two-leader condition for the group.
 async function handoff(overlap){
@@ -161,6 +201,33 @@ async function handoff(overlap){
  x.stream.stop()
 }
 async function main(){
+ // A valid same-price trade proves the actual cell close, never a
+ // later cell or a replacement snapshot. Cached conflicts veto it.
+ for(const mode of ['repeat','changed','conflict','missing','future','stale','cached','wrong','truncated','bad']){
+   const x=rig({wait:18000,delay:()=>180,stamp:t=>t===3000?2000:t});
+   await x.until(1500);
+   const l=x.stream.session.lines[leader];
+   if(mode==='cached')l.recentEdges=[[time(3000),9.99]];
+   x.stream.inspect(day,[leader]);
+   x.feeds.recent=async(code,d)=>{
+     const points=[[time(2000),10]];
+     if(mode!=='missing')points.push([time(mode==='future'?4000:3000),mode==='changed'?10.02:10]);
+     if(mode==='conflict')points.push([time(3000),9.97]);
+     if(mode==='stale')points.pop();
+     if(mode==='truncated')while(points.length<100)points.unshift([time(1000),10]);
+     return {code,day:mode==='wrong'?priorDay:d,points,complete:mode!=='bad'}
+   };
+   await x.until(3600);
+   const accepted=['repeat','changed'].includes(mode);
+   assert.equal(l.time,time(2000));assert.equal(l.tick.price,10);
+   assert.equal(x.Three.observedTick(l).time,time(accepted?3000:2000),mode);
+   assert.equal(x.Three.observedTick(l).price,mode==='changed'?10.02:10);
+   assert(!JSON.stringify(l).includes('confirmedPrint'));
+   x.stream.inspect(day,[]);
+   await x.until(6500);
+   assert.equal(x.Three.observedTick(l),l.tick);
+   x.stream.stop()
+ }
  // Only the time window between the lagging tick and the group's price
  // can prove this split. Later reports must not alter that instant.
  for(const mode of ['exact','otherDay','conflict','stale','future','later','stopped']){
@@ -187,6 +254,7 @@ async function main(){
    assert.equal(l.time,from);assert.equal(l.tick.price,10);
    x.stream.stop()
  }
+ for(const mode of ['missing','broken','left','duplicate','clean','risk','correction'])await verifySequences(mode);
  for(const overlap of [false,true])await handoff(overlap);
  for(const mode of ['clean','retry-clean','retry-drop','throw','wrong','old','timeout','outage','risk'])
    await verifyStrong(mode);

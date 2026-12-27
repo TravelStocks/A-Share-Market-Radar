@@ -205,7 +205,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(hit&&!filled.includes(hit))filled.push(hit);
    if(!filled.length)return false;
    l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
-   l.repair={times:filled,received};
+   const prior=l.repair?.received===received?l.repair.times:[];
+   l.repair={times:[...new Set([...prior,...filled])],received};
    schedule(true);
    if(hit)recovered(c,hit,to);
     else if(impulse&&onTurn){
@@ -229,9 +230,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!gaps.has(c))gaps.set(c,[]);
    gaps.get(c).push({l,from,to,prev:prev.price,next:next.price,wave:true})
  }
- function verifyPage(c,l,to,points,received){
+ function conflicts(l,t,p){
+   const i=Three.index(t,true);
+   return p==null||[l.recentEdges,l.extra3].some(rows=>rows?.some(([at,v])=>at===t&&!eq(v,p)))||
+     l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(l.frames3[i],p)
+ }
+ function verifyPage(c,l,to,reply,received,through=to,source){
+   const {points,count=points.length,complete=true}=reply;
    const queue=gaps.get(c);
-   if(!queue||!points?.length||points.length>100)return false;
+   if(!queue||!points.length||count>100||count<points.length)return false;
    // Feeds.recent returns at most 100 executions in ascending order. An
    // unchanged quote can legitimately have its last trade at the prior
    // boundary. An empty page, an older page, or a truncated gap cannot pass.
@@ -248,11 +255,25 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // The caller has already processed the current interval. Repair
      // earlier intervals too before releasing their held confirmations.
      if(gap.to<to&&mergeGap(c,l,gap.from,gap.to,points,received,{near:true,impulse:gap}))changed=true;
-     if(points.length===100&&points[0][0]>gap.from)continue;
+     if(!complete||count===100&&points[0][0]>gap.from)continue;
      if(last<gap.to&&(last<gap.from||Three.toSec(gap.to)-Three.toSec(last)>Three.step||
         !eq(gap.prev,gap.next)||!eq(price,gap.next)))continue;
-     if(byTime.has(gap.to)&&!eq(byTime.get(gap.to),gap.next)||
+     const close=points.findLast(([t])=>t<=gap.to&&t>gap.from);
+     if(close&&!eq(close[1],gap.next)||
+        byTime.has(gap.from)&&!eq(byTime.get(gap.from),gap.prev)||
+        byTime.has(gap.to)&&!eq(byTime.get(gap.to),gap.next)||
         [...byTime].some(([t,p])=>t>gap.from&&t<gap.to&&p==null))continue;
+     // Only this poll's verified page can finish its own 3 s cell. A
+     // repeated price counts only when there is a new, dated execution.
+     // Keep the snapshot (and the next poll's gap boundaries) intact.
+     if(through>to&&gap.to===to&&l.tick===source&&source?.time===to&&
+        eq(source.price,gap.next)&&byTime.get(through)>0){
+       if([...byTime].some(([t,p])=>t>to&&t<=through&&conflicts(l,t,p)))continue;
+       mergeGap(c,l,to,through,points,received,{inclusive:true});
+       Object.defineProperty(l,'confirmedPrint',{value:{source,time:through,price:byTime.get(through)},configurable:true});
+       if(!s.asof||s.asof<through)s.asof=through;
+       changed=true;schedule(true)
+     }
      queue.splice(queue.indexOf(gap),1);
      if(gap.awaited)schedule(true)
    }
@@ -283,7 +304,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(start<probePause)return;
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500||!Array.isArray(trades.points))return;
-       return {c,l,from,points:trades.points,received:Date.now()}
+       return {c,l,from,trades,received:Date.now()}
      }catch(e){
        if(current===s&&epoch===id&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
      }
@@ -300,12 +321,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const [c,prev] of before)trackGap(c,current.lines[c],prev,current.lines[c].tick);
      for(const task of tasks)task.then(x=>{
        if(!valid()||!x)return;
-       const {c,l,from,points,received}=x,to=ends.get(c);
+       const {c,l,from,trades,received}=x,to=ends.get(c);
        if(!watched.has(c)||s.lines[c]!==l||!to||to<=from||Three.toSec(to)-Three.toSec(from)>12||
           from<'13:00:00'&&to>'11:30:00')return;
        const timestamp=Math.max(received,at);
-       const merged=mergeGap(c,l,from,to,points,timestamp);
-       if((verifyPage(c,l,to,points,timestamp)||merged)&&!pendingSave){
+       const merged=mergeGap(c,l,from,to,trades.points,timestamp);
+       if((verifyPage(c,l,to,trades,timestamp)||merged)&&!pendingSave){
          pendingSave=true;
          setTimeout(()=>{pendingSave=false;if(valid())save()},100)
        }
@@ -361,6 +382,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function probe(day,c,l,from,to,{wave,floor,impulse,split}){
      const id=epoch,current=s,start=Date.now();
+     const source=l.tick,close=Three.hms(Three.at(Three.index(to,true)));
+     const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
      if(start<probePause||probing.has(c)||start<(probeAfter.get(c)||0))return;
      if(wave||split){
        if(waveProbes.size>=3)return;
@@ -376,7 +399,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
        const merged=mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
-       if(!split&&verifyPage(c,l,to,reply.points,received)||merged)
+       if(!split&&verifyPage(c,l,to,reply,received,through,source)||merged)
          setTimeout(()=>{if(valid())save()},100)
      }).catch(e=>{
        if(!valid())return;

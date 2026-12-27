@@ -13,7 +13,13 @@ const RiskRail=(()=>{
    // Keep a received quote even if a later update replaces the latest price in
    // this bucket. Only the active theme, plans and the top 30 may contribute.
    for(const e of events){
-     if(!family(e)||e.type==='cycle'||e.type==='watch')continue;
+     if(!family(e)||e.type==='cycle'||e.type==='watch'&&!['核心回落','题材分歧'].includes(e.kind))continue;
+     if(e.type==='watch'){
+       // Keep a warning the user actually received if a correction later
+       // removes it from the recomputed timeline. Never re-alert it.
+       observed.set([reviewMode,key(e)].join('/'),{...e,review:reviewMode});
+       continue
+     }
      const area=group(e)==='theme'&&e.type!=='relay'?theme:'';
      const record={...e,area,review:reviewMode};
      observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
@@ -64,6 +70,11 @@ const RiskRail=(()=>{
      if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
      if(e.type==='relay'&&!flows?.groups.get(e.theme)?.cores.some(r=>r.code===e.c))continue;
      const i=Math.min(max,index(e.time,true));
+     if(e.type==='watch'){
+       if(!rows.has(key(e))&&compiled.groups.has(e.theme))
+         add({...e,i,reason:'曾预警，最新数据已更正 · '+e.reason});
+       continue
+     }
      if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})
    }
    entries=[...rows.values()].sort((a,b)=>b.i-a.i||Model.seconds(b.time).localeCompare(Model.seconds(a.time))||

@@ -5,6 +5,10 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
+   for(const correction of [true,false])await exercise(browser,correction)
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
+async function exercise(browser,correction){
    const p=await browser.newPage({viewport:{width:1440,height:960}});
    const errors=[];
    p.on('pageerror',e=>errors.push(String(e)));
@@ -56,6 +60,18 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    assert.match(await read('.proofGrid'),/10\.12 · 采样/);
    assert.doesNotMatch(await read('#reportContent'),/下一信号/);
    await click('#closeReport');
+   // The same exchange second is corrected on the next HTTP reply.
+   // The live event is kept once on the rail, separate from the chart.
+   if(correction){
+     await change({...high,'000158':9.9});await tick(3000);
+     const warning='#riskList [data-kind="核心回落"]';
+     assert.equal(await $(warning).count(),1);
+     await change(high,0,3000);await tick(3000);
+     assert.equal(await $(warning).count(),1);
+     assert.match(await read(warning),/曾预警，最新数据已更正/);
+     assert.deepEqual(errors,[]);
+     return p.close()
+   }
    // A market-wide outage has no later quote to trigger a normal rebuild.
    await p.evaluate(()=>window.halt=true);await tick(5100);
    assert.match(await read('#feedAlert'),/5 秒无新报价/);
@@ -175,5 +191,4 @@ const base='https://radar.test/resonance/',root=path.resolve(__dirname,'..');
    if(process.env.RADAR_SHOTS)await $('#historyDialog').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-history.png')});
    assert.deepEqual(errors,[]);
    console.log('Rendered launch, split, return, lock, latency, outlier, dated quantum retreat and responsive checks passed.')
- }finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1});
+}

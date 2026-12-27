@@ -52,10 +52,10 @@ const RiskWatch=(()=>{
      list.push({...e,name:e.theme,planLabel:label,reason,source:reason})
    }
    const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
-   const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
+   const times=new Map([...market.byCode.keys()].map(c=>[c,Three.observedTick(s.lines[c])?.time||s.lines[c]?.time]));
    const repairs=new Map(),quotes=new Map(),corrected=new Set();
    for(const [c,time] of times){
-     const line=s.lines[c],tick=line?.tick;
+     const line=s.lines[c],tick=Three.observedTick(line);
      if(line?.repair)repairs.set(c,line.repair);
      if(archive||!time||tick?.time!==time||!(tick.price>0))continue;
      // Keep a value snapshot: the upstream session is mutated in place.
@@ -68,7 +68,7 @@ const RiskWatch=(()=>{
    // The final snapshot can arrive before its auxiliary trades. Never
    // flash "strong" while an earlier dip may still be in flight. Only
    // the matching positive is held; every negative is delivered normally.
-   const verifying=new Map(),unverified=new Set();
+   const verifying=new Map(),unverified=new Set(),releasable=new Set();
    // Rerunning the scan recreates every cell. Hold the original event and
    // all its cells even if the current cell has since become a warning.
    if(checking&&!archive)for(const event of phases.events){
@@ -76,8 +76,11 @@ const RiskWatch=(()=>{
      const {theme:area,time:since}=event,key=area+'/'+since;
      const held=prior?.day===day&&prior.unverified.has(key);
      const expired=Three.toSec(market.latest)-Three.toSec(since)>20;
-     if(!held&&(!ongoing||expired||!RiskLink.fresh(event,market,prior,times)))continue;
+     if(!held&&expired)continue;
      if(!expired&&checking(day,flows.groups.get(area).cores,since)===false)continue;
+     // Corrections and backfills need proof too. Only an originally
+     // live candidate can become a new notification on release.
+     if(ongoing&&(prior.releasable.has(key)||RiskLink.fresh(event,market,prior,times)))releasable.add(key);
      unverified.add(key);
      const {states}=phases.groups.get(area);
      if(states[market.end]?.since===since)verifying.set(area,since);
@@ -102,7 +105,7 @@ const RiskWatch=(()=>{
      // Only a new negative for that participant and slot may bypass the
      // clock-advance gate. A historical fill alone cannot announce a rally.
      const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
-     const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&
+     const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&prior.releasable.has(e.theme+'/'+e.time)&&
        phases.groups.get(e.theme)?.states[market.end]?.since===e.time;
      if(repaired||released||RiskLink.fresh(e,market,prior,times,signalStyle(e.kind).risk&&corrected))
        live.push(repaired?{...e,repairedAt:repaired}:e)
@@ -112,7 +115,7 @@ const RiskWatch=(()=>{
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,phases,flows,verifying,unverified,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+   snapshot={themes,phases,flows,verifying,unverified,releasable,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs,quotes};
    RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }

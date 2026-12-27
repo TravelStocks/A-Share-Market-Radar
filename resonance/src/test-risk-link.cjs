@@ -73,6 +73,21 @@ function input(env,end,fn,past=false,checking){
  assert.deepEqual(x.RiskWatch.inspecting('甲'),[])
 }
 {
+ const rise=(j,i)=>j===5?10:i<5?9.8:10.15;
+ for(const initiallyHeld of [false,true]){
+   const x=rig(),pending=()=>true;
+   for(let i=4;i<=7;i++)input(x,i,rise,false,pending);
+   if(initiallyHeld)input(x,8,rise,false,pending);
+   input(x,8,(j,i)=>j===0&&i===8?9.9:rise(j,i),false,pending);
+   assert.equal(x.RiskWatch.phase('甲',8).kind,'核心回落');
+   assert(!input(x,8,rise,false,pending).some(e=>e.kind==='强回流'));
+   assert.equal(x.RiskWatch.phase('甲',8).kind,'行情待核');
+   assert(!x.RiskWatch.events.some(e=>e.kind==='强回流'));
+   assert(!input(x,8,rise,false,()=>false).some(e=>e.kind==='强回流'),'no new alert from a correction');
+   assert.equal(x.RiskWatch.phase('甲',8).kind,'强回流')
+ }
+}
+{
  const x=rig();
  // The first positive impulse only gains 0.9% from its low. Full
  // breadth qualifies later, so its own nine-second hold needs checks.

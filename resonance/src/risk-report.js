@@ -21,7 +21,8 @@ const RiskReport=(()=>{
    const time=Three.hms(Math.min(Three.at(i),Three.toSec(market.latest)));
    const status=new Map(),lost=[];
    for(const r of data.roster){
-     const line=s.lines[r.code],row=market.byCode.get(r.code),age=live?Guard.quoteAge(now,s.day,line?.time,0):null;
+     const line=s.lines[r.code],row=market.byCode.get(r.code);
+     const age=live?Guard.quoteAge(now,s.day,Three.observedTick(line)?.time||line?.time,0):null;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
      const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);

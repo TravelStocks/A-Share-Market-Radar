@@ -69,6 +69,7 @@ function skewSweep(s,tape,group){
  }));
  const details=codes.map(c=>tape.stocks[c].filter(([t])=>t>=Three.toSec('09:49:48')&&t<=Three.toSec('09:50:09'))
    .map(([t,p])=>[Three.hms(t),p]));
+ const executions=quantum?null:require('./core-prints.cjs').verified(tape);
  const submit=(delays,withPrints,until=asof,patch={})=>{
    const lines=Object.fromEntries(codes.map((c,i)=>[c,{...inputs[i][delays[i]],recentEdges:withPrints?details[i]:[],...patch[c]}]));
    const replay={day,prevDay:s.prevDay,asof:until,stamp:until.slice(0,5),lines,yest:s.yest,up:[],down:[]};
@@ -93,6 +94,13 @@ function skewSweep(s,tape,group){
      assert.equal(Three.toSec(risk.time)-Three.toSec('09:32:03'),(3-row.delays['002467'])%3);
      row.retreat=risk.time
    }else{
+     const until='09:50:06';
+     const proof=Object.fromEntries(codes.map(c=>[c,{recentEdges:executions[c]
+       .filter(([t])=>t>=Three.toSec('09:49:48')&&t<=Three.toSec(until)).map(([t,p])=>[Three.hms(t),p])}]));
+     const complete=submit(delays,false,until,proof).events;
+     const strong=near(complete,'强回流',until,0);
+     assert.deepEqual(new Set(strong.leaders.map(r=>r.code)),new Set(codes));
+     row.verified=strong.time;
      const augmented=submit(delays,true).events;
      for(const [k,stream] of [['snapshot',events],['detail',augmented]]){
        const first=near(stream,'回流启动','09:49:48'),second=near(stream,'回流启动','09:51:27');

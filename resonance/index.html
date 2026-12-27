@@ -8792,16 +8792,22 @@ const REVIEW_SEED={
     if (res?.code!==0 || String(d?.date)!==key || !Array.isArray(d?.data) || d.data.length>100 ||
         [d.symbol,d.code].some(c=>c!=null && c!==sym && c!==code))
       throw Error(code+' 成交明细交易日、代码或格式异常');
-    const trades=[];
+    const trades=[],page=[];
     for (const row of d.data) {
       const [seq,time,price]=txt(row).split('/');
       if (!/^\d+$/.test(seq) || !Number.isSafeInteger(+seq) || !time || hms(time)!==time ||
           !/^\d+(?:\.\d+)?$/.test(price) || !pos(price)) continue;
+      page.push([+seq,time]);
       if ((time>='09:30:00'&&time<='11:30:00') || (time>='13:00:00'&&time<='14:57:00'))
         trades.push([time,+price,+seq]);
     }
     trades.sort((a,b)=>a[0]===b[0]?a[2]-b[2]:a[0]<b[0]?-1:1);
-    return {code,day,points:trades.map(([time,price])=>[time,price])};
+    // A known adverse trade is still useful on a damaged page. Such a
+    // page cannot certify the absence of a dip between two snapshots.
+    page.sort((a,b)=>a[0]-b[0]);
+    const count=d.data.length,complete=page.length===count&&page.every(([seq,time],i)=>
+      !i||seq===page[i-1][0]+1&&time>=page[i-1][1]);
+    return {code,day,count,complete,points:trades.map(([time,price])=>[time,price])};
   }
   async function quotes(codes,day,{workers=3,onBatch,recovery}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
@@ -9063,6 +9069,12 @@ function recent(r,i,t){
 }
 // Reconstruct a single instant inside a 3-second cell. Never look ahead
 // to its close, across the lunch break, or through a missing quote.
+// A verified execution can close the current 3 s cell while the snapshot
+// is still one or two seconds behind. Never carry it onto a new quote.
+function observedTick(line){
+ const proof=line?.confirmedPrint;
+ return proof&&proof.source===line.tick&&proof.time>line.time?proof:line?.tick
+}
 function observedAt(r,i,t){
  if(recent(r,i,t))return {price:r.p[i],last:r.history?t:r.bucket[i]};
  const points=r.extra?.get(i)?.points;
@@ -9393,7 +9405,7 @@ function stockInfo(market,code,i,latest){
  const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
  return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
 }
-return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent,observedAt}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent,observedAt,observedTick}
 }
 const Model=createModel(60),Ten=createModel(10),Three=createModel(3);
 
@@ -10569,7 +10581,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(hit&&!filled.includes(hit))filled.push(hit);
    if(!filled.length)return false;
    l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
-   l.repair={times:filled,received};
+   const prior=l.repair?.received===received?l.repair.times:[];
+   l.repair={times:[...new Set([...prior,...filled])],received};
    schedule(true);
    if(hit)recovered(c,hit,to);
     else if(impulse&&onTurn){
@@ -10593,9 +10606,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!gaps.has(c))gaps.set(c,[]);
    gaps.get(c).push({l,from,to,prev:prev.price,next:next.price,wave:true})
  }
- function verifyPage(c,l,to,points,received){
+ function conflicts(l,t,p){
+   const i=Three.index(t,true);
+   return p==null||[l.recentEdges,l.extra3].some(rows=>rows?.some(([at,v])=>at===t&&!eq(v,p)))||
+     l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(l.frames3[i],p)
+ }
+ function verifyPage(c,l,to,reply,received,through=to,source){
+   const {points,count=points.length,complete=true}=reply;
    const queue=gaps.get(c);
-   if(!queue||!points?.length||points.length>100)return false;
+   if(!queue||!points.length||count>100||count<points.length)return false;
    // Feeds.recent returns at most 100 executions in ascending order. An
    // unchanged quote can legitimately have its last trade at the prior
    // boundary. An empty page, an older page, or a truncated gap cannot pass.
@@ -10612,11 +10631,25 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // The caller has already processed the current interval. Repair
      // earlier intervals too before releasing their held confirmations.
      if(gap.to<to&&mergeGap(c,l,gap.from,gap.to,points,received,{near:true,impulse:gap}))changed=true;
-     if(points.length===100&&points[0][0]>gap.from)continue;
+     if(!complete||count===100&&points[0][0]>gap.from)continue;
      if(last<gap.to&&(last<gap.from||Three.toSec(gap.to)-Three.toSec(last)>Three.step||
         !eq(gap.prev,gap.next)||!eq(price,gap.next)))continue;
-     if(byTime.has(gap.to)&&!eq(byTime.get(gap.to),gap.next)||
+     const close=points.findLast(([t])=>t<=gap.to&&t>gap.from);
+     if(close&&!eq(close[1],gap.next)||
+        byTime.has(gap.from)&&!eq(byTime.get(gap.from),gap.prev)||
+        byTime.has(gap.to)&&!eq(byTime.get(gap.to),gap.next)||
         [...byTime].some(([t,p])=>t>gap.from&&t<gap.to&&p==null))continue;
+     // Only this poll's verified page can finish its own 3 s cell. A
+     // repeated price counts only when there is a new, dated execution.
+     // Keep the snapshot (and the next poll's gap boundaries) intact.
+     if(through>to&&gap.to===to&&l.tick===source&&source?.time===to&&
+        eq(source.price,gap.next)&&byTime.get(through)>0){
+       if([...byTime].some(([t,p])=>t>to&&t<=through&&conflicts(l,t,p)))continue;
+       mergeGap(c,l,to,through,points,received,{inclusive:true});
+       Object.defineProperty(l,'confirmedPrint',{value:{source,time:through,price:byTime.get(through)},configurable:true});
+       if(!s.asof||s.asof<through)s.asof=through;
+       changed=true;schedule(true)
+     }
      queue.splice(queue.indexOf(gap),1);
      if(gap.awaited)schedule(true)
    }
@@ -10647,7 +10680,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(start<probePause)return;
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500||!Array.isArray(trades.points))return;
-       return {c,l,from,points:trades.points,received:Date.now()}
+       return {c,l,from,trades,received:Date.now()}
      }catch(e){
        if(current===s&&epoch===id&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
      }
@@ -10664,12 +10697,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const [c,prev] of before)trackGap(c,current.lines[c],prev,current.lines[c].tick);
      for(const task of tasks)task.then(x=>{
        if(!valid()||!x)return;
-       const {c,l,from,points,received}=x,to=ends.get(c);
+       const {c,l,from,trades,received}=x,to=ends.get(c);
        if(!watched.has(c)||s.lines[c]!==l||!to||to<=from||Three.toSec(to)-Three.toSec(from)>12||
           from<'13:00:00'&&to>'11:30:00')return;
        const timestamp=Math.max(received,at);
-       const merged=mergeGap(c,l,from,to,points,timestamp);
-       if((verifyPage(c,l,to,points,timestamp)||merged)&&!pendingSave){
+       const merged=mergeGap(c,l,from,to,trades.points,timestamp);
+       if((verifyPage(c,l,to,trades,timestamp)||merged)&&!pendingSave){
          pendingSave=true;
          setTimeout(()=>{pendingSave=false;if(valid())save()},100)
        }
@@ -10725,6 +10758,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function probe(day,c,l,from,to,{wave,floor,impulse,split}){
      const id=epoch,current=s,start=Date.now();
+     const source=l.tick,close=Three.hms(Three.at(Three.index(to,true)));
+     const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
      if(start<probePause||probing.has(c)||start<(probeAfter.get(c)||0))return;
      if(wave||split){
        if(waveProbes.size>=3)return;
@@ -10740,7 +10775,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
        const merged=mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
-       if(!split&&verifyPage(c,l,to,reply.points,received)||merged)
+       if(!split&&verifyPage(c,l,to,reply,received,through,source)||merged)
          setTimeout(()=>{if(valid())save()},100)
      }).catch(e=>{
        if(!valid())return;
@@ -13744,7 +13779,8 @@ const RiskReport=(()=>{
    const time=Three.hms(Math.min(Three.at(i),Three.toSec(market.latest)));
    const status=new Map(),lost=[];
    for(const r of data.roster){
-     const line=s.lines[r.code],row=market.byCode.get(r.code),age=live?Guard.quoteAge(now,s.day,line?.time,0):null;
+     const line=s.lines[r.code],row=market.byCode.get(r.code);
+     const age=live?Guard.quoteAge(now,s.day,Three.observedTick(line)?.time||line?.time,0):null;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
      const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);
@@ -13963,10 +13999,10 @@ const RiskWatch=(()=>{
      list.push({...e,name:e.theme,planLabel:label,reason,source:reason})
    }
    const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
-   const times=new Map([...market.byCode.keys()].map(c=>[c,s.lines[c]?.time]));
+   const times=new Map([...market.byCode.keys()].map(c=>[c,Three.observedTick(s.lines[c])?.time||s.lines[c]?.time]));
    const repairs=new Map(),quotes=new Map(),corrected=new Set();
    for(const [c,time] of times){
-     const line=s.lines[c],tick=line?.tick;
+     const line=s.lines[c],tick=Three.observedTick(line);
      if(line?.repair)repairs.set(c,line.repair);
      if(archive||!time||tick?.time!==time||!(tick.price>0))continue;
      // Keep a value snapshot: the upstream session is mutated in place.
@@ -13979,7 +14015,7 @@ const RiskWatch=(()=>{
    // The final snapshot can arrive before its auxiliary trades. Never
    // flash "strong" while an earlier dip may still be in flight. Only
    // the matching positive is held; every negative is delivered normally.
-   const verifying=new Map(),unverified=new Set();
+   const verifying=new Map(),unverified=new Set(),releasable=new Set();
    // Rerunning the scan recreates every cell. Hold the original event and
    // all its cells even if the current cell has since become a warning.
    if(checking&&!archive)for(const event of phases.events){
@@ -13987,8 +14023,11 @@ const RiskWatch=(()=>{
      const {theme:area,time:since}=event,key=area+'/'+since;
      const held=prior?.day===day&&prior.unverified.has(key);
      const expired=Three.toSec(market.latest)-Three.toSec(since)>20;
-     if(!held&&(!ongoing||expired||!RiskLink.fresh(event,market,prior,times)))continue;
+     if(!held&&expired)continue;
      if(!expired&&checking(day,flows.groups.get(area).cores,since)===false)continue;
+     // Corrections and backfills need proof too. Only an originally
+     // live candidate can become a new notification on release.
+     if(ongoing&&(prior.releasable.has(key)||RiskLink.fresh(event,market,prior,times)))releasable.add(key);
      unverified.add(key);
      const {states}=phases.groups.get(area);
      if(states[market.end]?.since===since)verifying.set(area,since);
@@ -14013,7 +14052,7 @@ const RiskWatch=(()=>{
      // Only a new negative for that participant and slot may bypass the
      // clock-advance gate. A historical fill alone cannot announce a rally.
      const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
-     const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&
+     const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&prior.releasable.has(e.theme+'/'+e.time)&&
        phases.groups.get(e.theme)?.states[market.end]?.since===e.time;
      if(repaired||released||RiskLink.fresh(e,market,prior,times,signalStyle(e.kind).risk&&corrected))
        live.push(repaired?{...e,repairedAt:repaired}:e)
@@ -14023,7 +14062,7 @@ const RiskWatch=(()=>{
      live.push({type:'watch',static:true,kind:capTag,name:g.theme,theme:g.theme,planLabel:'持仓风控',
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
-   snapshot={themes,phases,flows,verifying,unverified,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
+   snapshot={themes,phases,flows,verifying,unverified,releasable,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
      online:!!info.network,latest:market.latest,end:market.end,times,repairs,quotes};
    RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }
@@ -15007,7 +15046,13 @@ const RiskRail=(()=>{
    // Keep a received quote even if a later update replaces the latest price in
    // this bucket. Only the active theme, plans and the top 30 may contribute.
    for(const e of events){
-     if(!family(e)||e.type==='cycle'||e.type==='watch')continue;
+     if(!family(e)||e.type==='cycle'||e.type==='watch'&&!['核心回落','题材分歧'].includes(e.kind))continue;
+     if(e.type==='watch'){
+       // Keep a warning the user actually received if a correction later
+       // removes it from the recomputed timeline. Never re-alert it.
+       observed.set([reviewMode,key(e)].join('/'),{...e,review:reviewMode});
+       continue
+     }
      const area=group(e)==='theme'&&e.type!=='relay'?theme:'';
      const record={...e,area,review:reviewMode};
      observed.set([area,reviewMode,group(e),key(e)].join('/'),record)
@@ -15058,6 +15103,11 @@ const RiskRail=(()=>{
      if(e.review!==reviewMode||e.area&&e.area!==theme)continue;
      if(e.type==='relay'&&!flows?.groups.get(e.theme)?.cores.some(r=>r.code===e.c))continue;
      const i=Math.min(max,index(e.time,true));
+     if(e.type==='watch'){
+       if(!rows.has(key(e))&&compiled.groups.has(e.theme))
+         add({...e,i,reason:'曾预警，最新数据已更正 · '+e.reason});
+       continue
+     }
      if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})
    }
    entries=[...rows.values()].sort((a,b)=>b.i-a.i||Model.seconds(b.time).localeCompare(Model.seconds(a.time))||

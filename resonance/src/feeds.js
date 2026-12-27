@@ -86,16 +86,22 @@
     if (res?.code!==0 || String(d?.date)!==key || !Array.isArray(d?.data) || d.data.length>100 ||
         [d.symbol,d.code].some(c=>c!=null && c!==sym && c!==code))
       throw Error(code+' 成交明细交易日、代码或格式异常');
-    const trades=[];
+    const trades=[],page=[];
     for (const row of d.data) {
       const [seq,time,price]=txt(row).split('/');
       if (!/^\d+$/.test(seq) || !Number.isSafeInteger(+seq) || !time || hms(time)!==time ||
           !/^\d+(?:\.\d+)?$/.test(price) || !pos(price)) continue;
+      page.push([+seq,time]);
       if ((time>='09:30:00'&&time<='11:30:00') || (time>='13:00:00'&&time<='14:57:00'))
         trades.push([time,+price,+seq]);
     }
     trades.sort((a,b)=>a[0]===b[0]?a[2]-b[2]:a[0]<b[0]?-1:1);
-    return {code,day,points:trades.map(([time,price])=>[time,price])};
+    // A known adverse trade is still useful on a damaged page. Such a
+    // page cannot certify the absence of a dip between two snapshots.
+    page.sort((a,b)=>a[0]-b[0]);
+    const count=d.data.length,complete=page.length===count&&page.every(([seq,time],i)=>
+      !i||seq===page[i-1][0]+1&&time>=page[i-1][1]);
+    return {code,day,count,complete,points:trades.map(([time,price])=>[time,price])};
   }
   async function quotes(codes,day,{workers=3,onBatch,recovery}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};

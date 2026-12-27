@@ -45,6 +45,23 @@ class ArchiveTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     archive.restore_resume(s, tape, root)
 
+    def test_resume_before_later_price_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / FRIDAY).mkdir()
+            f = root / FRIDAY / (CODE + '.json.gz')
+            old = {CODE:[[34200,10.5],[46812,10.4]]}
+            raw = [[33900,10.5],[34200,10.5],[46803,10.5],[46812,10.4],[54000,10]]
+            f.write_bytes(gzip.compress(json.dumps(raw).encode()))
+            saved = archive.restore_resume(session(), old, root)
+            self.assertEqual(saved[CODE], raw[1:4])
+            self.assertEqual(archive.restore_resume(session(), saved, root), saved)
+            self.assertEqual(old[CODE], [raw[1],raw[3]])
+            raw[3][1] = 10.3
+            f.write_bytes(gzip.compress(json.dumps(raw).encode()))
+            with self.assertRaises(ValueError):
+                archive.restore_resume(session(), old, root)
+
     def test_no_skipping_missing_day(self):
         known = {THURSDAY, FRIDAY}
         self.assertEqual(archive.prior_day('2026-12-21', (), known), FRIDAY)

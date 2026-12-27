@@ -118,6 +118,15 @@ for(const item of days){
      assert(changes.at(-2)[0]<46800&&changes.at(-2)[1]===price);
      assert.equal(m.byCode.get(code).bucket[Three.mid+1],46800)
    }
+   // These five executions were flat at the reopen, before an actual
+   // change three seconds later. Do not carry forward a morning price.
+   for(const [c,v] of Object.entries({'002261':23.4,'002086':7.14,'002432':64.4,'603122':11.69,'000559':11.85})){
+     const tapeRows=tape.stocks[c],i=tapeRows.findIndex(([t])=>t>=46800);
+     assert.deepEqual(tapeRows[i],[46800,v]);
+     assert.equal(tapeRows[i-1][1],v);
+     assert.equal(tapeRows[i+1][0],46803);
+     if(m.byCode.has(c))assert.equal(m.byCode.get(c).bucket[Three.mid+1],46800)
+   }
    for(const [area,when] of [['机器人','14:51:45'],['量子科技与AI安全','13:25:36']]){
      const group=phases.groups.get(area);
      assert(group.events.some(e=>e.kind==='题材分歧'&&e.time===when),area+' afternoon split')

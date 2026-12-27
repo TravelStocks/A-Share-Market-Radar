@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align'].includes(mode),'unknown benchmark mode');
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
 const reopen=mode==='reopen';
@@ -73,7 +73,10 @@ function fixture(day,time,scenario){
  // minute closes in the preloaded session. Only yesterday's roster.
  const saved={day,prevDay:s.prevDay,asof,stamp:asof.slice(0,5),lines,up:[],down:[],log:[],
    yest:s.yest.filter(x=>roster.has(x.code))};
- if(mode==='continuity'){
+ if(mode==='align'){
+   for(const [c,rows] of Object.entries(require('./core-prints.cjs').verified(tape)))
+     trades[c]=rows.map(([t,p])=>[t,Three.hms(t),p])
+ }else if(mode==='continuity'){
    for(const c of ['000158','002261','600410']){
      const first=c==='000158',swap=scenario.path==='handoff';
      const value=t=>{
@@ -451,6 +454,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert.equal(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count(),1);
      return {day,time,kind,theme,synthetic:'intra',...result}
    }
+   if(mode==='align'){
+     for(const c of ['000158','002261','600410']){
+       const proof=result.repairs.find(x=>x.c===c&&x.at>=before.received&&x.hasTarget);
+       assert(proof&&proof.received<=result.firstStrongAt,'wait for the last real execution '+c)
+     }
+     assert.match(result.phaseState.caption,/常山北明[\s\S]*华胜天成[\s\S]*拓维信息/);
+     return {day,time,kind,theme,lags:scenario.lags,...result}
+   }
    if(mode==='hold'){
      const checks=result.repairs.filter(x=>x.at>=before.received);
      assert.deepEqual(checks.map(x=>x.c).sort(),['000158','002261','600410']);
@@ -490,7 +501,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='skew'){
+   if(mode==='align'){
+     for(let j=0;j<27;j++){
+       const delays=[j%3,Math.floor(j/3)%3,Math.floor(j/9)];
+       if(selected&&selected!==delays.join(''))continue;
+       const lags=Object.fromEntries(require('./core-prints.cjs').codes.map((c,i)=>[c,delays[i]]));
+       results.push(await run(browser,['2026-12-25','09:50:06','华为算力','强回流',null,{lags}]))
+     }
+   }else if(mode==='skew'){
      for(const lag of [1,2])results.push(await run(browser,['2026-12-25','09:50:39','华为算力','题材分歧',null,{lags:{'002261':lag}}]));
      results.push(await run(browser,['2026-12-25','09:51:39','华为算力','强回流',null,{lags:{'000158':1,'600410':1}}]))
    }else if(mode==='continuity'){

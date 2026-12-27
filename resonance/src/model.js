@@ -35,6 +35,12 @@ function recent(r,i,t){
 }
 // Reconstruct a single instant inside a 3-second cell. Never look ahead
 // to its close, across the lunch break, or through a missing quote.
+// A verified execution can close the current 3 s cell while the snapshot
+// is still one or two seconds behind. Never carry it onto a new quote.
+function observedTick(line){
+ const proof=line?.confirmedPrint;
+ return proof&&proof.source===line.tick&&proof.time>line.time?proof:line?.tick
+}
 function observedAt(r,i,t){
  if(recent(r,i,t))return {price:r.p[i],last:r.history?t:r.bucket[i]};
  const points=r.extra?.get(i)?.points;
@@ -365,6 +371,6 @@ function stockInfo(market,code,i,latest){
  const prevLabel=boardLabel('昨',yesterdayHeight),nowLabel=boardLabel('今',todayHeight);
  return {attrs,yesterdayHeight,todayHeight,height,prevLabel,nowLabel,heightText:nowLabel||prevLabel};
 }
-return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent,observedAt}
+return {step,last,mid,at,hms,toSec,times,index,idx,back,mean,eq,pct,band,seconds,clock,compile,breadth,stat,signals,visible,atLimit,num,norm,stockInfo,recent,observedAt,observedTick}
 }
 const Model=createModel(60),Ten=createModel(10),Three=createModel(3);

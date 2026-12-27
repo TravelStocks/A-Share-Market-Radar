@@ -229,13 +229,22 @@ def restore_resume(s, stocks, cache):
     import ten_archive
     restored = dict(stocks)
     for code, old in stocks.items():
-        if not old or old[-1][0] >= 46800:
+        if not old:
+            continue
+        at = next((i for i, row in enumerate(old) if row[0] >= 46800), len(old))
+        if not at or (at < len(old) and old[at][0] == 46800):
             continue
         path = cache / s['day'] / (code + '.json.gz')
         if not path.is_file():
             continue
         fresh = ten_archive.validate(read(path), s['lines'][code])
-        if (fresh[:-1] != old or fresh[-1][0] < 46800 or fresh[-1][1] != old[-1][1]):
+        if fresh == old:
+            continue
+        # A later price change does not prove when trading resumed.
+        # Require exactly one additional, unchanged execution before it.
+        if (len(fresh) != len(old) + 1 or fresh[:at] + fresh[at+1:] != old
+                or fresh[at][0] < 46800 or fresh[at][1] != old[at-1][1]
+                or (at < len(old) and fresh[at][0] >= old[at][0])):
             raise ValueError('午后首笔核对未通过 ' + code)
         restored[code] = fresh
     return restored
