@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase'].includes(mode),'unknown benchmark mode');
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
 const linked=mode==='linked',reopen=linked||mode==='reopen';
@@ -73,7 +73,8 @@ function fixture(day,time,scenario){
  // minute closes in the preloaded session. Only yesterday's roster.
  const saved={day,prevDay:s.prevDay,asof,stamp:asof.slice(0,5),lines,up:[],down:[],log:[],
    yest:s.yest.filter(x=>roster.has(x.code))};
- if(mode==='align'||scenario?.complete&&day==='2026-12-25'){
+ if(mode==='align'||day==='2026-12-25'&&(scenario?.complete||
+    time==='09:50:06'&&['','hold','partial'].includes(mode))){
    for(const [c,rows] of Object.entries(require('./core-prints.cjs').verified(tape)))
      trades[c]=rows.filter(([t])=>t>=target-(mode==='align'?30:72)&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
  }else if(mode==='continuity'){
@@ -162,7 +163,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag})=>{
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -193,7 +194,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      // launch jitter from this *steady-state* benchmark only. After the
      // first request no timers or paint measurements are adjusted.
      let start;
-     const now=()=>Math.floor(goal-3400+(start==null?0:performance.now()-start));
+     const lead=phaseLag?5750+phaseLag*1000:3400;
+     const now=()=>Math.floor(goal-lead+(start==null?0:performance.now()-start));
      window.Date=class extends RealDate{
        constructor(...params){super(...(params.length?params:[now()]))}
        static now(){return now()}
@@ -202,7 +204,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      if(PerformanceObserver.supportedEntryTypes.includes('longtask')){
        new PerformanceObserver(list=>{
          for(const task of list.getEntries())if(start!=null&&task.duration>=100)
-           log.longTasks.push({at:Math.round(task.startTime-start-3400),duration:Math.round(task.duration)})
+           log.longTasks.push({at:Math.round(task.startTime-start-lead),duration:Math.round(task.duration)})
        }).observe({type:'longtask'})
      }
      const fetch=window.fetch.bind(window);
@@ -216,14 +218,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
          const response=log.repairs.at(-1);
-         await new Promise(resolve=>setTimeout(resolve,synthetic==='retry'&&c==='000158'&&at>2000?800:(lags||hold||reopen||intra&&target>=34223)&&at>2000?450:140));response.received=now()-goal;
+         await new Promise(resolve=>setTimeout(resolve,synthetic==='retry'&&c==='000158'&&at>2000?800:phaseLag||(lags||hold||reopen||intra&&target>=34223)&&at>2000?450:140));response.received=now()-goal;
          return Response.json({code:0,data:{date:day.replaceAll('-',''),code:sym,data}})
        }
        if(!String(url).startsWith('https://qt.gtimg.cn/q='))return fetch(url,opts);
        start??=performance.now();
        const shift=intra||reopen&&!lags?1:skew;
        const offset=touch?2000:shift*1000;
-       const n=now(),slots=Math.floor((n-goal-offset)/3000),t=target+slots*3+shift;
+       const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000),t=target+slots*3+shift;
        const stamp=lag=>new RealDate(goal+28800000+slots*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
        // Remove the decisive print, e.g. the first move through +3%
@@ -334,7 +336,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        }
      })
    },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,
-     focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart});
+     focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
+     phaseLag:scenario?.phaseLag||0});
    await p.goto(base);await p.locator('[data-theme="'+(scenario?.chart||theme)+'"]').click();
    const incomplete=(mode==='confirm'||mode==='skew')&&kind==='强回流'||scenario?.path==='unproven';
    if(scenario?.chart){
@@ -427,8 +430,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      if(linked)assert.equal(result.ledger.filter(r=>r.kind==='退潮预警'&&r.total>=proof.received&&r.total<=5000).length,2);
      assert(!result.strongShown)
    }
-   const evidence=touch?result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&r.received>=2000):before;
-   assert(evidence&&evidence.received>=(touch?2000:2500),'expected the triggering evidence for '+kind);
+   const evidence=touch?result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&r.received>=2000):
+     scenario?.phaseLag?result.repairs.find(r=>r.c===scenario.code&&r.hasTarget&&r.at>=0):before;
+   assert(evidence&&evidence.received>=(touch?2000:scenario?.phaseLag?450:2500),'expected the triggering evidence for '+kind);
    if(fault){
      assert.equal(result.failure,fault);
      const bad=result.calls.find(x=>x.slots===0);
@@ -524,7 +528,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        assert(proof.received>result.pendingAt&&proof.received<=result.phaseState.submitted)
      }
    }
-   if(scenario&&mode!=='critical'){
+   if(scenario&&mode!=='critical'&&mode!=='phase'){
      assert.match(result.phaseState.caption,scenario.expected);
      if(scenario.path==='rear')assert(!result.strongShown);
      if(['题材分歧','核心回落'].includes(kind)){
@@ -559,6 +563,21 @@ if(require.main===module)(async()=>{
        const chart=item[0]==='2026-12-22'?'网络安全':'机器人';
        try{results.push(await run(browser,[...item.slice(0,4),item[4],{chart,lags,complete:true}]))}
        catch(e){console.error(e);process.exitCode=1}
+     }
+   }else if(mode==='phase'){
+     // All symbols share the offset. The first poll is 250 ms after
+     // the shifted source stamp and all three polling slots are present.
+     for(const item of cases)for(const phaseLag of [1,2]){
+       if(selected&&selected!==item[1])continue;
+       const ids=Object.keys(fixture(item[0],item[1]).saved.lines);
+       const lags=Object.fromEntries(ids.map(c=>[c,phaseLag]));
+       const code=item[0]==='2026-12-22'?'002467':item[1]==='09:53:18'?'600410':'000158';
+       const scenario={lags,phaseLag,code,complete:true};
+       const result=await run(browser,[...item.slice(0,4),item[4],scenario]);
+       for(const slot of [-2,-1,0])assert(result.calls.some(c=>c.focus&&c.slots===slot&&c.received!=null));
+       if(item[3]==='强回流')for(const c of require('./core-prints.cjs').codes)
+         assert(result.repairs.some(r=>r.c===c&&r.hasTarget&&r.received<=result.firstStrongAt));
+       results.push({...result,theme:item[2],phaseLag})
      }
    }else if(mode==='critical'){
      for(const item of cases)for(const lag of [1,2]){

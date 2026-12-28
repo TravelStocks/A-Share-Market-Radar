@@ -10563,7 +10563,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)
    }
  }
- function mergeGap(c,l,from,to,points,received,{near=false,impulse,inclusive=false}={}){
+ function mergeGap(c,l,from,to,points,received,{near=false,impulse,inclusive=false,edgesOnly=false}={}){
    const ticks=prints(l,points,from,to,inclusive);
    // The extra near-limit probe may interrupt a repair but must not
    // manufacture bullish continuity when there is no adverse print.
@@ -10588,12 +10588,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(stored||edges.has(t)){
        // A slow background scan can have saved the same floor before
        // the enclosing quote arrived. Confirm it once at that boundary.
-       if(eq(v,l.down)&&(!stored||eq(l.frames3[i],v))&&(!edges.has(t)||eq(edges.get(t),v)))hit??=t;
+       if(!edgesOnly&&eq(v,l.down)&&(!stored||eq(l.frames3[i],v))&&(!edges.has(t)||eq(edges.get(t),v)))hit??=t;
        continue
      }
      // Keep the enclosing snapshots intact. A different print inside
      // either endpoint cell is still evidence on the event timeline.
-     if(!near&&i>Three.index(from,true)&&i<Three.index(to,true))sampleFrame(l,t,v);
+     if(!near&&!edgesOnly&&i>Three.index(from,true)&&i<Three.index(to,true))sampleFrame(l,t,v);
      edges.set(t,v);filled.push(t);
      if(eq(v,l.down))hit??=t
    }
@@ -10638,32 +10638,53 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const end=Three.toSec(to),last=Three.toSec(from),now=clock().time;
    if(end<=last||end-last>=Three.step||end!==Three.at(Three.index(from,true))||to>now)return false;
    const start=Math.max(end-60,end>=46800?46800:34200),map=new Map();
+   let oldConflict=false;
    for(const [t,p] of reply.points){
      if(t>now||!Number.isFinite(p)||p<=0||l.up&&p>l.up||l.down&&p<l.down||
         Three.hms(Three.toSec(t))!==t)return false;
      if(t>to||Three.toSec(t)<start)continue;
-     if(map.has(t)&&!eq(map.get(t),p)||conflicts(l,t,p))return false;
+     if(map.has(t)&&!eq(map.get(t),p)||conflicts(l,t,p)){
+       if(t>=from)return false;
+       oldConflict=true
+     }
      map.set(t,p)
    }
-   const price=map.get(to);
-   if(!price||map.has(from)&&!eq(map.get(from),source.price))return false;
-   const edges=new Map(l.recentEdges||[]);
+   if(map.has(from)&&!eq(map.get(from),source.price))return false;
+   // A dated adverse execution stands on its own. An unrelated earlier
+   // collision cannot hide a new floor. A missing close cannot delay
+   // an actual drop by an extra poll or lend it a later timestamp.
+   const [at,price]=[...map].findLast(([t])=>t>from)||[];
+   const adverse=price>0&&(eq(price,l.down)||
+     source.price-price>=.02-1e-8&&price<=source.price*.992+1e-8);
+   if(oldConflict&&!adverse)return false;
+   const until=at===to||adverse?at:from;
+   // Keep the path between observed snapshots, including changes that
+   // reverse before the next grid close. Never overwrite a stored quote
+   // or advance the clock beyond the last witnessed price.
+   let bound=last;
+   for(let i=Three.index(from,true)-1;!oldConflict&&i>=0&&Three.at(i)>=start;i--){
+     if(!(l.frames3?.[i]>0))break;
+     bound=Three.at(i)-(l.delays3?.[i]||0)
+   }
+   const merged=mergeGap(c,l,Three.hms(bound),until,[...map],received,
+     {inclusive:true,edgesOnly:true});
+   // A newly recovered peak can explain a fall on the already stored
+   // tick across a cell boundary. Its own execution must corroborate it.
+   if(merged&&map.has(from)&&l.repair.times.some(t=>t<from&&last-Three.toSec(t)<=Three.step&&
+      map.get(t)>source.price)&&!l.repair.times.includes(from))l.repair.times.push(from);
    let previous;
    for(const [t,p] of map){
      const i=Three.index(t,true);
      const at=Three.toSec(t),prior=previous;
      previous={at,p};
-     if(Three.at(i)!==at||!(l.frames3?.[i]>0))continue;
+     if(oldConflict||Three.at(i)!==at||!(l.frames3?.[i]>0))continue;
      // The in-between quote repeated the prior execution. Keep it
      // visible, with proof that no fresh trade set a new low or peak.
      if(prior&&at-prior.at===Three.step&&prior.p!==p)
        (l.flatQuotes??={})[t]=[prior.p,p];
-     if(t>=from||!l.delays3?.[i])continue;
-     edges.set(t,p)
    }
-   l.recentEdges=[...edges];
-   mergeGap(c,l,from,to,reply.points,received,{inclusive:true});
-   publishClose(c,l,source,to,price);
+   if(until===from)return merged;
+   publishClose(c,l,source,until,price);
    return true
  }
  function publishClose(c,l,source,to,price){
@@ -10683,9 +10704,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const {points,count=points.length,complete=true}=reply;
    const queue=gaps.get(c);
    if(!queue||!points.length||count>100||count<points.length)return false;
-   // Feeds.recent returns at most 100 executions in ascending order. An
-   // unchanged quote can legitimately have its last trade at the prior
-   // boundary. An empty page, an older page, or a truncated gap cannot pass.
+   // A later-only page and a cached left endpoint both leave the gap
+   // unknown. Unchanged prices need an execution or a continuous page
+   // bracketing the quiet interval.
    const now=clock().time,byTime=new Map();
    for(const [t,v] of points){
      if(typeof t!=='string'||Three.hms(Three.toSec(t))!==t||t>now||
@@ -10694,15 +10715,25 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    }
    const [last,price]=points.at(-1);
    let changed=false;
+   if(through>to&&reply.count!=null&&source===l.tick){
+     const trade=points.findLast(([t])=>t>to&&t<=through);
+     if(trade&&(eq(trade[1],l.down)||trade[1]<source.price&&trade[0]<through)&&
+        alignCell(c,l,source,to,through,reply,received)){
+       through=to;
+       changed=true
+     }
+   }
    for(const gap of [...queue]){
      if(gap.l!==l||gap.to>to)continue;
      // The caller has already processed the current interval. Repair
      // earlier intervals too before releasing their held confirmations.
      if(gap.to<to&&mergeGap(c,l,gap.from,gap.to,points,received,{near:true,impulse:gap}))changed=true;
      if(!complete||count===100&&points[0][0]>gap.from)continue;
-     if(last<gap.to&&(last<gap.from||Three.toSec(gap.to)-Three.toSec(last)>Three.step||
+     if(last<gap.to&&(last<=gap.from||Three.toSec(gap.to)-Three.toSec(last)>Three.step||
         !eq(gap.prev,gap.next)||!eq(price,gap.next)))continue;
      const close=points.findLast(([t])=>t<=gap.to&&t>gap.from);
+     if(!close&&!(last>gap.to&&eq(gap.prev,gap.next)&&
+        eq(points.findLast(([t])=>t<=gap.from)?.[1],gap.prev)))continue;
      if(close&&!eq(close[1],gap.next)||
         byTime.has(gap.from)&&!eq(byTime.get(gap.from),gap.prev)||
         byTime.has(gap.to)&&!eq(byTime.get(gap.to),gap.next)||
@@ -10713,8 +10744,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(through>to&&gap.to===to&&l.tick===source&&source?.time===to&&
         eq(source.price,gap.next)&&byTime.get(through)>0){
        if([...byTime].some(([t,p])=>t>to&&t<=through&&conflicts(l,t,p)))continue;
-       mergeGap(c,l,to,through,points,received,{inclusive:true});
-       publishClose(c,l,source,through,byTime.get(through));
+       if(reply.count!=null){
+         if(!alignCell(c,l,source,to,through,reply,received))continue
+       }else{
+         mergeGap(c,l,to,through,points,received,{inclusive:true});
+         publishClose(c,l,source,through,byTime.get(through))
+       }
        changed=true
      }
      queue.splice(queue.indexOf(gap),1);
@@ -10790,6 +10825,29 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // Share the five slots. Pending evidence remains a gap even when all
  // workers are busy. Never carry a queued job onto a replacement quote.
  const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),waiting=new Map();
+ const deferred=new Map();
+ function clearDeferred(){
+   for(const job of deferred.values())clearTimeout(job.timer);
+   deferred.clear()
+ }
+ // Fast quotes can arrive just before the cell closes. Look up the
+ // actual executions once the boundary has passed. A timer alone cannot
+ // supply a price, advance a quote or release a pending confirmation.
+ function atClose(day,c,l,from,to,options,close){
+   const source=l.tick,previous=deferred.get(c);
+   if(previous?.source===source&&(!options.wave||previous.wave))return;
+   const delay=Three.toSec(close)*1000+150-(Date.now()+28800000)%86400000;
+   if(delay>2150)return;
+   if(previous)clearTimeout(previous.timer);
+   const timer=setTimeout(()=>{
+     deferred.delete(c);
+     const now=clock();
+     if(paused||!now.active||now.day!==day||s.day!==day||!watched.has(c)||
+        s.lines[c]!==l||l.tick!==source||now.time<close||Three.toSec(now.time)-Three.toSec(close)>5)return;
+     probe(day,c,l,from,to,options)
+   },Math.max(0,delay));
+   deferred.set(c,{source,timer,wave:options.wave})
+ }
  const starts=[];
  let drainScheduled=false;
  let probePause=0;
@@ -10822,6 +10880,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
         to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
      const impulse=floor?null:{prev:prev.price,next:next.price,wave};
+     const close=Three.hms(Three.at(Three.index(to,true)));
+     if(wave&&!turns.has(c)&&close>now.time&&close<='14:57:00'){
+       atClose(day,c,l,from,to,{wave,impulse},close);
+       continue
+     }
      probe(day,c,l,from,to,{wave,floor,impulse})
    }
    // An almost flat stock one tick above its floor has no volatility
@@ -10832,9 +10895,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const close=Three.hms(Three.at(Three.index(q.time,true)));
      // The delayed snapshot only selects the page. Freshness belongs
      // to the dated closing trade, which can be two seconds newer.
-     if(q.time>=close||close>now.time||q.time<'09:30:00'||close>'14:57:00'||
+     if(q.time>=close||q.time<'09:30:00'||close>'14:57:00'||
         q.time<'13:00:00'&&close>'11:30:00'||Three.toSec(now.time)-Three.toSec(close)>5)continue;
-     probe(day,c,l,q.time,close,{align:true,nearLimit:true})
+     if(close>now.time)atClose(day,c,l,q.time,close,{align:true,nearLimit:true},close);
+     else probe(day,c,l,q.time,close,{align:true,nearLimit:true})
    }
  }
  function probe(day,c,l,from,to,options){
@@ -10915,9 +10979,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!now.active||now.day!==day)return;
    for(const {code:c,through:to,align} of lagging){
      const l=s.lines[c],from=l?.tick?.time;
-     if(!watched.has(c)||!from||from>=to||to>now.time||to>'14:57:00'||from<'09:30:00'||
+     if(!watched.has(c)||!from||from>=to||to>'14:57:00'||from<'09:30:00'||
        Three.toSec(to)-Three.toSec(from)>Three.step||Three.toSec(now.time)-Three.toSec(to)>5)continue;
-     probe(day,c,l,from,to,{split:true,align})
+     if(to<=now.time)probe(day,c,l,from,to,{split:true,align});
+     else if(align)atClose(day,c,l,from,to,{split:true,align},to)
    }
  }
  // Recent prints repair missed polls. Keep threshold and board transitions inside
@@ -11144,10 +11209,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    Object.assign(group,lane())
  }
  function cancelQuotes(){
+   clearDeferred();
    epoch++;lanes.forEach(resetLane);lastPoll=0;
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
+   clearDeferred();
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);
    for(const group of [priority,following])if(group.day!==day)resetLane(group);
@@ -14105,7 +14172,12 @@ const RiskWatch=(()=>{
    const state=r.states[i];
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
- const stamp=e=>[e.kind,e.theme,positive.has(e.kind)?e.time:e.c||e.focus,e.i].join('/');
+ // A second print can refine the start time within one 3 s cell.
+ // Notify once for the same participants. Keep the corrected time in
+ // the log and keep every separate risk and confirmation eligible.
+ const stamp=e=>e.kind==='回流启动'&&e.leaders?.length?
+   [e.kind,e.theme,e.leaders.map(r=>r.code).sort().join(','),Three.index(e.time,true)].join('/'):
+   [e.kind,e.theme,positive.has(e.kind)?e.time:e.c||e.focus,e.i].join('/');
  function compile(market,flows,plans,risks,cycle,checking){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
@@ -14248,8 +14320,16 @@ const RiskWatch=(()=>{
      const members=linked.groups.get(area)?.members||[];
      if(!reviewMode&&!members.length)continue;
      const priority=members.some(p=>p.planLabel)?4:members.length?3:area===selected?2:1;
+      // A plan in a large group does not make all of its peers direct
+      // positions. Reserve capacity for an emerging split even when
+      // every theme reports slightly ahead of the same boundary.
+      const cores=flows.groups.get(area)?.cores||[];
+      const values=cores.map(r=>r.v?.[end]).filter(Number.isFinite);
+      const spread=values.length>=2&&Math.min(...values)<=-2&&Math.max(...values)-Math.min(...values)>=6;
      if(lagging)for(const item of group.lagging||[]){
-       const score=10*priority+(!item.align?2:0)+Number(area===selected);
+        const direct=snapshot.plans.get(item.code);
+        const score=(direct?.planLabel?200:direct?100:0)+(!item.align?40:0)+
+          (spread?20:0)+Number(area===selected)*10+priority;
        if(!pending.has(item.code)||pending.get(item.code).score<score)pending.set(item.code,{score,item})
      }
      // Another theme can advance the clock into the final cell while
@@ -14266,7 +14346,7 @@ const RiskWatch=(()=>{
      // just after the 9 s boundary. Keep its actual intervening prints.
      const window=9+(state.staggered?Three.step:0);
      if(age<0||(retry?age+Three.step>20:age>=window))continue;
-     for(const r of flows.groups.get(area)?.cores||[]){
+      for(const r of cores){
        const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);
        targets.set(r.code,Math.max(targets.get(r.code)||0,score))
      }

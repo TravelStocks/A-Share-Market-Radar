@@ -13,7 +13,12 @@ const RiskWatch=(()=>{
    const state=r.states[i];
    return state?[{...state,c,name:snapshot.plans.get(c).name,kind:tag}]:[]
  }):[];
- const stamp=e=>[e.kind,e.theme,positive.has(e.kind)?e.time:e.c||e.focus,e.i].join('/');
+ // A second print can refine the start time within one 3 s cell.
+ // Notify once for the same participants. Keep the corrected time in
+ // the log and keep every separate risk and confirmation eligible.
+ const stamp=e=>e.kind==='回流启动'&&e.leaders?.length?
+   [e.kind,e.theme,e.leaders.map(r=>r.code).sort().join(','),Three.index(e.time,true)].join('/'):
+   [e.kind,e.theme,positive.has(e.kind)?e.time:e.c||e.focus,e.i].join('/');
  function compile(market,flows,plans,risks,cycle,checking){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
@@ -156,8 +161,16 @@ const RiskWatch=(()=>{
      const members=linked.groups.get(area)?.members||[];
      if(!reviewMode&&!members.length)continue;
      const priority=members.some(p=>p.planLabel)?4:members.length?3:area===selected?2:1;
+      // A plan in a large group does not make all of its peers direct
+      // positions. Reserve capacity for an emerging split even when
+      // every theme reports slightly ahead of the same boundary.
+      const cores=flows.groups.get(area)?.cores||[];
+      const values=cores.map(r=>r.v?.[end]).filter(Number.isFinite);
+      const spread=values.length>=2&&Math.min(...values)<=-2&&Math.max(...values)-Math.min(...values)>=6;
      if(lagging)for(const item of group.lagging||[]){
-       const score=10*priority+(!item.align?2:0)+Number(area===selected);
+        const direct=snapshot.plans.get(item.code);
+        const score=(direct?.planLabel?200:direct?100:0)+(!item.align?40:0)+
+          (spread?20:0)+Number(area===selected)*10+priority;
        if(!pending.has(item.code)||pending.get(item.code).score<score)pending.set(item.code,{score,item})
      }
      // Another theme can advance the clock into the final cell while
@@ -174,7 +187,7 @@ const RiskWatch=(()=>{
      // just after the 9 s boundary. Keep its actual intervening prints.
      const window=9+(state.staggered?Three.step:0);
      if(age<0||(retry?age+Three.step>20:age>=window))continue;
-     for(const r of flows.groups.get(area)?.cores||[]){
+      for(const r of cores){
        const score=10*priority+Number(area===selected)*2+Number(state.focus===r.code);
        targets.set(r.code,Math.max(targets.get(r.code)||0,score))
      }

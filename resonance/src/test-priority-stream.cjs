@@ -93,19 +93,20 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
 }
 // Drive the real watch engine on every render, including partial replies,
 // without creating a second timer that could miss a one-frame false alarm.
-const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk','phase-scan','risk-link','risk-watch','spotlight']
+const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk','phase-scan','risk-link','risk-watch','spotlight','plan-risk']
  .map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n')+`
  let historical=null,seek=null,reviewMode=true,info={network:true},s,max,timeline=Three,times=Three.times;
  const PlanMonitor={nextHoldings:[]},RiskReport={update(){},expired(){return []}},empty=new Map();
- return {RiskWatch,run(session,stream,groups,selected='甲',stage=''){
+ return {RiskWatch,run(session,stream,groups,selected='甲',stage='',plans=empty){
    s=session;
-   const m=Three.compile(s,false,false,null,groups);
+   const m=Three.compile(s,false,false,null,groups,[...plans.values()]);
    max=m.end;
-   const flows=Relay.compile(m,Three,empty);
+   const flows=Relay.compile(m,Three,plans);
    const cycle=Cycle.compile(m,s,flows,Three,m.end,{read:()=>({stage})});
-   RiskWatch.compile(m,flows,empty,empty,cycle,stream.checking);
+   const risks=plans.size?PlanRisk.compile(m,Three,[...plans.values()],cycle.native):empty;
+   RiskWatch.compile(m,flows,plans,risks,cycle,stream.checking);
    const late=[];
-   if(selected!=='甲')stream.guard(s.day,empty,[...cycle.groups.values()].flatMap(g=>g.monitors.map(r=>r.code)));
+   if(selected!=='甲')stream.guard(s.day,plans,[...cycle.groups.values()].flatMap(g=>g.monitors.map(r=>r.code)));
    stream.inspect(s.day,RiskWatch.inspecting(selected,late),late);
    return RiskWatch.take()
  }}
@@ -129,7 +130,8 @@ async function verifyStrong(mode){
    requests.push(tick);
    if(requests.length<3)return normal;
    if(mode==='risk'||mode==='outage')return {...normal,points:[]};
-   if(requests.length>3)return mode==='old'?{...normal,points:[['09:30:23',9.87],[tick,10.15]]}:normal;
+   if(requests.length>3)return {...normal,points:[...(mode==='old'?[['09:30:23',9.87]]:[]),
+     ['09:30:24',10.15],[tick,10.15]]};
    await x.sleep(mode==='timeout'?4600:800);
    if(mode==='throw')throw Error('unavailable');
    if(mode==='wrong')return {...normal,day:priorDay};
@@ -160,7 +162,7 @@ async function verifySequences(mode){
  const {RiskWatch,run}=watchRig(),events=[],states=[];
  const stocks=watched.slice(0,3).map(r=>({...r,core:true})),groups=[{title:'甲',stocks}];
  const correction=mode==='correction';
- const x=rig({offset:-1800000,wait:90000,delay:()=>180,
+ const x=rig({offset:-1800000,wait:90000,delay:()=>mode==='after'?1250:180,
    stamp:t=>correction&&t===27000?24000:t,
    price:(t,c)=>t<15000?9.8:correction&&t===24000&&c===leader?9.9:10.15,
    onPaint(s,stream){
@@ -171,11 +173,13 @@ async function verifySequences(mode){
  x.useTrades((c,tick)=>{
    if(c!==leader||tick.time<'09:30:24')return ['99/'+tick.time+'/'+tick.price];
    if(correction)return [];
+   if(mode==='after')return ['102/09:30:25/10.15'];
+   if(mode==='previous')return ['100/09:30:21/10.15'];
    const middle={clean:'101/09:30:23/10.15',broken:'101/invalid/9.87',left:'101/09:30:21/9.87',
      duplicate:'100/09:30:22/10.15',risk:'103/09:30:23/9.87',missing:null}[mode];
    return ['102/09:30:24/10.15',middle,'100/09:30:21/10.15'].filter(Boolean)
  });
- await x.until(correction?30600:24900);
+ await x.until(correction?30600:mode==='after'?25800:24900);
  assert.deepEqual(x.exceptions,[]);
  const pending=x.stream.checking(day,stocks,'09:30:24');
  assert.equal(pending,mode!=='clean',mode);
@@ -183,6 +187,57 @@ async function verifySequences(mode){
  assert.equal(events.some(e=>e.kind==='强回流'),mode==='clean',mode);
  if(correction||mode==='risk')assert(events.some(e=>e.kind==='核心回落'||e.kind==='题材分歧'),mode);
  if(correction)assert.equal(states.at(-1),'行情待核');
+ x.stream.stop()
+}
+// A rebound within one polling interval must not erase the dip. An
+// absent execution at :18 cannot authorize a synthetic closing price.
+async function intragrid(shift,mode){
+ const rows=watched.slice(0,3).map(r=>({...r,core:true})),groups=[{title:'甲',stocks:rows}];
+ const {run,RiskWatch}=watchRig(),events=[],strong=[];
+ const price=(t,c)=>t<15?9.8:mode!=='clean'&&t===16&&c===leader?9.87:10.15;
+ const x=rig({rows,offset:-1800000+shift*1000,wait:90000,delay:()=>1250,
+   price:(ms,c)=>price(ms/1000+shift,c),onPaint(s,stream,at){
+     for(const e of run(s,stream,groups))events.push([e.kind,e.time,at+shift*1000]);
+     if(RiskWatch.events.some(e=>e.kind==='强回流'))strong.push(at)
+   }});
+ await x.until(1600);
+ x.useTrades((c,q,now)=>[15,16,17,18,21,24,27,30].filter(t=>t<=now/1000+shift&&
+   (t!==18||mode!=='noClose')&&(c===leader&&mode!=='clean'||![16,17].includes(t)))
+   .map((t,i)=>i+'/09:30:'+t+'/'+price(t,c)).reverse());
+ await x.until(30000);
+ assert.deepEqual(x.exceptions,[]);
+ const reason=mode+' '+shift+' '+JSON.stringify(events);
+ if(mode==='clean')assert.equal(events.filter(e=>e[0]==='强回流').length,1,reason);
+ else{
+   const hits=events.filter(e=>e[0]==='核心回落'&&e[1]==='09:30:16');
+   assert.equal(hits.length,1,reason);
+   assert(hits[0][2]>=16000&&hits[0][2]<=21000,reason);
+   assert.equal(strong.length,0,reason)
+ }
+ x.stream.stop()
+}
+async function riskWithoutClose(floor){
+ const rows=watched.slice(0,3).map(r=>({...r,core:true})),groups=[{title:'甲',stocks:rows}];
+ const {run}=watchRig(),events=[],shift=floor?2:1;
+ const x=rig({rows,offset:-1800000+shift*1000,wait:90000,delay:()=>1250,
+   price:t=>t+shift*1000<15000?9.8:10.15,low:()=>9.8,onPaint(s,stream,at){
+     for(const e of run(s,stream,groups))events.push([e.kind,e.time,at+shift*1000])
+   }});
+ await x.until(1500);
+ x.useTrades((c,q,now)=>{
+   const list=c!==leader?[15,18,21,24,27,30]:floor?[11,11,15,18,21,24,25,27,30]:[15,18,21,22,23,25,27,30];
+   return list.filter(t=>t<=now/1000+shift).map((t,i)=>i+'/09:30:'+t+'/'+
+     (t===11?9.83-i*.01:c===leader&&t===24?9:t===23?9.87:10.15)).reverse()
+ });
+ const recent=x.feeds.recent;
+ if(!floor)x.feeds.recent=async(...args)=>{const r=await recent(...args);await x.sleep(1200);return r};
+ await x.until(30000);
+ assert.deepEqual(x.exceptions,[]);
+ const hits=events.filter(([kind,time])=>kind===(floor?'核心跌停':'核心回落')&&time===(floor?'09:30:24':'09:30:23'));
+ assert.equal(hits.length,1,JSON.stringify(events));
+ assert(hits[0][2]-(floor?24000:23000)<=5000,JSON.stringify(events));
+ assert.equal(events.filter(([kind])=>kind==='回流启动').length,1,JSON.stringify(events));
+ assert(!events.some(([kind])=>kind==='强回流'),JSON.stringify(events));
  x.stream.stop()
 }
 // A monotone 0.5% decline need not trigger a single-stock warning. Its
@@ -234,6 +289,31 @@ async function main(){
      assert.equal(x.Three.observedTick(l).price,9);
      assert(x.scan().state(3000).lock)
    }
+   x.stream.stop()
+ }
+ // A quote at :01 can arrive before its :03 close. The timer may
+ // request evidence once but cannot publish a price by itself.
+ for(const mode of ['close','stop','removed','empty','wrongDay','noProof','stale']){
+   const x=rig({offset:1000,wait:18000,delay:()=>90,rows:watched.slice(0,1)});
+   await x.until(500);
+   const l=x.stream.session.lines[leader],calls=[];
+   x.feeds.recent=async(code,d)=>{
+     calls.push(code);
+     return {code,day:mode==='wrongDay'?priorDay:d,count:mode==='empty'?0:1,complete:mode!=='noProof',
+       points:mode==='empty'?[]:[[time(3000),9]]}
+   };
+   const pending=[{code:leader,through:time(3000),align:true}];
+   for(let j=0;j<3;j++)x.stream.inspect(day,[],pending);
+   await x.until(1999);
+   assert.equal(calls.length,0);
+   if(mode==='stop')x.stream.stop();
+   if(mode==='removed')x.stream.watch([]);
+   if(mode==='stale')l.tick={...l.tick};
+   await x.until(2500);
+   assert.equal(calls.length,['removed','stop','stale'].includes(mode)?0:1,mode);
+   assert.equal(l.tick.price,10);
+   assert.equal(x.Three.observedTick(l).price,mode==='close'?9:10,mode);
+   assert.equal(x.observed.filter(e=>e.price===9).length,mode==='close'?1:0,mode);
    x.stream.stop()
  }
  // 14:16:40 delivered at :46 can still identify a four-second-old
@@ -301,7 +381,9 @@ async function main(){
    assert.equal(l.time,from);assert.equal(l.tick.price,10);
    x.stream.stop()
  }
- for(const mode of ['missing','broken','left','duplicate','clean','risk','correction'])await verifySequences(mode);
+ for(const mode of ['missing','broken','left','duplicate','clean','risk','correction','after','previous'])await verifySequences(mode);
+ for(const shift of [0,1,2])for(const mode of ['dip','noClose','clean'])await intragrid(shift,mode);
+ for(const floor of [true,false])await riskWithoutClose(floor);
  for(const overlap of [false,true])await handoff(overlap);
  for(const mode of ['clean','retry-clean','retry-drop','throw','wrong','old','timeout','outage','risk'])
    await verifyStrong(mode);
