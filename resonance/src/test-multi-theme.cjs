@@ -96,31 +96,43 @@ async function acrossBatches(n,mode,delay=180,selected='甲'){
  assert.deepEqual(x.exceptions,[]);
  return warnings[0]?.at-23000||0
 }
-async function floor(reversed){
+async function floor(reversed,mode){
  const rows=roster.slice(0,3);
  const three=rows.map((r,i)=>({title:'组'+i,stocks:[r]}));
  const {run}=watchRig(),seen=[],requested=[];
+ const codes=(reversed?rows.slice().reverse():rows).map(r=>r.code);
+ // Preserve the original 2.8s offset when monitoring begins mid-session.
+ // Once the lane learns the clock, exercise both a fixed exchange grid
+ // and a rolling feed whose next timestamp is again a second behind.
+ const grid=mode==='grid',late=mode==='late';
  const x=rig({rows,wait:90000,offset:2800,delay:()=>1250,
-   price:(at,c)=>at>=18000&&c==='600003'?9:9.06,stamp:t=>t===15000?11200:t-2800,
+   price:(at,c)=>at+(grid?2800:0)>=18000&&c==='600003'?9:9.06,
+   stamp:t=>{
+     const tick=grid?Math.floor((t+2800)/3000)*3000:t;
+     return (tick===15000?14000:tick)-2800
+   },
    onPaint(s,stream,at){
      if(!at)return;
      for(const e of run(s,stream,three,'组0','range'))seen.push({...e,delay:at+2800-15000});
-     stream.guard(day,new Map(),(reversed?rows.slice().reverse():rows).map(r=>r.code))
+     stream.guard(day,new Map(),late&&at<14500?[]:codes)
    }});
  await x.until(14500);
+ x.stream.guard(day,new Map(),codes);
  x.feeds.recent=async(code,d)=>{
-   requested.push(code);
+   requested.push([code,x.stream.session.lines[code].tick.time]);
    await x.sleep(450);
    return {code,day:d,count:3,complete:true,points:[
      ['10:00:12',9.06],['10:00:14',9.06],['10:00:15',code==='600003'?9:9.06]]}
  };
  await x.until(21000);
- assert.equal(requested.length,3);
+ for(const c of codes)assert.deepEqual(requested.filter(([k])=>k===c).map(([,t])=>t),
+   mode==='rolling'?['10:00:14','10:00:17']:['10:00:14']);
+ assert.deepEqual(x.collisions,[]);
  const locks=seen.filter(e=>e.kind==='周期禁做');
  assert.equal(locks.length,1);
  assert.equal(locks[0].theme,'组2');
  assert.equal(locks[0].time,'10:00:15');
- assert(locks[0].delay>=4500&&locks[0].delay<=5000);
+ assert.equal(locks[0].delay,late?4500:3700);
  x.stream.stop();
  return locks[0].delay
 }
@@ -158,7 +170,8 @@ async function turns(mode){
  console.log('Batch boundary, cases and worst dip ms',count,worst);
  for(const sel of ['甲','乙'])for(const mode of ['clean','dip','missing'])await together(sel,mode);
  await together('甲','budget');
- for(const reversed of [false,true])console.log('third floor, milliseconds',await floor(reversed));
+ for(const reversed of [false,true])for(const mode of ['late','rolling','grid'])
+   console.log('third floor, milliseconds',mode,await floor(reversed,mode));
  for(const mode of ['stop','removed','expired','limited','complete'])await turns(mode);
  console.log('Simultaneous waves, independent verification, queued drops, limits and cancellation passed.')
 })().catch(e=>{console.error(e);process.exitCode=1});

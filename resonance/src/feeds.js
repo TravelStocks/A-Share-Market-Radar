@@ -51,12 +51,32 @@
     }));
   }
   // Tencent session dates are exchange dates. Quote timestamps may be after 15:00.
-  const tape = (sym,api='day') => read('https://web.ifzq.gtimg.cn/appstock/app/'+api+'/query?code='+sym,4300)
-    .then(x=>x?.data?.[sym]);
-  async function minute(code,day) {
+  const tape = (sym,api='day',ms=4300) => read('https://web.ifzq.gtimg.cn/appstock/app/'+api+'/query?code='+sym,ms)
+    .then(x=>x?.code===0?x.data?.[sym]:undefined);
+  // The intraday endpoint includes a separate, exchange-timed snapshot.
+  // A minute close, chart low or previous session is never a floor quote.
+  function floorSnapshot(stock,code,day,sym,key) {
+    const qt=stock?.qt?.[sym];
+    if(!Array.isArray(qt)||qt[2]!==code||typeof qt[30]!=='string'||!/^\d{14}$/.test(qt[30])||
+       ![3,4,33,34,47,48].every(i=>/^\d+(?:\.\d+)?$/.test(qt[i]))||
+       qt[30].slice(0,8)!==key||!Array.isArray(stock.data)||stock.data[0]?.date!==key)return;
+    const time=hms(qt[30].slice(8)),price=pos(qt[3]),prev=pos(qt[4]),up=pos(qt[47]),down=pos(qt[48]);
+    if(!time||!down||price!==down||!(up>prev&&prev>down)||pos(qt[34])!==down||
+       pos(qt[33])<price||pos(qt[33])>up)return;
+    return {day,code,time,price,prev,up,down,low:price,backup:true}
+  }
+  async function floorQuote(code,day) {
+    const key=dayKey(day),sym=symbol(code);
+    return floorSnapshot(await tape(sym,'day',2000),code,day,sym,key)
+  }
+  async function minute(code,day,onFloor) {
     const key=dayKey(day),sym=symbol(code);
     for (const api of ['day','minute']) {
       const stock=await soft(tape(sym,api));
+      if(onFloor&&api==='day'){
+        const q=floorSnapshot(stock,code,day,sym,key);
+        if(q)onFloor(q)
+      }
       const rows=Array.isArray(stock?.data)?stock.data:[stock?.data];
       const s=rows.find(x=>String(x?.date)===key);
       if (!Array.isArray(s?.data)) continue;
@@ -325,5 +345,5 @@
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote};
 })();

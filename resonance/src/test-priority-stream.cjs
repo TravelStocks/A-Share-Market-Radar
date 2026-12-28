@@ -7,7 +7,7 @@ const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
 function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,
-              low=price,high=()=>10,omit=()=>false,blank=()=>false,status=()=>200,replay,rows=watched,frameMs}={}){
+              low=price,high=()=>10,omit=()=>false,blank=()=>false,status=()=>200,replay,rows=watched,frameMs,dayQuote}={}){
  const day=replay?.day||'2026-12-25';
  const base=Date.parse(day+'T10:00:00+08:00');
  let now=0,id=0,peak=0;
@@ -25,6 +25,10 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    now=t
  }
  async function fetch(url,{signal}={}){
+   if(url.includes('/app/day/query?')){
+     if(!dayQuote)throw Error('no alternate snapshot');
+     return dayQuote(new URL(url).searchParams.get('code'),now,sleep,signal)
+   }
    const at=now,syms=url.split('q=')[1].split(','),codes=syms.map(c=>c.slice(2));
    calls.push({at,codes});
    for(const c of codes){if(pending.has(c))collisions.push(c);pending.add(c)}

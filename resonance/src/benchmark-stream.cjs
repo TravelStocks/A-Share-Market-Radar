@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow','pressure','window','blackout','switch','slow','slowphase'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow','pressure','window','blackout','switch','slow','slowphase','reserve'].includes(mode),'unknown benchmark mode');
 const largeView=mode==='pressure'||mode==='switch';
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
@@ -205,7 +205,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,cold,reserve})=>{
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -236,7 +236,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      // launch jitter from this *steady-state* benchmark only. After the
      // first request no timers or paint measurements are adjusted.
      let start;
-     const lead=phaseLag?5750+phaseLag*1000:3400;
+     // A cold start has only one poll before the trigger. A stale group
+     // is one tick behind. A sparse batch lacks corroborating clocks.
+     const lead=cold?400:phaseLag?5750+phaseLag*1000:3400;
      const now=()=>Math.floor(goal-lead+(start==null?0:performance.now()-start));
      window.Date=class extends RealDate{
        constructor(...params){super(...(params.length?params:[now()]))}
@@ -258,6 +260,21 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      const fetch=window.fetch.bind(window);
      window.fetch=async(url,opts)=>{
+       if(reserve&&String(url).includes('/appstock/app/day/query?code=')){
+         const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),line=saved.lines[c];
+         const at=now()-goal,entry={at,c};(log.reserve??=[]).push(entry);
+         const x=prints[c]?.find(p=>p.t===target);
+         // In the early case a background chart request already has
+         // the fresh snapshot. In the other cases only a later call has it.
+         if(!line||!x||c!==focusCode||reserve!=='early'&&at<3500)return Response.json({code:0,data:{}});
+         const qt=Array(49).fill(''),key=day.replaceAll('-','');
+         Object.assign(qt,{2:c,3:String(x.price),4:String(line.base),33:String(x.high),34:String(x.low),
+           30:key+new RealDate(goal+28800000).toISOString().slice(11,19).replaceAll(':',''),47:String(line.up),48:String(line.down)});
+         // A background request can predate the trigger. Release its
+         // snapshot only after it exists and the previous tick has arrived.
+         await new Promise(resolve=>setTimeout(resolve,reserve==='early'?Math.max(500,1800-at):500));entry.received=now()-goal;
+         return Response.json({code:0,data:{[sym]:{qt:{[sym]:qt},data:[{date:key,data:[]}]}}})
+       }
        if((slow||blackout&&log.failure||lags||hold||kind==='强回流'&&fault!=='stall'||synthetic==='retry'||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          // The detail endpoint publishes the synthetic pair together.
@@ -280,8 +297,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        start??=performance.now();
        const shift=intra||reopen&&!lags?1:skew;
        const offset=touch?2000:shift*1000;
-       const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000),t=target+slots*3+shift;
-       const stamp=lag=>new RealDate(goal+28800000+slots*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
+       const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000);
+       // The outage control withholds the decisive price until the next
+       // request, preserving its original exchange timestamp on release.
+       const source=cold==='outage'&&slots>=0?(slots===0?-1:0):
+         (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
+       const stamp=lag=>new RealDate(goal+28800000+source*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
        // Remove the decisive print, e.g. the first move through +3%
        // rather than a laggard that was already below -3% last poll.
@@ -290,6 +311,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(inject)log.failure=fault;
        for(const sym of syms){
          const c=sym.slice(2),line=saved.lines[c],lost=blackout&&slots>=0&&c===focus;
+         if(cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
          const repeat=lost&&blackout==='repeat';
          const x=prints[c]?.find(q=>q.t===(repeat?target-3:t));
          if(lost&&blackout==='blank'){rows.push('v_'+sym+'="";');continue}
@@ -301,7 +323,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(repeat?3+slots*3:lags?.[c]||0),33:x.high,34:x.low,47:line.up,48:line.down});
          rows.push('v_'+sym+'="'+f.join('~')+'";')
        }
-       const entry={poll:n-goal,slots,rows:rows.length,requested:syms.length,
+       const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
        await new Promise((resolve,reject)=>{
          const id=setTimeout(resolve,slowReply&&slots===0?slowReply:inject&&fault==='stall'?4500:delay);
@@ -393,7 +415,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          observer.observe(el,{childList:true,attributes:true,subtree:true})
        }
      })
-   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,
+   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:mode==='reserve'&&scenario.variant,
      focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase'].includes(mode)&&scenario.variant});
@@ -436,7 +458,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=2&&c.focus&&c.received),null,{timeout:13000});
      await p.waitForTimeout(450)
    }
-   if(mode==='slow'||mode==='slowphase'){
+   if(mode==='slow'||mode==='slowphase'||mode==='reserve'){
      // Keep the page open past the late snapshot. Check that the first
      // visible time, the lock, and the single delivery survive the race.
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots===0&&c.focus&&c.received),null,{timeout:12500});
@@ -465,11 +487,45 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    else{
      assert.equal(logged.length,1,'one delivery per verified signal');
      const [row]=logged;
+     if(mode==='reserve'){
+       const quote=result.calls.find(r=>r.focus&&r.slots===0);
+       const backup=result.reserve?.filter(r=>r.c===scenario.code&&r.received);
+       assert.equal(backup?.length,1);
+       const alert=scenario.chart?result.background:result.phaseState;
+       assert(!result.strongShown&&quote.received-quote.poll>=4590);
+       assert(result.fastLine.paint<quote.received);
+       if(scenario.variant==='early'){
+         // Both notices must already be visible before the main request.
+         // The subsequent full chart repaint can delay its timer.
+         assert(result.fastLine.paint<quote.poll&&alert.paint<quote.poll)
+       }else{
+         assert(quote.poll>=1990&&quote.poll<2300);
+         assert(backup[0].at>quote.poll+1900)
+       }
+       for(const item of [result.fastLine,alert]){
+         assert(item.submitted>=backup[0].received&&item.paint<=7000);
+         assert(item.caption.includes(time)&&item.caption.includes(stock))
+       }
+       assert.match(result.fastLine.caption,/备用快照/);
+       assert.doesNotMatch(result.fastLine.caption,/成交核实/);
+       assert(row.total<=7000&&row.input>=backup[0].received);
+       assert.equal(result.ledger.filter(x=>x.kind==='跌停'&&!x.verified&&x.total<=7000).length,1);
+       if(kind==='集体退潮'){
+         // Peer quotes are six seconds old. Only the arriving group can
+         // prove the retreat, even though the core floor is already known.
+         assert(alert.submitted>=quote.received&&row.input>=quote.received);
+         assert.equal(result.ledger.filter(x=>x.kind==='退潮预警'&&x.input>=quote.received&&x.total>0&&x.total<=7000).length,2)
+       }else assert(alert.paint<quote.received);
+       const rail=p.locator('#riskList [data-kind="'+kind+'"]').filter({hasText:time}).filter({hasText:theme});
+       assert.equal(await rail.count(),1);
+       if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'reserve-'+scenario.variant+'.png')});
+       return {day,time,kind,theme,variant:scenario.variant,...result}
+     }
      if(mode==='slowphase'){
        const late=result.calls.find(c=>c.slots===0&&c.focus);
        const shown=scenario.chart?result.background:result.phaseState;
        const details=['000158','002261','600410'].map(c=>result.repairs.find(x=>x.c===c&&x.hasTarget));
-       assert(late.received>7000&&details.every(r=>r?.received<=shown.submitted));
+       assert(late.received-late.poll>=4590&&details.every(r=>r?.received<=shown.submitted));
        assert(shown.paint<=7000&&shown.paint<late.received&&row.total<=7000);
        assert(shown.caption.includes(time));
        if(['回流启动','强回流'].includes(kind)){
@@ -483,7 +539,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const quote=result.calls.find(c=>c.slots===0&&c.focus);
        const proof=result.repairs.find(c=>c.c===scenario.code&&c.hasTarget);
        const target=scenario.chart?result.background:result.phaseState;
-       assert(quote.received>7000&&proof?.at>=quote.poll+1500&&proof.received<quote.received);
+       assert(quote.received-quote.poll>=4590&&proof?.at>=quote.poll+1500&&proof.received<quote.received);
+       assert(quote.poll>=1990&&quote.poll<2300,'expected phase adjustment before the delayed packet');
        for(const item of [result.fastLine,target]){
          assert(item?.submitted>=proof.received&&item.paint<=7000&&item.paint<quote.received);
          assert(item.caption.includes(time)&&item.caption.includes(stock))
@@ -506,8 +563,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      if(mode==='window'){
        // Keep the faster regression checks below. Separately verify the
        // 7 s SLA and that a known-late feed is never counted as a win.
-       const received=result.calls.find(r=>r.focus&&r.slots===0)?.received;
-       const late=scenario.late===true;
+       const quote=result.calls.find(r=>r.focus&&r.slots===0);
+       const received=result.calls.find(r=>r.focus&&r.source===0)?.received;
+       const late=scenario.cold==='outage';
+       assert(quote.received-quote.poll>=scenario.slowReply-10);
+       assert(quote.poll>=1990&&quote.poll<2300,'unexpected quote phase');
+       if(late)assert(quote.source===-1&&received>7000&&result.fastLine.submitted>=received);
        assert(received>5000&&row.input>=received&&row.total>=row.input);
        for(const ms of [row.total,result.fastLine?.paint,result.phaseState?.paint])
          assert(ms>5000&&(ms>7000)===late,JSON.stringify({ms,late}));
@@ -519,8 +580,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        assert.match(report,late?/到达已超时 [1-9]/:/超过 5 秒至 7 秒 [1-9]/);
        if(!late)assert.doesNotMatch(report,/到达已超时 [1-9]/);
        if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,
-         'window-'+(late?'late':stock)+'.png')});
-       return {day,time,theme,kind,late,delay:scenario.slowReply,...result}
+         'window-'+scenario.key+'.png')});
+       return {day,time,theme,kind,late,key:scenario.key,delay:scenario.slowReply,...result}
      }
      assert(row.total!=null&&row.total<=5000&&row.total>=row.input,'invalid timing '+JSON.stringify(row));
      if(['强回流','回流启动'].includes(kind)){
@@ -826,22 +887,30 @@ if(require.main===module)(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='slowphase'){
+   if(mode==='reserve'){
+     for(const variant of ['lock','quantum','lock-away','quantum-away','early']){
+       if(selected&&selected!==variant)continue;
+       const quantum=variant.startsWith('quantum'),away=variant.endsWith('away');
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,slowReply:4600,cold:'stale',
+         code:quantum?'002467':'000158',chart:away?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
+     }
+   }else if(mode==='slowphase'){
      for(const [variant,i] of [['split',4],['start',2],['strong',3],['fading',5],['split-away',4],['strong-away',3],['no-proof',3]]){
        if(selected&&selected!==variant)continue;
        results.push(await run(browser,[...cases[i],null,{variant,slowReply:4600,complete:true,
          chart:variant.endsWith('away')?'量子科技与AI安全':undefined}]))
      }
    }else if(mode==='slow'){
-     for(const variant of ['lock','quantum','retouch','opened','fall','lock-away','quantum-away','last','lagged']){
+     for(const variant of ['lock','quantum','retouch','opened','fall','lock-away','quantum-away','last','lagged','cold']){
        if(selected&&selected!==variant)continue;
        const quantum=variant.startsWith('quantum'),away=variant.endsWith('away');
-       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,slowReply:4600,large:variant==='last',
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,slowReply:4600,large:variant==='last',cold:variant==='cold'?'sparse':false,
          code:quantum?'002467':'000158',chart:away?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
    }else if(mode==='window'){
-     for(const [key,item,slowReply] of [['quantum',cases[0],3100],['lock',cases.at(-1),3350],['late',cases.at(-1),4600]]){
-       if(!selected||selected===key)results.push(await run(browser,[...item,{slowReply,late:key==='late'}]))
+     for(const [key,item,slowReply] of [['quantum',cases[0],3100],['lock',cases.at(-1),3350],['late',cases.at(-1),4600],
+         ['quantum-long',cases[0],4600],['cold',cases.at(-1),4600],['stale',cases.at(-1),4600],['sparse',cases.at(-1),4600],['outage',cases.at(-1),4600]]){
+       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage'].includes(key)?key:key==='cold'}]))
      }
    }else if(mode==='blackout'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','last','repeat','blank','opened']){
