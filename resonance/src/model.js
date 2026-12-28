@@ -8,8 +8,9 @@ const at=i=>i<=mid?34200+i*step:46800+(i-mid-1)*step;
 const times=Array.from({length:N},(_,i)=>hms(at(i)).slice(0,fine?8:5));
 const idx=new Map(times.map((t,i)=>[t,i]));
 function index(t,ceil=false){
- if(!t)return -1;
- const x=toSec(t);
+ return t?indexSec(toSec(t),ceil):-1
+}
+function indexSec(x,ceil){
  if(x<=34200)return 0;
  if(x>=54000)return last;
  if(x>41400&&x<46800)return ceil?mid+1:mid;
@@ -75,11 +76,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      extra.set(i,cell)
    }
    // 1 minute source, 2 live or trade observation, 3 last known price, 4 dated trade tape.
-   function sample(time,price,qualityCode,source,snapshot=false){
+   function sample(time,price,qualityCode,source,snapshot=false,x=toSec(time)){
      if(!(price>0))return;
-     const x=toSec(time),i=eventIndex(time);
+     const i=fine?indexSec(x,true):eventIndex(time);
      if(i<0||i>end||fine&&x>cutoff)return;
-     raw.push({i,time,price,source});
+     raw.push({i,time,price,source,sec:x});
      const old=bucket[i];
      if(step===3&&quality[i]>=2&&qualityCode>=2&&old!==x&&Math.abs(old-x)<3)
        remember(i,Math.min(old,x),old<x?p[i]:price,snapshot);
@@ -94,7 +95,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
      for(const [t,price] of history){
        if(t>cutoff)break;
-       if(t>=34200)sample(hms(t),price,4,'腾讯成交明细')
+       if(t>=34200)sample(hms(t),price,4,'腾讯成交明细',false,t)
      }
      sample('15:00:00',L.p?.[241],4,'收盘价');
    }else{
@@ -107,10 +108,12 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        // using the actual quote second, never the latest display interval.
        for(const [source,frames,delays] of [[Ten,L.frames,L.delays],[Three,L.frames3,L.delays3]]){
          if(!frames)continue;
-         const n=Math.min(source.index(latest,true),frames.length-1);
+         const n=Math.min(source.index(latest,true),frames.length-1),label=source.step+' 秒采样';
          for(let i=0;i<=n;i++){
            const price=frames[i];
-           if(price>0)sample(hms(source.at(i)-(delays?.[i]||0)),price,2,source.step+' 秒采样')
+           if(!(price>0))continue;
+           const delay=delays?.[i]||0,x=source.at(i)-delay;
+           sample(delay?hms(x):source.times[i],price,2,label,false,x)
          }
        }
        for(const [t,v] of L.extra3||[]){
@@ -253,7 +256,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      }
    }
    for(const e of logs.get(c)||[])point(e.time,e.price,'实时采样',{j:e.j,hit:e.kind==='回封'||e.kind==='再跌停',priority:1});
-   points.sort((a,b)=>seconds(a.time).localeCompare(seconds(b.time))||(a.priority||0)-(b.priority||0));
+   points.sort((a,b)=>(a.sec??toSec(a.time))-(b.sec??toSec(b.time))||(a.priority||0)-(b.priority||0));
    // A last seal from the pool can coincide with a genuine first print.
    // Check the raw series before interpreting that pool timestamp.
    const floorQuotes=new Set();

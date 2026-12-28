@@ -1,7 +1,7 @@
 // Compare all participants against a common observation, never a collection
 // of different intraday lows. Everything here uses the native 3-second clock.
 const PhaseScan=(()=>{
- const eps=1e-9,windows=[1,2,5,10,20],hold=9;
+ const eps=1e-9,windows=[1,2,5,10,20],hold=9,impulse=.8,minImpulse=.03;
  const launch='题材启动',split='题材分歧',returning='回流启动',strong='强回流',bounce='水下修复',pullback='核心回落';
  function scan(title,rows,cores,market,cycle,pressure,options,relay){
    const states=[],events=[],reversals=[],n=rows.length,c=cores.length,rear=n-c;
@@ -56,7 +56,7 @@ const PhaseScan=(()=>{
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
    function compare(i,k,frame){
-     const open=k<0,lead=open?1.5:.8,follow=open ? .6 : .4;
+     const open=k<0,lead=open?1.5:impulse,follow=open ? .6 : .4;
      let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
      for(let idx=0;idx<tracks.length;idx++){
        const x=tracks[idx],r=x.r;
@@ -68,7 +68,7 @@ const PhaseScan=(()=>{
        count++;if(x.core)known++;
        const p=frame?frame[idx].price:r.p[i],rate=Three.pct(p,base);
        if(Math.abs(rate)<follow-eps||Math.abs(p-base)<.02-eps)continue;
-       const fast=Math.abs(rate)>=lead-eps&&Math.abs(p-base)>=.03-eps;
+       const fast=Math.abs(rate)>=lead-eps&&Math.abs(p-base)>=minImpulse-eps;
        x.rate=rate;
        if(rate>0){
          up++;
@@ -222,12 +222,21 @@ const PhaseScan=(()=>{
        leaders.map(x=>x.name+' '+x.rate.toFixed(2)+'%').join('、');
      return {kind:split,reason,leaders,focus:leaders[0].code,unknown:false,since:Three.hms(at)}
    }
+   const anchors=tracks.filter(x=>x.core).map(x=>x.r);
+   function possible(i,k){
+     for(const r of anchors)if(Math.abs(r.p[i]-r.p[k])>=minImpulse-eps&&
+        Math.abs(Three.pct(r.p[i],r.p[k]))>=impulse-eps)return true;
+     return false
+   }
    function rolling(i,start,frame){
      let previous=-1;
      for(const span of windows){
        const k=Math.max(start,i-span);
        if(k===i||k===previous||wave&&k<wave.i)break;
        previous=k;
+       // Every rolling outcome needs a fast core. Intracell paths,
+       // opening gaps and cross-sectional splits have their own prices.
+       if(!frame&&!possible(i,k))continue;
        const x=compare(i,k,frame);
        if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))return x
      }
@@ -487,6 +496,13 @@ const PhaseScan=(()=>{
        else if(rearRisk&&!signal?.rise)fading=rearSplit(i,peaks(i,null,rearRisk))
      }
      if(signal?.clash||fading){
+       // The slowest quote may still be short of clearing the old risk
+       // after six complete quiet cells. A new opposing move after the
+       // full 15 s interval deserves its own warning, without ever
+       // reporting an intervening recovery or resetting its original age.
+       const at=fading?.since||Three.hms(t);
+       const renewed=divided&&calm!=null&&f.full&&signal?.clash&&!f.spread&&
+         Math.min(f.earliest,Three.toSec(at))-calm>=15&&i-Three.index(Three.hms(calm),true)>=6;
        wave=calm=rising=null;
        const fresh=!divided;
        if(fading&&fresh)barrier=i;
@@ -500,9 +516,9 @@ const PhaseScan=(()=>{
          divided.reason='核心回落 · '+turn.state.reason+' · '+divided.reason;
          if(!fresh||turn.state.since<since)emit(i,turn.state)
        }else if(turn)emit(i,turn.state);
-       // One alert per uninterrupted split. Re-arm only after a genuine
-       // recovery or 15 seconds of complete, calm observations.
+       // Do not repeat a continuous split or clear a risk on a clock alone.
        if(fresh)emit(i,divided);
+       else if(renewed)emit(i,{...divided,since:at,reason:'前次分歧未解除，再次分化 · '+divided.reason})
        states[i]=divided;
        continue
      }

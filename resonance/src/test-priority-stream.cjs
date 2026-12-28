@@ -7,7 +7,7 @@ const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
 function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,
-              low=price,high=()=>10,omit=()=>false,status=()=>200,replay,rows=watched}={}){
+              low=price,high=()=>10,omit=()=>false,status=()=>200,replay,rows=watched,frameMs}={}){
  const day=replay?.day||'2026-12-25';
  const base=Date.parse(day+'T10:00:00+08:00');
  let now=0,id=0,peak=0;
@@ -53,6 +53,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,URLSearchParams,
    console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(){}}};
  ctx.window=ctx;
+ if(frameMs)ctx.requestAnimationFrame=fn=>later(fn,frameMs);
  const {marketStream,Three,Cycle,Velocity,Relay,PositionRisk}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle,Velocity,Relay,PositionRisk})',ctx);
  const getTrades=ctx.Feeds.recent;
  function useTrades(rows){
@@ -74,7 +75,8 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    paints.push({at:now,price:s.lines[leader]?.tick?.price});
    if(s.asof)onPaint?.(s,stream,now)
  },()=>{},()=>{},(s,c,q)=>{
-   observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev})
+   observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev});
+   return !!frameMs&&c===leader&&q.price===q.down
  },(s,c,time)=>recovered.push({day:s.day,c,time}));
  stream.urgent(rows.map(r=>r.code));stream.watch(rows);stream.start();
  function scan(){
@@ -263,6 +265,63 @@ async function handoff(overlap){
  x.stream.stop()
 }
 async function main(){
+ // Even when a frame takes 110 ms, the full chart must not cut in
+ // between the urgent line's first and second paints. Bound the wait
+ // if the tab is suspended and animation frames stop entirely.
+ for(const frameMs of [16,110,Infinity]){
+   const x=rig({wait:18000,delay:()=>1250,frameMs,rows:watched.slice(0,1),price:ms=>ms>=3000?9:10});
+   await x.until(4950);
+   const signal=x.observed.find(e=>e.c===leader&&e.price===9);
+   const waited=x.paints.find(p=>p.price===9).at-signal.at;
+   assert.equal(signal.at,4250);
+   assert(waited>=Math.min(450,frameMs*2)&&waited<=Math.max(48,Math.min(450,frameMs*2)+16));
+   x.stream.stop()
+ }
+ // Normal background hydration may learn about the floor before the
+ // priority poll does. Keep the real trade second, and distinguish an
+ // already reopened floor from a currently sealed one.
+ for(const mode of ['floor','reopened','bad','conflicting','wrongDay','future','old']){
+   const x=rig({wait:1900,delay:()=>180,rows:watched.slice(0,1)});
+   await x.until(500);
+   x.stream.prefer(watched.slice(0,1));
+   const points=[[time(0),10],[time(mode==='future'?3000:1000),9]];
+   if(mode==='reopened')points.push([time(2000),9.12]);
+   if(mode==='conflicting')points.push([time(1000),9.01]);
+   if(mode==='old')points.pop();
+   x.feeds.recent=async code=>({code,day:mode==='wrongDay'?priorDay:day,
+     complete:mode!=='bad',count:points.length,points});
+   await x.until(2700);
+   const line=x.stream.session.lines[leader];
+   assert.equal(line.tick.time,time(0));
+   const live=x.observed.filter(e=>e.c===leader&&e.price===9);
+   assert.equal(live.length,mode==='floor'?1:0,mode);
+   assert.equal(x.recovered.length,mode==='reopened'?1:0,mode);
+   if(mode==='floor'){
+     assert.equal(live[0].time,time(1000));
+     assert.equal(x.Three.observedTick(line).price,9);
+     assert(live[0].at<3000)
+   }
+   x.stream.stop()
+ }
+ // Recheck one consecutive offset on receipt of the next quote, even
+ // before the chart rebuild. No proof may be reused in the newer cell.
+ {
+   const x=rig({wait:18000,delay:()=>180,rows:watched.slice(0,1),stamp:t=>t-1000});
+   await x.until(500);
+   const calls=[];
+   x.feeds.recent=async(code,d)=>{
+     calls.push(code);
+     return {code,day:d,count:1,complete:true,points:[[time(0),10]]}
+   };
+   x.stream.inspect(day,[],[{code:leader,through:time(0),align:true}]);
+   await x.until(3190);
+   assert.deepEqual(calls,[leader,leader]);
+   const line=x.stream.session.lines[leader];
+   assert.equal(x.Three.observedTick(line),line.tick);
+   await x.until(6800);
+   assert.deepEqual(calls,[leader,leader]);
+   x.stream.stop()
+ }
  // A slow quote in the cell before a floor needs the same protection
  // even for a holding outside the selected theme. Never promote an
  // unverified endpoint or a quote timestamp supplied by another stock.

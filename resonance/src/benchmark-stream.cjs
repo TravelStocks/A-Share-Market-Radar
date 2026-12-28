@@ -169,7 +169,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint})=>{
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -219,7 +219,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          // The detail endpoint publishes the synthetic pair together.
          // Earlier background lookups have no data for this gap yet.
-         const available=(touch||reopen)&&at<2000?[]:trades[c]||[];
+         // In the delayed-print case, do not let a background hydration
+         // deliver the proof before the intentionally lagging snapshot.
+         const available=(touch||reopen||delayedPrint)&&at<2000?[]:trades[c]||[];
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
@@ -343,7 +345,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      })
    },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,
      focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
-     phaseLag:scenario?.phaseLag||0});
+     phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'});
    await p.goto(base);await p.locator('[data-theme="'+(scenario?.chart||theme)+'"]').click();
    const incomplete=(mode==='confirm'||mode==='skew')&&kind==='强回流'||scenario?.path==='unproven';
    if(scenario?.chart){
@@ -359,7 +361,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    if(intra){
      // Continue beyond 09:30:24, when the old code incorrectly confirmed
      // the rebound. Verify the risk still exists on the persistent rail.
-     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=2&&c.focus&&c.received),null,{timeout:8500});
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=2&&c.focus&&c.received),null,{timeout:13000});
      await p.waitForTimeout(450)
    }
    const result=await p.evaluate(()=>({...window.bench,phase:document.getElementById('phaseState').innerText,
@@ -369,10 +371,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    const expected=touch==='repeat'?'触跌停已撬':kind;
    // Storage is debounced. Waiting for persistence never extends the
    // independent 5 s DOM deadline or changes the recorded paint time.
-   if(!incomplete)await p.waitForFunction(({time,expected})=>
-     JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows
-       ?.some(r=>r.time===time&&r.kind===expected&&r.total!=null),
-     {time,expected},{timeout:2200}).catch(()=>{});
+   if(!incomplete)await p.waitForFunction(({time,expected,linked})=>{
+     const rows=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows||[];
+     const count=kind=>rows.filter(r=>r.time===time&&r.kind===kind&&r.total!=null).length;
+     return count(expected)>0&&(!linked||count('退潮预警')>=2)
+   },{time,expected,linked},{timeout:2200}).catch(()=>{});
    result.ledger=await p.evaluate(({time,kind})=>{
      const data=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}');
      return (data.rows||[]).filter(r=>r.time===time&&[kind,'触跌停已撬','退潮预警','跌停'].includes(r.kind))

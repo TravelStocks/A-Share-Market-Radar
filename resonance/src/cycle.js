@@ -11,7 +11,8 @@ const Cycle=(()=>{
      .map(e=>seconds(e.time)).sort((a,b)=>a-b);
    // Tape entries are changes. A dip between two grid closes also restarts
    // the timer. Live/minute quotes instead need repeated real observations.
-   const points=row.raw.slice().sort((a,b)=>seconds(a.time)-seconds(b.time));
+   const instant=q=>q.sec??seconds(q.time);
+   const points=row.raw.slice().sort((a,b)=>instant(a)-instant(b));
    let h=0,p=0,since=null,last=null,touched=false,risk=false,repaired=false,prior=0,price=null;
    function hit(){risk=touched=true;repaired=false;since=null}
    const outside=v=>limit>0&&row.base>0&&(v-limit)*100>=row.base-1e-7;
@@ -23,8 +24,8 @@ const Cycle=(()=>{
        h++
      }
      if(!touched&&seenAt<=t)hit();
-     while(p<points.length&&seconds(points[p].time)<=t){
-       const q=points[p++],at=seconds(q.time);
+     while(p<points.length&&instant(points[p])<=t){
+       const q=points[p++],at=instant(q);
        if(at<34200&&t>=34200&&q.price!==limit)continue;
        if(Three.eq(q.price,limit))hit();
        // Minute closes can invalidate a hold, but never fill a missed

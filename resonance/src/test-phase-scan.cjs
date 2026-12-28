@@ -171,6 +171,14 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  assert(!split.states[13]);
  const again=sample((j,i)=>i<13?opposed(j,i):10,{end:14});
  assert.deepEqual(again.events.map(e=>e.time),['09:30:15','09:30:39'],'a fresh split after calm has its own warning');
+ const recurrent=sample((j,i)=>i<13?opposed(j,i):10,{end:14,delay:j=>j});
+ assert.deepEqual(recurrent.events.map(e=>e.time),['09:30:15','09:30:39']);
+ assert.match(recurrent.events[1].reason,/前次分歧未解除/);
+ assert.equal(recurrent.states[13].since,'09:30:15','renewed pressure never erases the original active risk');
+ const early=sample((j,i)=>i<12?opposed(j,i):10,{end:13,delay:j=>j});
+ assert.deepEqual(kinds(early),['题材分歧'],'too few confirmed quiet samples to re-alert');
+ const gap=sample((j,i)=>j===2&&i===10?null:i<13?opposed(j,i):10,{end:14,delay:j=>j});
+ assert.deepEqual(kinds(gap),['题材分歧'],'do not rearm across a missing stock');
  const skew=sample((j,i)=>opposed(j,i-(j===1?1:0)),{delay:j=>j});
  assert.equal(skew.events[0].time,'09:30:17','the second opposing shock is visible before the grid closes');
  assert.match(skew.events[0].reason,/沿用上次报价 常山北明 09:30:15/);

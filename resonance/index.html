@@ -9042,8 +9042,9 @@ const at=i=>i<=mid?34200+i*step:46800+(i-mid-1)*step;
 const times=Array.from({length:N},(_,i)=>hms(at(i)).slice(0,fine?8:5));
 const idx=new Map(times.map((t,i)=>[t,i]));
 function index(t,ceil=false){
- if(!t)return -1;
- const x=toSec(t);
+ return t?indexSec(toSec(t),ceil):-1
+}
+function indexSec(x,ceil){
  if(x<=34200)return 0;
  if(x>=54000)return last;
  if(x>41400&&x<46800)return ceil?mid+1:mid;
@@ -9109,11 +9110,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      extra.set(i,cell)
    }
    // 1 minute source, 2 live or trade observation, 3 last known price, 4 dated trade tape.
-   function sample(time,price,qualityCode,source,snapshot=false){
+   function sample(time,price,qualityCode,source,snapshot=false,x=toSec(time)){
      if(!(price>0))return;
-     const x=toSec(time),i=eventIndex(time);
+     const i=fine?indexSec(x,true):eventIndex(time);
      if(i<0||i>end||fine&&x>cutoff)return;
-     raw.push({i,time,price,source});
+     raw.push({i,time,price,source,sec:x});
      const old=bucket[i];
      if(step===3&&quality[i]>=2&&qualityCode>=2&&old!==x&&Math.abs(old-x)<3)
        remember(i,Math.min(old,x),old<x?p[i]:price,snapshot);
@@ -9128,7 +9129,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
      for(const [t,price] of history){
        if(t>cutoff)break;
-       if(t>=34200)sample(hms(t),price,4,'腾讯成交明细')
+       if(t>=34200)sample(hms(t),price,4,'腾讯成交明细',false,t)
      }
      sample('15:00:00',L.p?.[241],4,'收盘价');
    }else{
@@ -9141,10 +9142,12 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        // using the actual quote second, never the latest display interval.
        for(const [source,frames,delays] of [[Ten,L.frames,L.delays],[Three,L.frames3,L.delays3]]){
          if(!frames)continue;
-         const n=Math.min(source.index(latest,true),frames.length-1);
+         const n=Math.min(source.index(latest,true),frames.length-1),label=source.step+' 秒采样';
          for(let i=0;i<=n;i++){
            const price=frames[i];
-           if(price>0)sample(hms(source.at(i)-(delays?.[i]||0)),price,2,source.step+' 秒采样')
+           if(!(price>0))continue;
+           const delay=delays?.[i]||0,x=source.at(i)-delay;
+           sample(delay?hms(x):source.times[i],price,2,label,false,x)
          }
        }
        for(const [t,v] of L.extra3||[]){
@@ -9287,7 +9290,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      }
    }
    for(const e of logs.get(c)||[])point(e.time,e.price,'实时采样',{j:e.j,hit:e.kind==='回封'||e.kind==='再跌停',priority:1});
-   points.sort((a,b)=>seconds(a.time).localeCompare(seconds(b.time))||(a.priority||0)-(b.priority||0));
+   points.sort((a,b)=>(a.sec??toSec(a.time))-(b.sec??toSec(b.time))||(a.priority||0)-(b.priority||0));
    // A last seal from the pool can coincide with a genuine first print.
    // Check the raw series before interpreting that pool timestamp.
    const floorQuotes=new Set();
@@ -9821,7 +9824,8 @@ const Cycle=(()=>{
      .map(e=>seconds(e.time)).sort((a,b)=>a-b);
    // Tape entries are changes. A dip between two grid closes also restarts
    // the timer. Live/minute quotes instead need repeated real observations.
-   const points=row.raw.slice().sort((a,b)=>seconds(a.time)-seconds(b.time));
+   const instant=q=>q.sec??seconds(q.time);
+   const points=row.raw.slice().sort((a,b)=>instant(a)-instant(b));
    let h=0,p=0,since=null,last=null,touched=false,risk=false,repaired=false,prior=0,price=null;
    function hit(){risk=touched=true;repaired=false;since=null}
    const outside=v=>limit>0&&row.base>0&&(v-limit)*100>=row.base-1e-7;
@@ -9833,8 +9837,8 @@ const Cycle=(()=>{
        h++
      }
      if(!touched&&seenAt<=t)hit();
-     while(p<points.length&&seconds(points[p].time)<=t){
-       const q=points[p++],at=seconds(q.time);
+     while(p<points.length&&instant(points[p])<=t){
+       const q=points[p++],at=instant(q);
        if(at<34200&&t>=34200&&q.price!==limit)continue;
        if(Three.eq(q.price,limit))hit();
        // Minute closes can invalidate a hold, but never fill a missed
@@ -10430,7 +10434,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
  const elapsed=()=>typeof performance!=='undefined'?performance.now():Date.now();
- let paintJob,paintAt=0,paintPending=0,probeUntil=0;
+ let paintJob,paintAt=0,paintPending=0,probeUntil=0,retryUntil=0;
  function schedule(priorityQuote=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
@@ -10443,7 +10447,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const draw=()=>{
      // Give an urgent line two frames before a full-day chart rebuild.
      // Bound this wait even in throttled or minimized windows.
-     if(elapsed()<paintPending||probing.size&&elapsed()<probeUntil){paintJob=setTimeout(draw,16);return}
+     const at=elapsed();
+     if(at<paintPending||at<retryUntil||probing.size&&at<probeUntil){paintJob=setTimeout(draw,16);return}
      paintJob=0;if(!paused)show(s)
    };
    paintJob=setTimeout(draw,overdue?0:delay)
@@ -10835,10 +10840,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // Share the five slots. Pending evidence remains a gap even when all
  // workers are busy. Never carry a queued job onto a replacement quote.
  const probing=new Set(),probeAfter=new Map(),waveProbes=new Set(),waiting=new Map();
- const deferred=new Map();
+ const deferred=new Map(),offsetHints=new Map();
  function clearDeferred(){
    for(const job of deferred.values())clearTimeout(job.timer);
-   deferred.clear()
+   deferred.clear();offsetHints.clear();retryUntil=0
  }
  // Fast quotes can arrive just before the cell closes. Look up the
  // actual executions once the boundary has passed. A timer alone cannot
@@ -10910,6 +10915,21 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(close>now.time)atClose(day,c,l,q.time,close,{align:true,nearLimit:true},close);
      else probe(day,c,l,q.time,close,{align:true,nearLimit:true})
    }
+   // A moving anchor with a recurrent feed offset can be checked as
+   // soon as its next quote arrives. The previous cell is a scheduling
+   // hint only. The new cell still needs its own complete trade page.
+   for(const [c,prior] of offsetHints){
+     const l=current.lines[c],q=l?.tick;
+     if(!before.has(c)||!q||!watched.has(c)||prior.day!==day||prior.line!==l)continue;
+     const close=Three.hms(Three.at(Three.index(q.time,true)));
+     if(close<=prior.close)continue;
+     offsetHints.delete(c);
+     if(Three.toSec(close)-Three.toSec(prior.close)!==Three.step||q.time>=close||
+        close>'14:57:00'||Three.toSec(now.time)-Three.toSec(close)>5||deferred.get(c)?.source===q)continue;
+     const options={split:true,align:true};
+     if(close>now.time)atClose(day,c,l,q.time,close,options,close);
+     else probe(day,c,l,q.time,close,options)
+   }
  }
  function probe(day,c,l,from,to,options){
    if(probing.has(c)||Date.now()<probePause||Date.now()<(probeAfter.get(c)||0))return;
@@ -10965,7 +10985,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
      // Never wait for the full network timeout or delay the next poll.
-     probeUntil=Math.max(probeUntil,elapsed()+(floor?350:180)-(start-queued));
+     probeUntil=Math.max(probeUntil,elapsed()+(floor||align?480:180)-(start-queued));
      const valid=()=>!paused&&id===epoch&&s===current&&watched.has(c)&&s.lines[c]===l&&clock().day===day;
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
@@ -10991,6 +11011,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const l=s.lines[c],from=l?.tick?.time;
      if(!watched.has(c)||!from||from>=to||to>'14:57:00'||from<'09:30:00'||
        Three.toSec(to)-Three.toSec(from)>Three.step||Three.toSec(now.time)-Three.toSec(to)>5)continue;
+     if(align)offsetHints.set(c,{day,line:l,close:to});
      if(to<=now.time)probe(day,c,l,from,to,{split:true,align});
      else if(align)atClose(day,c,l,from,to,{split:true,align},to)
    }
@@ -11013,16 +11034,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          const trades=await Feeds.recent(c,day);
          if(paused||epoch!==id||!wanted(c)||s!==current||s.lines[c]!==l||trades.code!==c||
            trades.day!==day||day!==clock().day)continue;
-           if(!trades.points?.length)continue;
-           updated=true;
+         if(!trades.points?.length)continue;
+         updated=true;
          const edgeMap=new Map(l.recentEdges||[]);
-         const until=clock().time,from=l.tick?.time;
+         const until=clock().time,source=l.tick,observed=Three.observedTick(l),from=observed?.time;
          let previous,hit,latest;
          for(const [t,price] of prints(l,trades.points,'09:30:00',until,true)){
            const i=Three.index(t,true);
            if(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(price,l.frames3[i]))continue;
-           if(t>from&&l.down>0&&l.tick.price>l.down){
-             if(eq(price,l.down))hit??=t;
+           if(t>from&&l.down>0&&observed.price>l.down&&!conflicts(l,t,price)){
+             if(eq(price,l.down)&&(!hit||latest.price>l.down))hit=t;
              latest={time:t,price}
            }
            sampleFrame(l,t,price,edgeMap);
@@ -11034,11 +11055,21 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          l.recentEdges=[...edgeMap].sort(([a],[b])=>a.localeCompare(b));
          // Both prints can arrive before the next snapshot. Their own
          // timestamps bound the touch and break. Never advance l.time.
-         if(hit&&latest.time>hit&&latest.price>l.down&&Three.toSec(until)-Three.toSec(hit)<=5&&
+         if(hit&&Three.toSec(until)-Three.toSec(hit)<=5&&
             Three.toSec(latest.time)-Three.toSec(from)<=12&&watched.has(c)){
-           l.repair={times:[hit,latest.time],received:Date.now()};
-           recovered(c,hit,latest.time,latest);
-           schedule(true)
+           if(latest.price>l.down){
+             l.repair={times:[hit,latest.time],received:Date.now()};
+             recovered(c,hit,latest.time,latest);
+             schedule(true)
+           }else if(trades.complete===true&&Number.isInteger(trades.count)&&trades.count<=100&&
+              trades.points.length<=trades.count&&trades.points.at(-1)[0]===latest.time&&
+              trades.points.every(([t,v])=>t<from||t===from&&eq(v,observed.price)||
+                t>from&&t<=until&&v>=l.down&&(!l.up||v<=l.up)&&!conflicts(l,t,v))){
+             // A background page can beat the next priority poll. Publish
+             // the still-sealed floor now, without advancing the snapshot.
+             l.repair={times:[hit],received:Date.now()};
+             publishClose(c,l,source,hit,l.down)
+           }
          }
        }catch{/* The regular quote poll remains authoritative when details are unavailable. */}
        await new Promise(resolve=>setTimeout(resolve,200))
@@ -11049,7 +11080,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function waitForPaint(){
    if(typeof requestAnimationFrame!=='function')return;
-   const due=paintPending=elapsed()+120;
+   // On a busy foreground tab the first frame alone can take >120 ms.
+   // Release on the second frame, with a fallback for suspended tabs.
+   const due=paintPending=elapsed()+450;
    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paintPending===due)paintPending=0}))
  }
  function recordLimit(c,l,q,row,j,pool,{isMarket,isRecent,prior,tm,active}){
@@ -11293,6 +11326,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const now=clock(),ms=Date.now(),remaining=begin+quoteInterval-250-ms;
        if(retried||!valid()||!now.active||now.day!==day||remaining<350)return 0;
        retried=true;group.quick=0;group.retryAfter=ms+12000;
+       // A fast partial batch and its retry often arrive one frame
+       // apart. Don't block the retry on a full-day chart computation.
+       retryUntil=elapsed()+Math.min(220,remaining);
        finishRepair=recoverPrints(missing,day);
        return remaining
      }
@@ -11311,6 +11347,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(automatic&&day===s.day)save()
    }).catch(()=>{if(valid()){group.quick=0;group.errors=['同日报价暂缺']}}).finally(()=>{
      if(!valid())return;
+     if(group===priority)retryUntil=0;
      group.reading=null;group.codes.clear();
      const now=clock();
      if(now.active&&day===now.day){
@@ -12987,7 +13024,7 @@ const ThemeRisk=(()=>{
 // Compare all participants against a common observation, never a collection
 // of different intraday lows. Everything here uses the native 3-second clock.
 const PhaseScan=(()=>{
- const eps=1e-9,windows=[1,2,5,10,20],hold=9;
+ const eps=1e-9,windows=[1,2,5,10,20],hold=9,impulse=.8,minImpulse=.03;
  const launch='题材启动',split='题材分歧',returning='回流启动',strong='强回流',bounce='水下修复',pullback='核心回落';
  function scan(title,rows,cores,market,cycle,pressure,options,relay){
    const states=[],events=[],reversals=[],n=rows.length,c=cores.length,rear=n-c;
@@ -13042,7 +13079,7 @@ const PhaseScan=(()=>{
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
    function compare(i,k,frame){
-     const open=k<0,lead=open?1.5:.8,follow=open ? .6 : .4;
+     const open=k<0,lead=open?1.5:impulse,follow=open ? .6 : .4;
      let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
      for(let idx=0;idx<tracks.length;idx++){
        const x=tracks[idx],r=x.r;
@@ -13054,7 +13091,7 @@ const PhaseScan=(()=>{
        count++;if(x.core)known++;
        const p=frame?frame[idx].price:r.p[i],rate=Three.pct(p,base);
        if(Math.abs(rate)<follow-eps||Math.abs(p-base)<.02-eps)continue;
-       const fast=Math.abs(rate)>=lead-eps&&Math.abs(p-base)>=.03-eps;
+       const fast=Math.abs(rate)>=lead-eps&&Math.abs(p-base)>=minImpulse-eps;
        x.rate=rate;
        if(rate>0){
          up++;
@@ -13208,12 +13245,21 @@ const PhaseScan=(()=>{
        leaders.map(x=>x.name+' '+x.rate.toFixed(2)+'%').join('、');
      return {kind:split,reason,leaders,focus:leaders[0].code,unknown:false,since:Three.hms(at)}
    }
+   const anchors=tracks.filter(x=>x.core).map(x=>x.r);
+   function possible(i,k){
+     for(const r of anchors)if(Math.abs(r.p[i]-r.p[k])>=minImpulse-eps&&
+        Math.abs(Three.pct(r.p[i],r.p[k]))>=impulse-eps)return true;
+     return false
+   }
    function rolling(i,start,frame){
      let previous=-1;
      for(const span of windows){
        const k=Math.max(start,i-span);
        if(k===i||k===previous||wave&&k<wave.i)break;
        previous=k;
+       // Every rolling outcome needs a fast core. Intracell paths,
+       // opening gaps and cross-sectional splits have their own prices.
+       if(!frame&&!possible(i,k))continue;
        const x=compare(i,k,frame);
        if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))return x
      }
@@ -13473,6 +13519,13 @@ const PhaseScan=(()=>{
        else if(rearRisk&&!signal?.rise)fading=rearSplit(i,peaks(i,null,rearRisk))
      }
      if(signal?.clash||fading){
+       // The slowest quote may still be short of clearing the old risk
+       // after six complete quiet cells. A new opposing move after the
+       // full 15 s interval deserves its own warning, without ever
+       // reporting an intervening recovery or resetting its original age.
+       const at=fading?.since||Three.hms(t);
+       const renewed=divided&&calm!=null&&f.full&&signal?.clash&&!f.spread&&
+         Math.min(f.earliest,Three.toSec(at))-calm>=15&&i-Three.index(Three.hms(calm),true)>=6;
        wave=calm=rising=null;
        const fresh=!divided;
        if(fading&&fresh)barrier=i;
@@ -13486,9 +13539,9 @@ const PhaseScan=(()=>{
          divided.reason='核心回落 · '+turn.state.reason+' · '+divided.reason;
          if(!fresh||turn.state.since<since)emit(i,turn.state)
        }else if(turn)emit(i,turn.state);
-       // One alert per uninterrupted split. Re-arm only after a genuine
-       // recovery or 15 seconds of complete, calm observations.
+       // Do not repeat a continuous split or clear a risk on a clock alone.
        if(fresh)emit(i,divided);
+       else if(renewed)emit(i,{...divided,since:at,reason:'前次分歧未解除，再次分化 · '+divided.reason})
        states[i]=divided;
        continue
      }
