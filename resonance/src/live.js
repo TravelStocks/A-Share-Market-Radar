@@ -208,6 +208,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
    const prior=l.repair?.received===received?l.repair.times:[];
    l.repair={times:[...new Set([...prior,...filled])],received};
+   receipt(l,received,filled);
    schedule(true);
    if(hit)recovered(c,hit,to);
     else if(impulse&&onTurn){
@@ -222,6 +223,31 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // the 9 s hold and the 20 s live alert window. A later recent page can
  // repair several of them, but never a quote newer than its own boundary.
  const gaps=new Map();
+ // Local timing evidence is separate from both prices and eligibility.
+ // Never restore a receipt from a prior tab, or let an HTTP completion
+ // alone advance the exchange clock. Only accepted prints and proved
+ // intervals are recorded. Keep enough for the 20 s live alert window.
+ let receipts=new WeakMap();
+ function receipt(l,received,times,gap){
+   let history=receipts.get(l);
+   if(!history)receipts.set(l,history=[]);
+   const last=history.at(-1);
+   if(!gap&&last?.times&&last.received===received){
+     for(const time of times)last.times.add(time);
+     return
+   }
+   history.push(gap?{received,from:gap.from,to:gap.to}:{received,times:new Set(times)});
+   while(history.length>32||received-history[0].received>30000)history.shift()
+ }
+ function evidence(time,kind,codes,cores,observed){
+   let at=0;
+   for(const c of codes)for(const page of receipts.get(s.lines[c])||[]){
+     if(page.times?.has(observed?.get(c)?.time||time)||kind==='强回流'&&page.from<time&&cores?.some(r=>r.code===c)&&
+       Three.toSec(time)-Three.toSec(page.to)<9)
+       at=Math.max(at,page.received)
+   }
+   return at
+ }
  function trackGap(c,l,prev,next){
    const from=prev?.time,to=next?.time;
    if(!from||!to)return;
@@ -277,7 +303,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A newly recovered peak can explain a fall on the already stored
    // tick across a cell boundary. Its own execution must corroborate it.
    if(merged&&map.has(from)&&l.repair.times.some(t=>t<from&&last-Three.toSec(t)<=Three.step&&
-      map.get(t)>source.price)&&!l.repair.times.includes(from))l.repair.times.push(from);
+       map.get(t)>source.price)&&!l.repair.times.includes(from)){
+     l.repair.times.push(from);
+     receipt(l,received,[from])
+   }
    let previous;
    for(const [t,p] of map){
      const i=Three.index(t,true);
@@ -290,10 +319,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        (l.flatQuotes??={})[t]=[prior.p,p];
    }
    if(until===from)return merged;
-   publishClose(c,l,source,until,price);
+   publishClose(c,l,source,until,price,received);
    return true
  }
- function publishClose(c,l,source,to,price){
+ function publishClose(c,l,source,to,price,received){
+   receipt(l,received,[to]);
    Object.defineProperty(l,'confirmedPrint',{value:{source,time:to,price},configurable:true});
    if(!s.asof||s.asof<to)s.asof=to;
    if(eq(price,l.down)&&source.price>l.down){
@@ -354,10 +384,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          if(!alignCell(c,l,source,to,through,reply,received))continue
        }else{
          mergeGap(c,l,to,through,points,received,{inclusive:true});
-         publishClose(c,l,source,through,byTime.get(through))
+         publishClose(c,l,source,through,byTime.get(through),received)
        }
        changed=true
      }
+     receipt(l,received,null,gap);
      queue.splice(queue.indexOf(gap),1);
      if(gap.awaited)schedule(true)
    }
@@ -627,12 +658,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            trades.day!==day||day!==clock().day)continue;
          if(!trades.points?.length)continue;
          updated=true;
-         const edgeMap=new Map(l.recentEdges||[]);
+         const edgeMap=new Map(l.recentEdges||[]),received=Date.now(),fresh=[];
          const until=clock().time,source=l.tick,observed=Three.observedTick(l),from=observed?.time;
          let previous,hit,latest;
          for(const [t,price] of prints(l,trades.points,'09:30:00',until,true)){
            const i=Three.index(t,true);
-           if(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(price,l.frames3[i]))continue;
+           const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
+           if(stored&&!eq(price,l.frames3[i]))continue;
+           // The history worker can win the race with the priority lookup.
+           // Time only a new, unambiguous print. It cannot prove a hold.
+           if(!stored&&!edgeMap.has(t)&&t>from&&Three.toSec(until)-Three.toSec(t)<=20&&
+             !conflicts(l,t,price))fresh.push(t);
            if(t>from&&l.down>0&&observed.price>l.down&&!conflicts(l,t,price)){
              if(eq(price,l.down)&&(!hit||latest.price>l.down))hit=t;
              latest={time:t,price}
@@ -644,6 +680,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            previous=key
          }
          l.recentEdges=[...edgeMap].sort(([a],[b])=>a.localeCompare(b));
+         if(fresh.length)receipt(l,received,fresh);
          // Both prints can arrive before the next snapshot. Their own
          // timestamps bound the touch and break. Never advance l.time.
          if(hit&&Three.toSec(until)-Three.toSec(hit)<=5&&
@@ -659,7 +696,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
              // A background page can beat the next priority poll. Publish
              // the still-sealed floor now, without advancing the snapshot.
              l.repair={times:[hit],received:Date.now()};
-             publishClose(c,l,source,hit,l.down)
+             publishClose(c,l,source,hit,l.down,l.repair.received)
            }
          }
        }catch{/* The regular quote poll remains authoritative when details are unavailable. */}
@@ -844,11 +881,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function cancelQuotes(){
    clearDeferred();
+   receipts=new WeakMap();
    epoch++;lanes.forEach(resetLane);lastPoll=0;
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
    clearDeferred();
+   receipts=new WeakMap();
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);
    for(const group of [priority,following])if(group.day!==day)resetLane(group);
@@ -898,7 +937,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          watched.has(c)&&r?.day===day&&r.code===c&&r.time>='09:25:00'&&r.time<=now.time&&r.price>0&&r.prev>0))return;
        openDay(day);prior=null
      }
-     const before=automatic&&group===priority&&Feeds.recent&&!retried?
+     // The 80-symbol boundary controls transport only. A core in a
+     // subsequent batch must establish the same continuity as the first.
+     const before=automatic&&fast&&Feeds.recent&&!retried?
        new Map(Object.keys(q).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior);
      if(before)checkIntervals(before,day);
@@ -1046,7 +1087,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
-   inspect,
+   inspect,evidence,
    checking(day,cores,since){
      if(day!==s.day||paused)return false;
      let pending=false;

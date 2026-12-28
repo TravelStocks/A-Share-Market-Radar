@@ -12,7 +12,7 @@ const FastRisk=(()=>{
    if(!day||!records.length)return;
    // A tab refresh should not erase slow samples. Keep only anonymous
    // measurements in this tab. Never serialize names, codes or positions.
-   const rows=records.map(({time,kind,input,total,observedOnly,missed,via})=>({time,kind,input,total,observedOnly,missed,via}));
+   const rows=records.map(({time,kind,input,total,observedOnly,missed,via,verified})=>({time,kind,input,total,observedOnly,missed,via,verified}));
    try{sessionStorage.setItem(cacheKey,JSON.stringify({day,rows}))}catch{}
  }
  function queueSave(){if(!saveTimer)saveTimer=setTimeout(persist,250)}
@@ -68,7 +68,8 @@ const FastRisk=(()=>{
        // Older measurements could use two different wall-clock offsets.
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
-       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
+       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
+         missed:r.missed===true,via,verified:r.verified===true&&r.input!=null})
      }
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
@@ -133,14 +134,14 @@ const FastRisk=(()=>{
    }
    return true
  }
- function measure(time,kind,name,received,line,observedOnly=false,event){
+ function measure(time,kind,name,received,line,observedOnly=false,event,verified=false){
    // Only the exchange-to-browser interval needs the wall clock. After
    // submission measure with the monotonic clock even across a clock sync.
    const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),start=performance.now();
    const dayAt=day,epoch=visibilityEpoch,input=received>=origin?received-origin:null;
    if(origin>submitted&&input==null)return;
    const age=Math.max(submitted-origin,input??0);
-   const r={time,kind,name,input,compute:input==null?0:age-input,total:null,observedOnly};
+   const r={time,kind,name,input,compute:input==null?0:age-input,total:null,observedOnly,verified:verified&&input!=null};
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
@@ -204,7 +205,8 @@ const FastRisk=(()=>{
    if(day!==session.day)reset(session.day);
    const prev=quotes.get(c);
    if(prev&&prev.time>q.time)return;
-   quotes.set(c,{...q,received,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
+   const first=prev?.time===q.time&&prev.price===q.price?prev.received:received;
+   quotes.set(c,{...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
    const signal=detect(prev,q);
    if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
    return display(session,c,q,signal,received)
@@ -300,7 +302,7 @@ const FastRisk=(()=>{
    }
    return true
  }
- function announced(events){
+ function announced(events,evidence,flows,native){
    if(!day||day!==s.day||historical)return;
    for(const e of events){
      if(seek!=null&&!e.planLabel)continue;
@@ -316,9 +318,34 @@ const FastRisk=(()=>{
        continue
      }
      rendered.add(id);
-     const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
+     const belongs=c=>e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
+     const phase=['强回流','回流启动','题材启动','水下修复','核心回落','题材分歧'].includes(e.kind);
+     // A later batch can finish a group with an earlier exchange stamp.
+     // Attribute only observations in the original decision, never the
+     // newer price of a peer when revisiting a delayed signal.
+     const rows=phase&&native?.groups.get(e.theme)?.[3],observed=rows?new Map():null;
+     if(rows){
+       const at=Three.toSec(e.time),i=Three.index(e.time,true);
+       for(const r of rows){
+         const q=Three.observedAt(r,i,at);
+         if(q)observed.set(r.code,{time:Three.hms(q.last),price:q.price})
+       }
+     }
+     const arrivals=[];
+     for(const [c,q] of quotes){
+       const used=observed?.get(c);
+       if(observed?used?.time===q.time&&Three.eq(q.price,used.price):q.time===e.time&&belongs(c))
+         arrivals.push(q.received)
+     }
+     // Receipt data only explains an already approved signal. It cannot
+     // authorize a positive, promote an old fill or reset its deadline.
+     const proof=evidence&&phase?
+       evidence(e.time,e.kind,observed?observed.keys():[...members.keys()].filter(belongs),
+         flows?.groups.get(e.theme)?.cores,observed):0;
+     if(proof)arrivals.push(proof);
      if(e.repairedAt)arrivals.push(e.repairedAt);
-     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e);
+     const received=arrivals.length?Math.max(...arrivals):null;
+     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,received,null,e.observedOnly,e,!!proof&&proof===received);
      if(e.instantLock&&e[onMount])earlyLocks.set(id,e[onMount])
    }
  }

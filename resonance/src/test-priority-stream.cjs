@@ -196,10 +196,16 @@ async function verifySequences(mode){
 async function intragrid(shift,mode){
  const rows=watched.slice(0,3).map(r=>({...r,core:true})),groups=[{title:'甲',stocks:rows}];
  const {run,RiskWatch}=watchRig(),events=[],strong=[];
- const price=(t,c)=>t<15?9.8:mode!=='clean'&&t===16&&c===leader?9.87:10.15;
+ const price=(t,c)=>t<15?9.8:mode!=='clean'&&t===16&&c===leader?(mode==='peak'?10.61:9.87):10.15;
  const x=rig({rows,offset:-1800000+shift*1000,wait:90000,delay:()=>1250,
    price:(ms,c)=>price(ms/1000+shift,c),onPaint(s,stream,at){
-     for(const e of run(s,stream,groups))events.push([e.kind,e.time,at+shift*1000]);
+     for(const e of run(s,stream,groups)){
+       events.push([e.kind,e.time,at+shift*1000]);
+       if(mode==='peak'&&e.kind==='核心回落'){
+         assert(e.repairedAt>0);
+         assert.equal(stream.evidence(e.time,e.kind,[leader]),e.repairedAt)
+       }
+     }
      if(RiskWatch.events.some(e=>e.kind==='强回流'))strong.push(at)
    }});
  await x.until(1600);
@@ -211,7 +217,7 @@ async function intragrid(shift,mode){
  const reason=mode+' '+shift+' '+JSON.stringify(events);
  if(mode==='clean')assert.equal(events.filter(e=>e[0]==='强回流').length,1,reason);
  else{
-   const hits=events.filter(e=>e[0]==='核心回落'&&e[1]==='09:30:16');
+   const hits=events.filter(e=>e[0]==='核心回落'&&e[1]===(mode==='peak'?'09:30:17':'09:30:16'));
    assert.equal(hits.length,1,reason);
    assert(hits[0][2]>=16000&&hits[0][2]<=21000,reason);
    assert.equal(strong.length,0,reason)
@@ -280,12 +286,13 @@ async function main(){
  // Normal background hydration may learn about the floor before the
  // priority poll does. Keep the real trade second, and distinguish an
  // already reopened floor from a currently sealed one.
- for(const mode of ['floor','reopened','bad','conflicting','wrongDay','future','old']){
+ for(const mode of ['floor','reopened','dip','bad','conflicting','wrongDay','future','old']){
    const x=rig({wait:1900,delay:()=>180,rows:watched.slice(0,1)});
    await x.until(500);
    x.stream.prefer(watched.slice(0,1));
    const points=[[time(0),10],[time(mode==='future'?3000:1000),9]];
    if(mode==='reopened')points.push([time(2000),9.12]);
+    if(mode==='dip'){points[1][1]=9.87;points.push([time(2000),10])}
    if(mode==='conflicting')points.push([time(1000),9.01]);
    if(mode==='old')points.pop();
    x.feeds.recent=async code=>({code,day:mode==='wrongDay'?priorDay:day,
@@ -296,6 +303,10 @@ async function main(){
    const live=x.observed.filter(e=>e.c===leader&&e.price===9);
    assert.equal(live.length,mode==='floor'?1:0,mode);
    assert.equal(x.recovered.length,mode==='reopened'?1:0,mode);
+    const evidence=x.stream.evidence(time(1000),'核心回落',[leader]);
+    if(mode==='dip')assert(evidence>=base+1900&&evidence<=base+2700);
+    if(['conflicting','wrongDay','future','old'].includes(mode))assert.equal(evidence,0);
+    assert.equal(x.stream.evidence(time(0),'回流启动',[leader]),0);
    if(mode==='floor'){
      assert.equal(live[0].time,time(1000));
      assert.equal(x.Three.observedTick(line).price,9);
@@ -442,6 +453,7 @@ async function main(){
  }
  for(const mode of ['missing','broken','left','duplicate','clean','risk','correction','after','previous'])await verifySequences(mode);
  for(const shift of [0,1,2])for(const mode of ['dip','noClose','clean'])await intragrid(shift,mode);
+ await intragrid(2,'peak');
  for(const floor of [true,false])await riskWithoutClose(floor);
  for(const overlap of [false,true])await handoff(overlap);
  for(const mode of ['clean','retry-clean','retry-drop','throw','wrong','old','timeout','outage','risk'])

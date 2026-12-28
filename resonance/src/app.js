@@ -189,7 +189,7 @@ function notify(e){
  const event=PlanMonitor.tag(e);
  if(seek==null||event.planLabel)pendingNotices.push(event)
 }
-function announce(){
+function announce(native){
  const batch=pendingNotices.splice(0),now=Model.clock(),plans=GuardPanel.take();
  if(historical||s.day!==now.day||!now.active){signalStart=lastQuotes=lastCycle=null;PlanMonitor.reset();HotCore.reset();return}
  batch.push(...plans,...RiskWatch.take());
@@ -249,7 +249,7 @@ function announce(){
    if(!drops.has(key)||e.theme===theme)drops.set(key,e)
  }
  const notices=alerts.filter(e=>e.kind!=='核心急跌'||drops.get(e.c+'/'+e.time)===e);
- FastRisk.announced(notices);
+ FastRisk.announced(notices,stream.evidence,flows,native);
  presentAlerts(notices)
 }
 function report(p){
@@ -288,7 +288,7 @@ function rebuild(data){
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
- cache=null;render();spotlight.prune(RiskWatch.discard);announce()
+ cache=null;render();spotlight.prune(RiskWatch.discard);announce(native)
 }
 function visible(r){return timeline.visible(r,top,max)}
 function changeStep(step){

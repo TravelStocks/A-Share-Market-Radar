@@ -147,6 +147,22 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
     const resumed=await stats();
     assert.equal(resumed.rows.at(-1).total,null,'a suspended measurement cannot be credited after resuming');
     assert.equal(resumed.rows.at(-1).missed,undefined);
+    // First two names arrive at +180 ms. The final participant's quote
+    // is a second older, but arrives at +1250 ms. A repeat, a future
+    // tick and a quote outside the group must not move the input time.
+    await p.clock.setSystemTime(new Date('2026-12-25T01:31:00.180Z'));
+    await p.evaluate(()=>{quote(0,60,10);quote(1,60,10)});
+    await tick(1070);
+    await p.evaluate(()=>quote(2,59,10));
+    await tick(200);
+    await p.evaluate(()=>{
+      quote(0,60,10);quote(1,61,10);quote(3,60,10);
+      const rows=stocks.slice(0,3).map(({code},i)=>({code,bucket:{20:i===2?34259:34260},
+        p:{20:10},quality:{20:2}}));
+      FastRisk.announced([{kind:'回流启动',theme:'甲',time:'09:31:00'}],null,null,
+        {groups:new Map([['甲',{3:rows}]])})
+    });
+    assert.equal((await stats()).rows.at(-1).input,1250);
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

@@ -10617,6 +10617,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
    const prior=l.repair?.received===received?l.repair.times:[];
    l.repair={times:[...new Set([...prior,...filled])],received};
+   receipt(l,received,filled);
    schedule(true);
    if(hit)recovered(c,hit,to);
     else if(impulse&&onTurn){
@@ -10631,6 +10632,31 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // the 9 s hold and the 20 s live alert window. A later recent page can
  // repair several of them, but never a quote newer than its own boundary.
  const gaps=new Map();
+ // Local timing evidence is separate from both prices and eligibility.
+ // Never restore a receipt from a prior tab, or let an HTTP completion
+ // alone advance the exchange clock. Only accepted prints and proved
+ // intervals are recorded. Keep enough for the 20 s live alert window.
+ let receipts=new WeakMap();
+ function receipt(l,received,times,gap){
+   let history=receipts.get(l);
+   if(!history)receipts.set(l,history=[]);
+   const last=history.at(-1);
+   if(!gap&&last?.times&&last.received===received){
+     for(const time of times)last.times.add(time);
+     return
+   }
+   history.push(gap?{received,from:gap.from,to:gap.to}:{received,times:new Set(times)});
+   while(history.length>32||received-history[0].received>30000)history.shift()
+ }
+ function evidence(time,kind,codes,cores,observed){
+   let at=0;
+   for(const c of codes)for(const page of receipts.get(s.lines[c])||[]){
+     if(page.times?.has(observed?.get(c)?.time||time)||kind==='强回流'&&page.from<time&&cores?.some(r=>r.code===c)&&
+       Three.toSec(time)-Three.toSec(page.to)<9)
+       at=Math.max(at,page.received)
+   }
+   return at
+ }
  function trackGap(c,l,prev,next){
    const from=prev?.time,to=next?.time;
    if(!from||!to)return;
@@ -10686,7 +10712,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A newly recovered peak can explain a fall on the already stored
    // tick across a cell boundary. Its own execution must corroborate it.
    if(merged&&map.has(from)&&l.repair.times.some(t=>t<from&&last-Three.toSec(t)<=Three.step&&
-      map.get(t)>source.price)&&!l.repair.times.includes(from))l.repair.times.push(from);
+       map.get(t)>source.price)&&!l.repair.times.includes(from)){
+     l.repair.times.push(from);
+     receipt(l,received,[from])
+   }
    let previous;
    for(const [t,p] of map){
      const i=Three.index(t,true);
@@ -10699,10 +10728,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        (l.flatQuotes??={})[t]=[prior.p,p];
    }
    if(until===from)return merged;
-   publishClose(c,l,source,until,price);
+   publishClose(c,l,source,until,price,received);
    return true
  }
- function publishClose(c,l,source,to,price){
+ function publishClose(c,l,source,to,price,received){
+   receipt(l,received,[to]);
    Object.defineProperty(l,'confirmedPrint',{value:{source,time:to,price},configurable:true});
    if(!s.asof||s.asof<to)s.asof=to;
    if(eq(price,l.down)&&source.price>l.down){
@@ -10763,10 +10793,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          if(!alignCell(c,l,source,to,through,reply,received))continue
        }else{
          mergeGap(c,l,to,through,points,received,{inclusive:true});
-         publishClose(c,l,source,through,byTime.get(through))
+         publishClose(c,l,source,through,byTime.get(through),received)
        }
        changed=true
      }
+     receipt(l,received,null,gap);
      queue.splice(queue.indexOf(gap),1);
      if(gap.awaited)schedule(true)
    }
@@ -11036,12 +11067,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            trades.day!==day||day!==clock().day)continue;
          if(!trades.points?.length)continue;
          updated=true;
-         const edgeMap=new Map(l.recentEdges||[]);
+         const edgeMap=new Map(l.recentEdges||[]),received=Date.now(),fresh=[];
          const until=clock().time,source=l.tick,observed=Three.observedTick(l),from=observed?.time;
          let previous,hit,latest;
          for(const [t,price] of prints(l,trades.points,'09:30:00',until,true)){
            const i=Three.index(t,true);
-           if(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t)&&!eq(price,l.frames3[i]))continue;
+           const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
+           if(stored&&!eq(price,l.frames3[i]))continue;
+           // The history worker can win the race with the priority lookup.
+           // Time only a new, unambiguous print. It cannot prove a hold.
+           if(!stored&&!edgeMap.has(t)&&t>from&&Three.toSec(until)-Three.toSec(t)<=20&&
+             !conflicts(l,t,price))fresh.push(t);
            if(t>from&&l.down>0&&observed.price>l.down&&!conflicts(l,t,price)){
              if(eq(price,l.down)&&(!hit||latest.price>l.down))hit=t;
              latest={time:t,price}
@@ -11053,6 +11089,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            previous=key
          }
          l.recentEdges=[...edgeMap].sort(([a],[b])=>a.localeCompare(b));
+         if(fresh.length)receipt(l,received,fresh);
          // Both prints can arrive before the next snapshot. Their own
          // timestamps bound the touch and break. Never advance l.time.
          if(hit&&Three.toSec(until)-Three.toSec(hit)<=5&&
@@ -11068,7 +11105,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
              // A background page can beat the next priority poll. Publish
              // the still-sealed floor now, without advancing the snapshot.
              l.repair={times:[hit],received:Date.now()};
-             publishClose(c,l,source,hit,l.down)
+             publishClose(c,l,source,hit,l.down,l.repair.received)
            }
          }
        }catch{/* The regular quote poll remains authoritative when details are unavailable. */}
@@ -11253,11 +11290,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function cancelQuotes(){
    clearDeferred();
+   receipts=new WeakMap();
    epoch++;lanes.forEach(resetLane);lastPoll=0;
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
    clearDeferred();
+   receipts=new WeakMap();
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);
    for(const group of [priority,following])if(group.day!==day)resetLane(group);
@@ -11307,7 +11346,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          watched.has(c)&&r?.day===day&&r.code===c&&r.time>='09:25:00'&&r.time<=now.time&&r.price>0&&r.prev>0))return;
        openDay(day);prior=null
      }
-     const before=automatic&&group===priority&&Feeds.recent&&!retried?
+     // The 80-symbol boundary controls transport only. A core in a
+     // subsequent batch must establish the same continuity as the first.
+     const before=automatic&&fast&&Feeds.recent&&!retried?
        new Map(Object.keys(q).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior);
      if(before)checkIntervals(before,day);
@@ -11455,7 +11496,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
    },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
-   inspect,
+   inspect,evidence,
    checking(day,cores,since){
      if(day!==s.day||paused)return false;
      let pending=false;
@@ -13958,7 +13999,8 @@ const PhasePanel=(()=>{
    const late=r.missed||r.input>5000||r.total>5000;
    const ms=v=>v==null?'未测':(v/1000).toFixed(3)+' 秒';
    return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 5 秒':'实时记录')+
-     '　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+'</div>'
+     (r.verified?'　分笔核实':'')+'　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+
+     (r.total!=null&&r.input!=null?'　到达后用时 '+ms(r.total-r.input):'')+'</div>'
  }
  function detail(r){
    const cores=r.stocks.filter(x=>x.core);
@@ -14121,12 +14163,14 @@ const RiskReport=(()=>{
      }).join(''):'';
    return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
      '<p>从满足条件的行情时标算到页面连续两帧可见。行情到达用时依赖本机时钟，提交显示后用浏览器计时，已迟到的报价仍计超时。前台开启提醒且超过 5 秒仍未确认显示，计入超时。切到后台、弹窗遮挡或首触时刻不明时另列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
+     (metrics.rows.some(r=>r.verified)?'<p>标有“分笔核实”的信号，到达用时包含等待成交明细的时间。上屏用时从行情触发时刻起算，含到达用时。</p>':'')+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
      (metrics.missed?line('前台超过 5 秒未确认上屏',metrics.missed+' 条',true):'')+
      (metrics.count>metrics.met?line('已知延迟','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint-metrics.missed),true):'')+
-     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':'（到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>5000||r.total==null)).join('')))+
+     metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':
+       '（'+(r.verified?'分笔核实 · ':'')+'到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>5000||r.total==null)).join('')))+
      '<p>个股报价满 5 秒未更新即提示待核，暂停过期的走强提示。满 15 秒单独提醒停更。午休和非交易时段不报停更。</p>'+
      health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
        rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
@@ -15482,7 +15526,7 @@ const FastRisk=(()=>{
    if(!day||!records.length)return;
    // A tab refresh should not erase slow samples. Keep only anonymous
    // measurements in this tab. Never serialize names, codes or positions.
-   const rows=records.map(({time,kind,input,total,observedOnly,missed,via})=>({time,kind,input,total,observedOnly,missed,via}));
+   const rows=records.map(({time,kind,input,total,observedOnly,missed,via,verified})=>({time,kind,input,total,observedOnly,missed,via,verified}));
    try{sessionStorage.setItem(cacheKey,JSON.stringify({day,rows}))}catch{}
  }
  function queueSave(){if(!saveTimer)saveTimer=setTimeout(persist,250)}
@@ -15538,7 +15582,8 @@ const FastRisk=(()=>{
        // Older measurements could use two different wall-clock offsets.
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
-       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,missed:r.missed===true,via})
+       records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
+         missed:r.missed===true,via,verified:r.verified===true&&r.input!=null})
      }
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
@@ -15603,14 +15648,14 @@ const FastRisk=(()=>{
    }
    return true
  }
- function measure(time,kind,name,received,line,observedOnly=false,event){
+ function measure(time,kind,name,received,line,observedOnly=false,event,verified=false){
    // Only the exchange-to-browser interval needs the wall clock. After
    // submission measure with the monotonic clock even across a clock sync.
    const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),start=performance.now();
    const dayAt=day,epoch=visibilityEpoch,input=received>=origin?received-origin:null;
    if(origin>submitted&&input==null)return;
    const age=Math.max(submitted-origin,input??0);
-   const r={time,kind,name,input,compute:input==null?0:age-input,total:null,observedOnly};
+   const r={time,kind,name,input,compute:input==null?0:age-input,total:null,observedOnly,verified:verified&&input!=null};
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
@@ -15674,7 +15719,8 @@ const FastRisk=(()=>{
    if(day!==session.day)reset(session.day);
    const prev=quotes.get(c);
    if(prev&&prev.time>q.time)return;
-   quotes.set(c,{...q,received,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
+   const first=prev?.time===q.time&&prev.price===q.price?prev.received:received;
+   quotes.set(c,{...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
    const signal=detect(prev,q);
    if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
    return display(session,c,q,signal,received)
@@ -15770,7 +15816,7 @@ const FastRisk=(()=>{
    }
    return true
  }
- function announced(events){
+ function announced(events,evidence,flows,native){
    if(!day||day!==s.day||historical)return;
    for(const e of events){
      if(seek!=null&&!e.planLabel)continue;
@@ -15786,9 +15832,34 @@ const FastRisk=(()=>{
        continue
      }
      rendered.add(id);
-     const arrivals=[...quotes].filter(([c,q])=>q.time===e.time&&(e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank)).map(([,q])=>q.received);
+     const belongs=c=>e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
+     const phase=['强回流','回流启动','题材启动','水下修复','核心回落','题材分歧'].includes(e.kind);
+     // A later batch can finish a group with an earlier exchange stamp.
+     // Attribute only observations in the original decision, never the
+     // newer price of a peer when revisiting a delayed signal.
+     const rows=phase&&native?.groups.get(e.theme)?.[3],observed=rows?new Map():null;
+     if(rows){
+       const at=Three.toSec(e.time),i=Three.index(e.time,true);
+       for(const r of rows){
+         const q=Three.observedAt(r,i,at);
+         if(q)observed.set(r.code,{time:Three.hms(q.last),price:q.price})
+       }
+     }
+     const arrivals=[];
+     for(const [c,q] of quotes){
+       const used=observed?.get(c);
+       if(observed?used?.time===q.time&&Three.eq(q.price,used.price):q.time===e.time&&belongs(c))
+         arrivals.push(q.received)
+     }
+     // Receipt data only explains an already approved signal. It cannot
+     // authorize a positive, promote an old fill or reset its deadline.
+     const proof=evidence&&phase?
+       evidence(e.time,e.kind,observed?observed.keys():[...members.keys()].filter(belongs),
+         flows?.groups.get(e.theme)?.cores,observed):0;
+     if(proof)arrivals.push(proof);
      if(e.repairedAt)arrivals.push(e.repairedAt);
-     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,arrivals.length?Math.max(...arrivals):null,null,e.observedOnly,e);
+     const received=arrivals.length?Math.max(...arrivals):null;
+     measure(e.time,e.kind,e.c?e.name:e.theme||e.name,received,null,e.observedOnly,e,!!proof&&proof===received);
      if(e.instantLock&&e[onMount])earlyLocks.set(id,e[onMount])
    }
  }
@@ -16001,7 +16072,7 @@ function notify(e){
  const event=PlanMonitor.tag(e);
  if(seek==null||event.planLabel)pendingNotices.push(event)
 }
-function announce(){
+function announce(native){
  const batch=pendingNotices.splice(0),now=Model.clock(),plans=GuardPanel.take();
  if(historical||s.day!==now.day||!now.active){signalStart=lastQuotes=lastCycle=null;PlanMonitor.reset();HotCore.reset();return}
  batch.push(...plans,...RiskWatch.take());
@@ -16061,7 +16132,7 @@ function announce(){
    if(!drops.has(key)||e.theme===theme)drops.set(key,e)
  }
  const notices=alerts.filter(e=>e.kind!=='核心急跌'||drops.get(e.c+'/'+e.time)===e);
- FastRisk.announced(notices);
+ FastRisk.announced(notices,stream.evidence,flows,native);
  presentAlerts(notices)
 }
 function report(p){
@@ -16100,7 +16171,7 @@ function rebuild(data){
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
- cache=null;render();spotlight.prune(RiskWatch.discard);announce()
+ cache=null;render();spotlight.prune(RiskWatch.discard);announce(native)
 }
 function visible(r){return timeline.visible(r,top,max)}
 function changeStep(step){

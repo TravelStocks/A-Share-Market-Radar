@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow'].includes(mode),'unknown benchmark mode');
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
 const linked=mode==='linked',reopen=linked||mode==='reopen';
@@ -50,6 +50,12 @@ function fixture(day,time,scenario){
  if(fixed)assert.equal(fixed.day,s.prevDay);
  const review={...prior,...fixed,plans:(prior?.plans||[]).filter(p=>!p.executionDay||p.executionDay===day)};
  assert.equal(review.day,s.prevDay);
+ if(mode==='overflow'){
+   const stocks=Array.from({length:78},(_,i)=>({code:String(600001+i),name:'样本'+(i+1),role:'核心'}));
+   review.groups=[{title:'对照组',stocks},{title:'华为算力',stocks:['002261','600410','000158']
+     .map(code=>({code,name:names[code],role:'核心'}))}];
+   review.holdings=[];review.plans=[]
+ }
  const groups=Discipline.roster(review.groups,names);
  const roster=new Set([...groups.flatMap(g=>g.stocks),...review.plans].map(r=>r.code).filter(c=>!/^(30|68)/.test(c)));
  const target=Three.toSec(time)+(scenario?.offset||(intra||reopen&&!linked?1:0)),stop=target-9,asof=Three.hms(stop);
@@ -83,12 +89,20 @@ function fixture(day,time,scenario){
     time==='09:50:06'&&['','hold','partial'].includes(mode))){
    for(const [c,rows] of Object.entries(require('./core-prints.cjs').verified(tape)))
      trades[c]=rows.filter(([t])=>t>=target-(mode==='align'?30:72)&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
- }else if(mode==='continuity'){
+ }else if(mode==='continuity'||mode==='overflow'){
+   if(mode==='overflow')for(const {code} of review.groups[0].stocks){
+     const frames3=Array(Three.index(asof)+1).fill(10);
+     lines[code]={base:10,open:10,down:9,up:11,frames3,delays3:frames3.map(()=>0),time:asof,p:[10],
+       highFrom:'09:30:00',tick:{time:asof,price:10}};
+     prints[code]=prints['000158'].map(({t})=>({t,price:10,low:10,high:10}));
+     trades[code]=[]
+   }
    for(const c of ['000158','002261','600410']){
      const first=c==='000158',swap=scenario.path==='handoff';
      const value=t=>{
        if(scenario.path==='blink')return t===34216?(first?9.88:c==='002261'?10.12:10):10;
        if(t<34215)return 10;
+       if(first&&t===34223&&scenario.path==='dip')return 9.87;
        if(first&&t===34223&&scenario.path==='retry')return 9.98;
        if(swap&&(first&&t>=34219||c==='600410'&&t<34221))return 10.07;
        return 10.12
@@ -169,7 +183,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow})=>{
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -221,7 +235,10 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // Earlier background lookups have no data for this gap yet.
          // In the delayed-print case, do not let a background hydration
          // deliver the proof before the intentionally lagging snapshot.
-         const available=(touch||reopen||delayedPrint)&&at<2000?[]:trades[c]||[];
+         // Stock 81's decisive trade becomes available with its second-batch
+         // snapshot. Older prints can still be fetched by the history worker.
+         const ready=!overflow||c!=='000158'||log.calls.some(p=>p.slots>=0&&p.focus&&p.received!=null);
+         const available=(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>ready||t<target);
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
@@ -345,7 +362,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      })
    },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,
      focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
-     phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'});
+     phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧',overflow:mode==='overflow'});
    await p.goto(base);await p.locator('[data-theme="'+(scenario?.chart||theme)+'"]').click();
    const incomplete=(mode==='confirm'||mode==='skew')&&kind==='强回流'||scenario?.path==='unproven';
    if(scenario?.chart){
@@ -388,11 +405,41 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert.equal(logged.length,1,'one delivery per verified signal');
      const [row]=logged;
      assert(row.total!=null&&row.total<=5000&&row.total>=row.input,'invalid timing '+JSON.stringify(row));
+     if(['强回流','回流启动'].includes(kind)){
+       assert(row.input!=null,'missing observation or proof time');
+       if(['align','hold'].includes(mode)||mode==='overflow'&&kind==='强回流'){
+         const proof=result.repairs.filter(r=>r.hasTarget&&r.received<=row.total);
+         assert.equal(new Set(proof.map(r=>r.c)).size,3);
+         assert(row.verified&&row.input>=Math.max(...proof.map(p=>p.received)),'last required page was not timed')
+       }
+     }
      if(kind==='周期禁做'){
        const paint=(touch==='repeat'||scenario?.chart?result.fastLine:result.phaseState)?.paint;
        assert(Math.abs(row.total-paint)<100,'measure the first visible lock, not a chart rebuild');
        if(touch==='repeat')assert(!result.ledger.some(r=>r.kind===kind),'a second touch cannot create another lock')
      }
+   }
+   if(mode==='overflow'){
+     const focus=result.calls.find(r=>r.slots===0&&r.focus&&r.received);
+     assert(focus&&focus.requested<80&&result.calls.some(c=>c.slots===0&&c.requested===80&&!c.focus),
+       'the decisive stock must be in the second HTTP batch');
+     const detail=result.repairs.find(r=>r.c==='000158'&&r.at>=focus.received);
+     assert(detail?.received,'no verification of stock 81');
+     if(incomplete){
+       assert(!result.phaseState&&!result.strongShown&&result.pendingAt!=null);
+       assert(!detail.rows)
+     }else{
+       const visible=scenario.chart?result.background:result.phaseState;
+       assert(visible&&visible.submitted>=detail.received&&visible.paint<=5000);
+       assert(visible.caption.includes('常山北明'));
+       if(kind==='核心回落'){
+         assert(!result.strongShown);
+         assert.equal(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count(),1)
+       }
+     }
+     if(process.env.RADAR_SHOTS&&scenario.chart&&kind==='核心回落')
+       await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'stream-overflow.png')});
+     return {day,time,kind,theme,chart:scenario.chart||theme,synthetic:scenario.path,withheld:incomplete,...result}
    }
    if(scenario?.chart){
      const {chart,lags}=scenario;
@@ -527,7 +574,17 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      const checks=result.repairs.filter(x=>x.at>=before.received);
      assert.deepEqual(checks.map(x=>x.c).sort(),['000158','002261','600410']);
      assert(result.pendingAt>=before.received&&result.pendingAt<result.firstStrongAt,'show the pending check');
-     assert(checks.every(x=>x.received<=result.firstStrongAt),'no positive before the final detail arrives')
+     assert(checks.every(x=>x.received<=result.firstStrongAt),'no positive before the final detail arrives');
+     await p.locator('#reportOpen').click();
+     await p.locator('[data-report="phases"]').click();
+     await p.locator('#phaseKind').selectOption('强回流');
+     const text=await p.locator('.proofTime').first().innerText();
+     const [{input,total}]=logged;
+     assert(text.includes('分笔核实')&&text.includes('到达 '+(input/1000).toFixed(3)+' 秒')&&
+       text.includes('上屏 '+(total/1000).toFixed(3)+' 秒')&&
+       text.includes('到达后用时 '+((total-input)/1000).toFixed(3)+' 秒'),text);
+     if(process.env.RADAR_SHOTS)
+       await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'verified-receipt.png')})
    }
    if(mode==='continuity'){
      if(scenario.path==='handoff')assert(result.firstStrongAt>=before.received,'no early confirmation at :24');
@@ -576,7 +633,14 @@ if(require.main===module)(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='dated'){
+   if(mode==='overflow'){
+     for(const variant of ['dip','clean','unproven'])for(const chart of [undefined,'对照组']){
+       if(variant==='unproven'&&chart||selected&&selected!==variant)continue;
+       const dip=variant==='dip';
+       results.push(await run(browser,['2026-12-25',dip?'09:30:23':'09:30:24','华为算力',dip?'核心回落':'强回流',null,
+         {code:'000158',path:variant,offset:dip?1:0,lags:{},chart}]))
+     }
+   }else if(mode==='dated'){
      for(const item of [
        ['2026-12-28','09:35:39','量子科技与网络安全','集体退潮','二六三'],
        ['2026-12-28','10:27:15','华为算力','回流启动']

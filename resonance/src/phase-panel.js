@@ -16,7 +16,8 @@ const PhasePanel=(()=>{
    const late=r.missed||r.input>5000||r.total>5000;
    const ms=v=>v==null?'未测':(v/1000).toFixed(3)+' 秒';
    return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 5 秒':'实时记录')+
-     '　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+'</div>'
+     (r.verified?'　分笔核实':'')+'　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+
+     (r.total!=null&&r.input!=null?'　到达后用时 '+ms(r.total-r.input):'')+'</div>'
  }
  function detail(r){
    const cores=r.stocks.filter(x=>x.core);

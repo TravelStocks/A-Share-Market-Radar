@@ -52,6 +52,50 @@ async function together(selected,mode){
  assert.deepEqual(x.exceptions,[]);
  x.stream.stop()
 }
+// The HTTP adapter splits at 80 symbols. A group can straddle this
+// boundary or belong entirely to a later batch. The unselected chart
+// must not be used as a source of proof.
+async function acrossBatches(n,mode,delay=180,selected='甲'){
+ const rows=Array.from({length:n},(_,i)=>({code:String(600001+i),core:true,name:'样本'+(i+1)}));
+ const target=rows.slice(-3),last=target.at(-1).code,ids=target.map(r=>r.code);
+ const groups=[{title:'甲',stocks:rows.slice(0,-3)},{title:'乙',stocks:target}];
+ const {RiskWatch,run}=watchRig(),seen=[],states=[],requests=[];
+ const x=rig({rows,offset:-1800000,wait:90000,delay:codes=>codes.includes(last)?delay:180,
+   price:(t,c)=>ids.includes(c)?t<15000?9.8:10.15:10,
+   onPaint(s,stream,at){
+     for(const e of run(s,stream,groups,selected))if(e.theme==='乙')seen.push({at,time:e.time,kind:e.kind});
+     states.push(RiskWatch.phase('乙',8)?.kind)
+   }});
+ await x.until(1500);
+ x.feeds.recent=async(code,d)=>{
+   const q=x.stream.session.lines[code].tick;
+   requests.push([code,q.time]);
+   await x.sleep(450);
+   const points=[[q.time,q.price]];
+   if(code===last&&q.time==='09:30:24'){
+     if(mode==='missing')points.length=0;
+     if(mode==='dip')points.unshift(['09:30:21',10.15],['09:30:23',9.87])
+   }
+   return {code,day:d,count:points.length,complete:true,points}
+ };
+ await x.until(26980);
+ x.stream.stop();
+ const info=JSON.stringify({n,mode,delay,selected,seen,requests});
+ const good=mode==='clean',positive=seen.filter(e=>e.kind==='强回流'),warnings=seen.filter(e=>e.kind==='核心回落');
+ assert.equal(positive.length,Number(good),info);
+ assert.equal(states.includes('强回流'),good,info);
+ if(good)assert(positive[0].at>=24000+delay+450&&positive[0].time==='09:30:24',info);
+ if(mode==='missing')assert.equal(states.at(-1),'行情待核',info);
+ if(mode==='dip'){
+   assert.deepEqual(warnings.map(e=>e.time),['09:30:23'],info);
+   assert(warnings[0].at>=24000+delay+450&&warnings[0].at-23000<=5000,info)
+ }
+ for(const id of ids)assert.deepEqual(requests.filter(([c])=>c===id).map(([,t])=>t),
+   ['09:30:18','09:30:21','09:30:24'],info);
+ assert.deepEqual(x.collisions,[]);
+ assert.deepEqual(x.exceptions,[]);
+ return warnings[0]?.at-23000||0
+}
 async function floor(reversed){
  const rows=roster.slice(0,3);
  const three=rows.map((r,i)=>({title:'组'+i,stocks:[r]}));
@@ -106,6 +150,12 @@ async function turns(mode){
  x.stream.stop()
 }
 (async()=>{
+ let worst=0,count=0;
+ for(const n of [80,81,82,83,161])for(const mode of ['dip','missing','clean'])
+   for(const delay of [180,1250])for(const selected of ['甲','乙']){
+     worst=Math.max(worst,await acrossBatches(n,mode,delay,selected));count++
+   }
+ console.log('Batch boundary, cases and worst dip ms',count,worst);
  for(const sel of ['甲','乙'])for(const mode of ['clean','dip','missing'])await together(sel,mode);
  await together('甲','budget');
  for(const reversed of [false,true])console.log('third floor, milliseconds',await floor(reversed));
