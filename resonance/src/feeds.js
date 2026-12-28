@@ -103,7 +103,7 @@
       !i||seq===page[i-1][0]+1&&time>=page[i-1][1]);
     return {code,day,count,complete,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day,{workers=3,onBatch,recovery}={}) {
+  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
     async function fetchBatch(batch,timeout,replacement=false) {
       let body;
@@ -112,6 +112,7 @@
         // Never retry rate limits, access denials or other client errors.
         return error.status&&error.status<500?[]:batch
       }
+      finally{if(!replacement&&onSettled)onSettled(batch.map(sym=>sym.slice(2)))}
       recovery?.arrived?.();
       const part={},seen=new Set(),blank=[];
       for (const [,sym,row] of body.matchAll(/v_([a-z]{2}\d{6})="([^"]*)"/g)) {

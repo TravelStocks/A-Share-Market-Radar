@@ -304,8 +304,10 @@ function rebuild(data){
    cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day));
    return cycle
  });
- if(!historical)stream.guard(s.day,PlanMonitor.guarded,
-   cycle?[...cycle.groups.values()].flatMap(g=>g.monitors.map(r=>r.code)):[]);
+ if(!historical){
+   const teams=cycle?[...cycle.groups.values()].map(g=>g.monitors):[];
+   stream.guard(s.day,PlanMonitor.guarded,teams.flat().map(r=>r.code),teams)
+ }
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';

@@ -214,7 +214,10 @@ const FastRisk=(()=>{
    if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
-   if(signal.kind==='跌停'&&tradeAt)signal.confirmedSeal=true;
+   if(tradeAt){
+     if(signal.kind==='跌停')signal.confirmedSeal=true;
+     else signal.verified=true
+   }
    return display(session,c,q,signal,received)
  }
  function recovered(session,c,time,to,proof){
