@@ -113,11 +113,12 @@
         return error.status&&error.status<500?[]:batch
       }
       recovery?.arrived?.();
-      const part={},seen=new Set();
+      const part={},seen=new Set(),blank=[];
       for (const [,sym,row] of body.matchAll(/v_([a-z]{2}\d{6})="([^"]*)"/g)) {
         // An explicit but old, suspended or malformed record is not a
         // dropped symbol. Do not retry it or use it to advance the clock.
         seen.add(sym);
+        if(!row&&batch.includes(sym)){blank.push(sym.slice(2));continue}
         const f=row.split('~'), code=f[2], stamp=f[30]||'', time=hms(stamp.slice(8));
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
@@ -125,7 +126,7 @@
           up:pos(f[47]),down:pos(f[48]),time};
       }
       Object.assign(out,part);
-      if(onBatch&&Object.keys(part).length)onBatch(part,replacement);
+      if(onBatch&&(Object.keys(part).length||blank.length))onBatch(part,replacement,blank);
       return batch.filter(sym=>!seen.has(sym))
     }
     await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{

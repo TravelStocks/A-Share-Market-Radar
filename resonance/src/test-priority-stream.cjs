@@ -7,7 +7,7 @@ const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
 function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,
-              low=price,high=()=>10,omit=()=>false,status=()=>200,replay,rows=watched,frameMs}={}){
+              low=price,high=()=>10,omit=()=>false,blank=()=>false,status=()=>200,replay,rows=watched,frameMs}={}){
  const day=replay?.day||'2026-12-25';
  const base=Date.parse(day+'T10:00:00+08:00');
  let now=0,id=0,peak=0;
@@ -32,6 +32,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
    const call=calls.at(-1);
    const body=syms.filter(sym=>!omit(sym.slice(2),at)).map(sym=>{
      const c=sym.slice(2),f=Array(49).fill('');
+     if(blank(c,at))return 'v_'+sym+'="";';
      if(replay)return replay.quote(at,sym,c,f);
      Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)+offset).replaceAll(':',''),
        33:high(at,c),34:low(at,c),47:11,48:9});

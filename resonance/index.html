@@ -8819,11 +8819,12 @@ const REVIEW_SEED={
         return error.status&&error.status<500?[]:batch
       }
       recovery?.arrived?.();
-      const part={},seen=new Set();
+      const part={},seen=new Set(),blank=[];
       for (const [,sym,row] of body.matchAll(/v_([a-z]{2}\d{6})="([^"]*)"/g)) {
         // An explicit but old, suspended or malformed record is not a
         // dropped symbol. Do not retry it or use it to advance the clock.
         seen.add(sym);
+        if(!row&&batch.includes(sym)){blank.push(sym.slice(2));continue}
         const f=row.split('~'), code=f[2], stamp=f[30]||'', time=hms(stamp.slice(8));
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
@@ -8831,7 +8832,7 @@ const REVIEW_SEED={
           up:pos(f[47]),down:pos(f[48]),time};
       }
       Object.assign(out,part);
-      if(onBatch&&Object.keys(part).length)onBatch(part,replacement);
+      if(onBatch&&(Object.keys(part).length||blank.length))onBatch(part,replacement,blank);
       return batch.filter(sym=>!seen.has(sym))
     }
     await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
@@ -10743,7 +10744,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const row=s.down.find(r=>r.code===c)||s.yest.find(r=>r.code===c)||watched.get(c);
      recordLimit(c,l,q,row,2,new Map(s.down.map(r=>[r.code,r])),
        {isMarket:marketCodes().has(c),isRecent:true,prior:boardState(),active:true});
-     if(onSample?.(s,c,q)===true)waitForPaint()
+     if(onSample?.(s,c,q,undefined,received)===true)waitForPaint()
    }
    schedule(true)
  }
@@ -10806,6 +10807,40 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!queue.length)gaps.delete(c);
    return changed
  }
+ // A failed replacement must not hide a dated floor. Only a complete,
+ // non-conflicting trade page can stand alone, and only for downside
+ // evidence. Never move the HTTP quote or resolve a bullish hold here.
+ function rescueFloor({c,l,from,price,trades,received,until}){
+   const source=l.tick,now=clock();
+   if(!now.active||now.time<until||!watched.has(c)||s.lines[c]!==l||l.time!==from||
+      source?.time!==from||!eq(source.price,price)||Three.observedTick(l)!==source||
+      !(l.down>0&&price>l.down)||trades.complete!==true||!Number.isInteger(trades.count)||
+      trades.count>100||!trades.points.length||trades.points.length>trades.count)return;
+   let last=from,prev=price,hit;
+   const path=new Map();
+   for(const [t,v] of trades.points){
+     if(t<from)continue;
+     if(t<last||t>until||t>'14:57:00'||from<'13:00:00'&&t>'11:30:00'||
+        Three.hms(Three.toSec(t))!==t||!Number.isFinite(v)||v<l.down||l.up&&v>l.up||
+        t===last&&!eq(v,prev)||conflicts(l,t,v))return;
+     if(t===from)continue;
+     if(eq(v,l.down)&&prev>l.down)hit=t;
+     path.set(t,v);last=t;prev=v
+   }
+   if(!hit||Three.toSec(last)-Three.toSec(from)>12||Three.toSec(now.time)-Three.toSec(hit)>5)return;
+   const edges=new Map(l.recentEdges||[]);
+   for(const [t,v] of path)edges.set(t,v);
+   l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
+   l.downSeenAt??=hit;
+   l.repair={times:[...path.keys()],received};
+   receipt(l,received,l.repair.times);
+   if(eq(prev,l.down))publishClose(c,l,source,hit,l.down,received);
+   else{
+     publishClose(c,l,source,last,prev,received);
+     recovered(c,hit,last,{time:last,price:prev,received})
+   }
+   return true
+ }
  // After a missed priority request, a replacement snapshot may already be
  // past a brief split or floor. In parallel, ask for actual prints on at
  // most three monitored names and two additional holdings/plans. Accept only the bounded hole between
@@ -10833,20 +10868,28 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const ready=new Map();
    let pendingSave=false;
    const tasks=[...assigned].map(async c=>{
-     const l=current.lines[c],from=l.time;
+     const l=current.lines[c],from=l.time,price=l.tick?.price;
      repairing.add(c);
      try{
        if(start<probePause)return;
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500||!Array.isArray(trades.points))return;
-       const row={c,l,from,trades,received:Date.now(),until:clock().time};
+       const row={c,l,from,price,trades,received:Date.now(),until:clock().time};
        ready.set(c,row);
+       // Give the usual fast retry its short head start. Do not wait
+       // for a hung retry, another batch or a slow peer to time out.
+       if(!delivered)setTimeout(()=>{if(!delivered&&valid()&&rescueFloor(row))saveLater()},Math.max(0,220-(row.received-start)));
        return row
      }catch(e){
        if(current===s&&epoch===id&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
      }finally{if(epoch===id&&s===current)repairing.delete(c)}
    });
    const valid=()=>!paused&&epoch===id&&current===s&&s.day===day&&day===clock().day;
+   const saveLater=()=>{
+     if(pendingSave)return;
+     pendingSave=true;
+     setTimeout(()=>{pendingSave=false;if(valid())save()},100)
+   };
    let delivered=false;
    const finish=()=>{
      if(delivered)return;
@@ -10859,14 +10902,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const task of tasks)task.then(x=>{
        if(!valid()||!x)return;
        const {c,l,from,trades,received}=x,to=ends.get(c);
+       if(to===from){if(rescueFloor(x))saveLater();return}
        if(!watched.has(c)||s.lines[c]!==l||!to||to<=from||Three.toSec(to)-Three.toSec(from)>12||
           from<'13:00:00'&&to>'11:30:00')return;
        const timestamp=Math.max(received,at);
        const merged=mergeGap(c,l,from,to,trades.points,timestamp);
-       if((verifyPage(c,l,to,trades,timestamp)||merged)&&!pendingSave){
-         pendingSave=true;
-         setTimeout(()=>{pendingSave=false;if(valid())save()},100)
-       }
+       if(verifyPage(c,l,to,trades,timestamp)||merged)saveLater()
      })
    };
    // A stalled request may cross the next quote boundary. If the trade
@@ -10961,6 +11002,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
      probe(day,c,l,from,to,{wave,floor,impulse,turn:turns.has(c)})
    }
+   // A valid HTTP reply can repeat the same quote, move backwards or
+   // explicitly omit the price. Consult actual trades for the protected
+   // roster only. Use the shared probe budget, never retry that snapshot.
+   if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
+     const prev=before.get(c),l=current.lines[c],q=l?.tick;
+     if(!prev||!q||q.time!==prev.time||q.price!==prev.price||!watched.has(c)||
+        !(l.down>0&&q.price>l.down)||repairing.has(c)||Three.observedTick(l)!==q)continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
+        q.time<'13:00:00'&&now.time>'11:30:00')continue;
+     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit:q.price-l.down<=l.base*.01+1e-8})
+   }
    // An almost flat stock one tick above its floor has no volatility
    // trigger. Reserve the risk slots for holdings, plans and then cores.
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
@@ -11052,6 +11105,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
+       if(options.stalled){
+         if(rescueFloor({c,l,from,price:source.price,trades:reply,received,until:clock().time}))
+           setTimeout(()=>{if(valid())save()},100);
+         return
+       }
        const merged=align?alignCell(c,l,source,from,to,reply,received):
          mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
        if(!split&&!nearLimit&&verifyPage(c,l,to,reply,received,through,source)||merged)
@@ -11370,7 +11428,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const valid=()=>!paused&&group.reading===task&&day>=s.day;
    lastPoll=begin;
    let streamed=false;
-   function deliver(q,replacement=false){
+   function deliver(q,replacement=false,blank=[]){
      if(!valid())return;
      streamed=true;
      if(day!==s.day){
@@ -11384,7 +11442,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // The 80-symbol boundary controls transport only. A core in a
      // subsequent batch must establish the same continuity as the first.
      const before=automatic&&fast&&Feeds.recent?
-       new Map(Object.keys(q).filter(c=>!replacement||!repair?.assigned.has(c)).map(c=>[c,s.lines[c]?.tick])):null;
+       new Map([...Object.keys(q),...blank].filter(c=>!replacement||!repair?.assigned.has(c)).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior,replacement?repair:null);
      // Finish against this batch, not the end of an arbitrarily long
      // roster. Later original batches must still check their own gaps.
@@ -11626,6 +11684,7 @@ function graphView(goto){
     g.beginPath();let pen=false;
     for(let i=from;i<=Math.min(until,n);i++){
       if(!num(v[i])){pen=false;continue}
+      if(pen&&i<until&&i<n&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
       if(pen)g.lineTo(X(i),Y(v[i]));else{g.moveTo(X(i),Y(v[i]));g.lineTo(X(i)+.04,Y(v[i]))}
       pen=true;
     }g.stroke();g.setLineDash([]);g.globalAlpha=1;
@@ -15767,9 +15826,9 @@ const FastRisk=(()=>{
    if(e.burst)e.burst[onMount]?.(el,el.querySelector('.burstMetric'));
    if(e.drawdownEvent)e.drawdownEvent[onMount]?.(el,el.querySelector('.drawdownMetric'))
  }
- function sample(session,c,q,seal){
+ function sample(session,c,q,seal,tradeAt){
    if(historical||!members.has(c))return;
-   const received=Date.now(),now=Model.clock();
+   const received=tradeAt??Date.now(),now=Model.clock();
    if(session.day!==now.day||!now.active)return;
    if(day!==session.day)reset(session.day);
    const prev=quotes.get(c);
@@ -15780,6 +15839,7 @@ const FastRisk=(()=>{
    if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
+   if(signal.kind==='跌停'&&tradeAt)signal.confirmedSeal=true;
    return display(session,c,q,signal,received)
  }
  function recovered(session,c,time,to,proof){
@@ -15794,7 +15854,7 @@ const FastRisk=(()=>{
    // backwards, or replay the sound already delivered for this observation.
    const previous=journal.findIndex(e=>e.c===c&&e.time===to&&e.kind==='触跌停已撬'&&e.observedOnly);
    if(previous!==-1)journal.splice(previous,1);
-   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},Date.now())
+   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},proof?.received??Date.now())
  }
  function turn(session,c,from,to,price,prints,received){
    const latest=quotes.get(c);
@@ -15849,7 +15909,7 @@ const FastRisk=(()=>{
    if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind,received);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
-   measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true});
+   measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true},!!(signal.confirmedSeal||signal.verified));
    // An off-chart ban is already visible on the urgent line. Credit
    // only an explicit, visible decision. The later card shares its id.
    if(locked.length&&!signal.observedOnly&&reviewMode&&seek==null&&age<=deadline){
@@ -15975,16 +16035,37 @@ const icon=(k,n=17)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewB
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
 const set=(id,html)=>{if($(id).innerHTML!==html)$(id).innerHTML=html};
 function spark(v,c,fill,key){
- const good=v.filter(num);if(!good.length)return '';
- const min=Math.min(...good),max=Math.max(...good),a=[];
- let d='',pen=false;
- for(let i=0;i<v.length;i++){
-   if(!num(v[i])){pen=false;continue}
-   const x=+(100*i/Math.max(1,v.length-1)).toFixed(2),y=+(max===min?20:37-34*(v[i]-min)/(max-min)).toFixed(2);
-   d+=(pen?'L':'M')+x+' '+y;pen=true;a.push([x,y]);
+ // Rendering thousands of SVG vertices per 100px row can block the
+ // next poll. Keep both extremes in time order in each column and both
+ // ends of each uninterrupted segment. Never bridge a missing sample.
+ let min=Infinity,max=-Infinity,count=0;
+ for(const value of v)if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
+ if(!count)return '';
+ const width=fill?240:120,end=Math.max(1,v.length-1);
+ let d='',pen=false,lo=-1,hi=-1,column=-1,last=-1;
+ function point(i){
+   if(i<=last)return;
+   const x=Math.round(10000*i/end)/100,y=max===min?20:Math.round(3700-3400*(v[i]-min)/(max-min))/100;
+   d+=(pen?'L':'M')+x+' '+y;pen=true;last=i
  }
+ function flush(i){
+   if(lo<0)return;
+   point(Math.min(lo,hi));point(Math.max(lo,hi));point(i);lo=hi=-1
+ }
+ for(let i=0;i<v.length;i++){
+   if(!num(v[i])){flush(i-1);pen=false;continue}
+   if(pen&&i<end&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
+   const col=Math.floor(width*i/v.length);
+   if(lo<0||column!==col&&v[i]!==v[i-1]){
+     flush(i-1);point(i);lo=hi=i;column=col
+   }else{
+     if(v[i]<v[lo])lo=i;
+     if(v[i]>v[hi])hi=i
+   }
+ }
+ flush(v.length-1);
  return '<svg aria-hidden="true" class="'+(fill?'spark':'')+'" viewBox="0 0 100 40" preserveAspectRatio="none">'+
-  (fill&&a.length===v.length&&a.length>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
+  (fill&&count===v.length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
   '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(fill?1.5:1.15)+'"/></svg>'
 }
 let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;

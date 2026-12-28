@@ -201,9 +201,9 @@ const FastRisk=(()=>{
    if(e.burst)e.burst[onMount]?.(el,el.querySelector('.burstMetric'));
    if(e.drawdownEvent)e.drawdownEvent[onMount]?.(el,el.querySelector('.drawdownMetric'))
  }
- function sample(session,c,q,seal){
+ function sample(session,c,q,seal,tradeAt){
    if(historical||!members.has(c))return;
-   const received=Date.now(),now=Model.clock();
+   const received=tradeAt??Date.now(),now=Model.clock();
    if(session.day!==now.day||!now.active)return;
    if(day!==session.day)reset(session.day);
    const prev=quotes.get(c);
@@ -214,6 +214,7 @@ const FastRisk=(()=>{
    if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
+   if(signal.kind==='跌停'&&tradeAt)signal.confirmedSeal=true;
    return display(session,c,q,signal,received)
  }
  function recovered(session,c,time,to,proof){
@@ -228,7 +229,7 @@ const FastRisk=(()=>{
    // backwards, or replay the sound already delivered for this observation.
    const previous=journal.findIndex(e=>e.c===c&&e.time===to&&e.kind==='触跌停已撬'&&e.observedOnly);
    if(previous!==-1)journal.splice(previous,1);
-   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},Date.now())
+   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},proof?.received??Date.now())
  }
  function turn(session,c,from,to,price,prints,received){
    const latest=quotes.get(c);
@@ -283,7 +284,7 @@ const FastRisk=(()=>{
    if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind,received);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
-   measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true});
+   measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true},!!(signal.confirmedSeal||signal.verified));
    // An off-chart ban is already visible on the urgent line. Credit
    // only an explicit, visible decision. The later card shares its id.
    if(locked.length&&!signal.observedOnly&&reviewMode&&seek==null&&age<=deadline){

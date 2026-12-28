@@ -34,16 +34,37 @@ const icon=(k,n=17)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewB
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
 const set=(id,html)=>{if($(id).innerHTML!==html)$(id).innerHTML=html};
 function spark(v,c,fill,key){
- const good=v.filter(num);if(!good.length)return '';
- const min=Math.min(...good),max=Math.max(...good),a=[];
- let d='',pen=false;
- for(let i=0;i<v.length;i++){
-   if(!num(v[i])){pen=false;continue}
-   const x=+(100*i/Math.max(1,v.length-1)).toFixed(2),y=+(max===min?20:37-34*(v[i]-min)/(max-min)).toFixed(2);
-   d+=(pen?'L':'M')+x+' '+y;pen=true;a.push([x,y]);
+ // Rendering thousands of SVG vertices per 100px row can block the
+ // next poll. Keep both extremes in time order in each column and both
+ // ends of each uninterrupted segment. Never bridge a missing sample.
+ let min=Infinity,max=-Infinity,count=0;
+ for(const value of v)if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
+ if(!count)return '';
+ const width=fill?240:120,end=Math.max(1,v.length-1);
+ let d='',pen=false,lo=-1,hi=-1,column=-1,last=-1;
+ function point(i){
+   if(i<=last)return;
+   const x=Math.round(10000*i/end)/100,y=max===min?20:Math.round(3700-3400*(v[i]-min)/(max-min))/100;
+   d+=(pen?'L':'M')+x+' '+y;pen=true;last=i
  }
+ function flush(i){
+   if(lo<0)return;
+   point(Math.min(lo,hi));point(Math.max(lo,hi));point(i);lo=hi=-1
+ }
+ for(let i=0;i<v.length;i++){
+   if(!num(v[i])){flush(i-1);pen=false;continue}
+   if(pen&&i<end&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
+   const col=Math.floor(width*i/v.length);
+   if(lo<0||column!==col&&v[i]!==v[i-1]){
+     flush(i-1);point(i);lo=hi=i;column=col
+   }else{
+     if(v[i]<v[lo])lo=i;
+     if(v[i]>v[hi])hi=i
+   }
+ }
+ flush(v.length-1);
  return '<svg aria-hidden="true" class="'+(fill?'spark':'')+'" viewBox="0 0 100 40" preserveAspectRatio="none">'+
-  (fill&&a.length===v.length&&a.length>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
+  (fill&&count===v.length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
   '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(fill?1.5:1.15)+'"/></svg>'
 }
 let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;

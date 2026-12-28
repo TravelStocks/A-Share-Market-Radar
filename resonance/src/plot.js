@@ -66,6 +66,7 @@ function graphView(goto){
     g.beginPath();let pen=false;
     for(let i=from;i<=Math.min(until,n);i++){
       if(!num(v[i])){pen=false;continue}
+      if(pen&&i<until&&i<n&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
       if(pen)g.lineTo(X(i),Y(v[i]));else{g.moveTo(X(i),Y(v[i]));g.lineTo(X(i)+.04,Y(v[i]))}
       pen=true;
     }g.stroke();g.setLineDash([]);g.globalAlpha=1;

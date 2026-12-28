@@ -334,7 +334,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const row=s.down.find(r=>r.code===c)||s.yest.find(r=>r.code===c)||watched.get(c);
      recordLimit(c,l,q,row,2,new Map(s.down.map(r=>[r.code,r])),
        {isMarket:marketCodes().has(c),isRecent:true,prior:boardState(),active:true});
-     if(onSample?.(s,c,q)===true)waitForPaint()
+     if(onSample?.(s,c,q,undefined,received)===true)waitForPaint()
    }
    schedule(true)
  }
@@ -397,6 +397,40 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!queue.length)gaps.delete(c);
    return changed
  }
+ // A failed replacement must not hide a dated floor. Only a complete,
+ // non-conflicting trade page can stand alone, and only for downside
+ // evidence. Never move the HTTP quote or resolve a bullish hold here.
+ function rescueFloor({c,l,from,price,trades,received,until}){
+   const source=l.tick,now=clock();
+   if(!now.active||now.time<until||!watched.has(c)||s.lines[c]!==l||l.time!==from||
+      source?.time!==from||!eq(source.price,price)||Three.observedTick(l)!==source||
+      !(l.down>0&&price>l.down)||trades.complete!==true||!Number.isInteger(trades.count)||
+      trades.count>100||!trades.points.length||trades.points.length>trades.count)return;
+   let last=from,prev=price,hit;
+   const path=new Map();
+   for(const [t,v] of trades.points){
+     if(t<from)continue;
+     if(t<last||t>until||t>'14:57:00'||from<'13:00:00'&&t>'11:30:00'||
+        Three.hms(Three.toSec(t))!==t||!Number.isFinite(v)||v<l.down||l.up&&v>l.up||
+        t===last&&!eq(v,prev)||conflicts(l,t,v))return;
+     if(t===from)continue;
+     if(eq(v,l.down)&&prev>l.down)hit=t;
+     path.set(t,v);last=t;prev=v
+   }
+   if(!hit||Three.toSec(last)-Three.toSec(from)>12||Three.toSec(now.time)-Three.toSec(hit)>5)return;
+   const edges=new Map(l.recentEdges||[]);
+   for(const [t,v] of path)edges.set(t,v);
+   l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
+   l.downSeenAt??=hit;
+   l.repair={times:[...path.keys()],received};
+   receipt(l,received,l.repair.times);
+   if(eq(prev,l.down))publishClose(c,l,source,hit,l.down,received);
+   else{
+     publishClose(c,l,source,last,prev,received);
+     recovered(c,hit,last,{time:last,price:prev,received})
+   }
+   return true
+ }
  // After a missed priority request, a replacement snapshot may already be
  // past a brief split or floor. In parallel, ask for actual prints on at
  // most three monitored names and two additional holdings/plans. Accept only the bounded hole between
@@ -424,20 +458,28 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const ready=new Map();
    let pendingSave=false;
    const tasks=[...assigned].map(async c=>{
-     const l=current.lines[c],from=l.time;
+     const l=current.lines[c],from=l.time,price=l.tick?.price;
      repairing.add(c);
      try{
        if(start<probePause)return;
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500||!Array.isArray(trades.points))return;
-       const row={c,l,from,trades,received:Date.now(),until:clock().time};
+       const row={c,l,from,price,trades,received:Date.now(),until:clock().time};
        ready.set(c,row);
+       // Give the usual fast retry its short head start. Do not wait
+       // for a hung retry, another batch or a slow peer to time out.
+       if(!delivered)setTimeout(()=>{if(!delivered&&valid()&&rescueFloor(row))saveLater()},Math.max(0,220-(row.received-start)));
        return row
      }catch(e){
        if(current===s&&epoch===id&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
      }finally{if(epoch===id&&s===current)repairing.delete(c)}
    });
    const valid=()=>!paused&&epoch===id&&current===s&&s.day===day&&day===clock().day;
+   const saveLater=()=>{
+     if(pendingSave)return;
+     pendingSave=true;
+     setTimeout(()=>{pendingSave=false;if(valid())save()},100)
+   };
    let delivered=false;
    const finish=()=>{
      if(delivered)return;
@@ -450,14 +492,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const task of tasks)task.then(x=>{
        if(!valid()||!x)return;
        const {c,l,from,trades,received}=x,to=ends.get(c);
+       if(to===from){if(rescueFloor(x))saveLater();return}
        if(!watched.has(c)||s.lines[c]!==l||!to||to<=from||Three.toSec(to)-Three.toSec(from)>12||
           from<'13:00:00'&&to>'11:30:00')return;
        const timestamp=Math.max(received,at);
        const merged=mergeGap(c,l,from,to,trades.points,timestamp);
-       if((verifyPage(c,l,to,trades,timestamp)||merged)&&!pendingSave){
-         pendingSave=true;
-         setTimeout(()=>{pendingSave=false;if(valid())save()},100)
-       }
+       if(verifyPage(c,l,to,trades,timestamp)||merged)saveLater()
      })
    };
    // A stalled request may cross the next quote boundary. If the trade
@@ -552,6 +592,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
      probe(day,c,l,from,to,{wave,floor,impulse,turn:turns.has(c)})
    }
+   // A valid HTTP reply can repeat the same quote, move backwards or
+   // explicitly omit the price. Consult actual trades for the protected
+   // roster only. Use the shared probe budget, never retry that snapshot.
+   if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
+     const prev=before.get(c),l=current.lines[c],q=l?.tick;
+     if(!prev||!q||q.time!==prev.time||q.price!==prev.price||!watched.has(c)||
+        !(l.down>0&&q.price>l.down)||repairing.has(c)||Three.observedTick(l)!==q)continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
+        q.time<'13:00:00'&&now.time>'11:30:00')continue;
+     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit:q.price-l.down<=l.base*.01+1e-8})
+   }
    // An almost flat stock one tick above its floor has no volatility
    // trigger. Reserve the risk slots for holdings, plans and then cores.
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
@@ -643,6 +695,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
+       if(options.stalled){
+         if(rescueFloor({c,l,from,price:source.price,trades:reply,received,until:clock().time}))
+           setTimeout(()=>{if(valid())save()},100);
+         return
+       }
        const merged=align?alignCell(c,l,source,from,to,reply,received):
          mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
        if(!split&&!nearLimit&&verifyPage(c,l,to,reply,received,through,source)||merged)
@@ -961,7 +1018,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const valid=()=>!paused&&group.reading===task&&day>=s.day;
    lastPoll=begin;
    let streamed=false;
-   function deliver(q,replacement=false){
+   function deliver(q,replacement=false,blank=[]){
      if(!valid())return;
      streamed=true;
      if(day!==s.day){
@@ -975,7 +1032,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // The 80-symbol boundary controls transport only. A core in a
      // subsequent batch must establish the same continuity as the first.
      const before=automatic&&fast&&Feeds.recent?
-       new Map(Object.keys(q).filter(c=>!replacement||!repair?.assigned.has(c)).map(c=>[c,s.lines[c]?.tick])):null;
+       new Map([...Object.keys(q),...blank].filter(c=>!replacement||!repair?.assigned.has(c)).map(c=>[c,s.lines[c]?.tick])):null;
      putQuotes(q,prior,replacement?repair:null);
      // Finish against this batch, not the end of an arbitrarily long
      // roster. Later original batches must still check their own gaps.

@@ -1,0 +1,29 @@
+// Mini charts may omit intermediate points, never a column's extremes,
+// the order of a sudden fall and bounce, or the boundaries of a gap.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
+const spark=new Function('num',src.slice(src.indexOf('function spark('),src.indexOf('let s,compiled'))+';return spark')(Number.isFinite);
+function trace(values,fill=false){
+ const svg=spark(values,'#fff',fill,'test');
+ assert.equal(svg.includes('linearGradient'),fill&&values.length>1&&values.every(Number.isFinite));
+ return [...(svg.split('<path d="').at(-1)||'').matchAll(/([ML])([\d.]+) ([\d.]+)/g)]
+   .map(([,k,x,y])=>[k,+x,+y])
+}
+assert.deepEqual(trace([null,null]),[]);
+assert.deepEqual(trace([10]),[['M',0,20]]);
+assert.deepEqual(trace(Array(4802).fill(9)),[['M',0,20],['L',100,20]]);
+const day=Array.from({length:4802},(_,i)=>10+i%11/100);
+for(const fill of [false,true])for(const reversed of [true,false]){
+ const v=day.slice();
+ v[105]=reversed?9:11;v[106]=reversed?11:9;
+ const pts=trace(v,fill);
+ assert(pts.length<=4*(fill?240:120));
+ assert.equal(pts[0][1],0);assert.equal(pts.at(-1)[1],100);
+ assert.deepEqual(pts.filter(p=>[3,37].includes(p[2])).map(p=>p[2]),reversed?[37,3]:[3,37]);
+ for(let j=1;j<pts.length;j++)assert(pts[j][1]>pts[j-1][1]);
+ v[105]=null;v[107]=null;
+ const gaps=trace(v,fill);
+ const starts=gaps.filter(p=>p[0]==='M').map(p=>p[1]);
+ assert.deepEqual(starts,[0,106,108].map(i=>Math.round(i*10000/4801)/100))
+}
+console.log('Full-day mini charts preserve intrabucket swings, endpoints and gaps.');
