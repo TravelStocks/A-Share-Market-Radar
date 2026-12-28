@@ -25,6 +25,21 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   const channel=key=>click('#riskRail [data-channel="'+key+'"]');
   await p.goto(base+'?date=2026-12-22');
   await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
+  // The actual file was captured at 22:45. It must not identify
+  // stocks or generate any signals during this earlier replay.
+  assert(roster.asof>'15:00:00');
+  await $('#hotSummary').filter({hasText:'该时点未采集'}).waitFor();
+  await click('#hotToggle');
+  assert.equal(await $('#hotStocks button,#hotLog button').count(),0);
+  await channel('hot');
+  assert.equal(await rows.count(),0);
+  await channel('all');
+  // Inject an explicitly simulated early list for the UI interaction
+  // tests. It takes precedence over the late, dated publication.
+  await p.evaluate(r=>localStorage.setItem('theme-radar.hot.v1',JSON.stringify(r)),
+    {...roster,asof:'09:15:03',captureMode:'simulation'});
+  await p.reload();
+  await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
   await $('#hotSummary').filter({hasText:'30/30'}).waitFor();
   await rows.first().waitFor();
   const full=await rows.allTextContents();assert(full.length>0);

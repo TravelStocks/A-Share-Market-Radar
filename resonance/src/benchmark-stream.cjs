@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated'].includes(mode),'unknown benchmark mode');
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
 const linked=mode==='linked',reopen=linked||mode==='reopen';
@@ -44,7 +44,13 @@ const continuityCases=[
 ].map(([time,kind,path,fault,offset,expected])=>['2026-12-25',time,'华为算力',kind,null,{path,fault,offset,expected}]);
 function fixture(day,time,scenario){
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
- const review=reviews[s.prevDay],groups=Discipline.roster(review.groups,names);
+ assert.equal(s.day,day);assert.equal(tape.day,day);
+ assert(s.prevDay<day);
+ const prior=reviews[s.prevDay],fixed=s.review;
+ if(fixed)assert.equal(fixed.day,s.prevDay);
+ const review={...prior,...fixed,plans:(prior?.plans||[]).filter(p=>!p.executionDay||p.executionDay===day)};
+ assert.equal(review.day,s.prevDay);
+ const groups=Discipline.roster(review.groups,names);
  const roster=new Set([...groups.flatMap(g=>g.stocks),...review.plans].map(r=>r.code).filter(c=>!/^(30|68)/.test(c)));
  const target=Three.toSec(time)+(scenario?.offset||(intra||reopen&&!linked?1:0)),stop=target-9,asof=Three.hms(stop);
  const lines={},prints={},trades={};
@@ -528,6 +534,18 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        assert(proof.received>result.pendingAt&&proof.received<=result.phaseState.submitted)
      }
    }
+   if(mode==='dated'){
+     if(kind==='回流启动'){
+       for(const name of ['常山北明','拓维信息','华胜天成'])assert(result.phaseState.caption.includes(name));
+       assert.match(result.phaseState.caption,/1\/3 只高于昨收/);
+       assert(!result.strongShown)
+     }else{
+       assert.match(result.phaseState.caption,/二六三/);
+       assert.match(await p.locator('#cycleBar').innerText(),/仓位＜2成/);
+       assert.equal(await p.locator('#riskList [data-kind="集体退潮"]').filter({hasText:time}).count(),1)
+     }
+     return {day,time,kind,theme,...result}
+   }
    if(scenario&&mode!=='critical'&&mode!=='phase'){
      assert.match(result.phaseState.caption,scenario.expected);
      if(scenario.path==='rear')assert(!result.strongShown);
@@ -555,7 +573,12 @@ if(require.main===module)(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='background'){
+   if(mode==='dated'){
+     for(const item of [
+       ['2026-12-28','09:35:39','量子科技与网络安全','集体退潮','二六三'],
+       ['2026-12-28','10:27:15','华为算力','回流启动']
+     ])if(!selected||selected===item[1])results.push(await run(browser,item))
+   }else if(mode==='background'){
      for(const item of cases){
        if(selected&&selected!==item[1])continue;
        const ids=item[0]==='2026-12-22'?['002467','002017','000555']:require('./core-prints.cjs').codes;

@@ -181,6 +181,18 @@ for(const item of days){
    assert.equal(lockTimes.length,2)
  }
  if(day==='2026-12-24')checkRepair('000721','09:30:57','09:32:09','09:33:09');
+ if(day==='2026-12-28'){
+   assert.deepEqual(status,['tape','tape','tape','tape']);
+   assert.equal(item.review.total,29);assert.equal(item.review.ten,item.review.total);
+   const q='量子科技与网络安全';
+   assert.equal(hits[3],'09:35:39');
+   assert(events.some(e=>e.theme===q&&e.time==='09:35:39'&&e.kind==='集体退潮'&&e.focus==='002467'&&e.level===1));
+   assert(events.some(e=>e.theme===q&&e.time==='09:51:09'&&e.kind==='题材退潮'&&e.level===2));
+   const restart=trio.find(e=>e.kind==='回流启动'&&e.time==='10:27:15');
+   assert.deepEqual(new Set(restart.leaders.map(r=>r.code)),new Set(focus.slice(0,3)));
+   assert.match(restart.reason,/仅 1\/3 只高于昨收/);
+   assert(!trio.some(e=>e.kind==='强回流'))
+ }
  if(day==='2026-12-25'){
    checkRepair('002467','09:35:54','09:37:21','09:38:21');
    assert(normal.groups.get(hw).states.slice(Three.index('14:16:42')).every(x=>x.checks.find(c=>c.code==='000158').risk));

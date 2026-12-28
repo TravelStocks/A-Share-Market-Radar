@@ -29,10 +29,14 @@ const HotSource=(()=>{
      .map(r=>({code:String(r.code),name:r.name.trim(),rank:Number(r.order)}));
    return {day,asof:now.time,provider:'同花顺',rankingType:'day',captureMode:'browser',stocks}
  }
- async function load(day,archive){
+ async function load(day,archive,embedded){
    const clock=Model.clock(),current=!archive&&clock.day===day&&clock.hm>='09:15';
-   const saved=cached(day);
-   if(saved&&current)return saved;
+   const eligible=x=>{
+     const at=Model.clock();
+     return valid(x,day)&&(day<at.day||day===at.day&&x.asof<=at.time)
+   };
+   const saved=[cached(day),embedded].filter(eligible).sort((a,b)=>a.asof.localeCompare(b.asof))[0];
+   if(saved&&(current||saved.asof<'09:16:00'))return saved;
    // At 09:15 an open tab can capture before the scheduled Pages job deploys.
    // Later visits prefer the saved morning file instead of a changing rank.
    const published=()=>read(base+(current?'latest':day)+'.json');
@@ -41,7 +45,8 @@ const HotSource=(()=>{
    for(const request of sources){
      try{
        const data=await request();
-       if(!valid(data,day))continue;
+       if(!eligible(data))continue;
+       if(saved&&saved.asof<=data.asof)return saved;
        if(current)try{localStorage.setItem(key,JSON.stringify(data))}catch{}
        return data
      }catch{}

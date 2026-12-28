@@ -22,6 +22,13 @@ class RankingTests(unittest.TestCase):
         self.payload['data']['stock_list'][0]['order']=2
         with self.assertRaises(ValueError):normalize(self.payload,self.now,self.date)
 
+    def test_late_capture_retains_actual_time(self):
+        late=self.now.replace(hour=16, minute=8, second=25)
+        result=normalize(self.payload,late,'Tue, 22 Dec 2026 08:08:25 GMT')
+        self.assertEqual(result['captureMode'],'supplement')
+        self.assertEqual(result['asof'],'16:08:25')
+        self.assertEqual(normalize(self.payload,self.now,self.date)['captureMode'],'morning')
+
     def test_first_capture_is_immutable(self):
         result=normalize(self.payload,self.now,self.date)
         with tempfile.TemporaryDirectory() as d:

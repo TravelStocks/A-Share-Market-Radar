@@ -9,6 +9,17 @@ function sample(values){
 }
 const run=m=>HotRisk.compile(m,Model,stocks);
 {
+ const m=sample(i=>i<6?[-6,-7,-8,-7]:[0,0,0,0]);
+ m.events=[{c:stocks[0].code,time:'09:30:04',i:1,kind:'跌停',change:-10}];
+ const after=HotRisk.compile(m,Model,stocks,'16:08:25');
+ assert.equal(after.events.length,0);
+ assert.equal(after.states.length,0);
+ const during=HotRisk.compile(m,Model,stocks,'09:31:11');
+ assert(!during.states[0]&&!during.states[1]);
+ assert(during.states[2].collective);
+ assert(during.events.every(e=>Model.seconds(e.time)>='09:31:11'&&e.kind!=='跌停'))
+}
+{
  const m=sample(i=>i?Array(8).fill(0):[0,-5,-5.1,-4.8,-5.2,-4.4,-5,null]);
  const x=run(m);assert.deepEqual(Array.from(x.events,e=>e.i),[1,6]);
  assert.equal(x.events[0].kind,'深水');assert.equal(x.states[7].n,29);

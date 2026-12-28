@@ -18,7 +18,7 @@ async function exercise(browser,correction){
    await p.clock.pauseAt(new Date('2026-12-22T01:30:00Z'));
    await p.route('**/*',route=>{
      const u=new URL(route.request().url()),file=u.pathname.slice('/resonance/'.length)||'index.html';
-     if(u.origin!=='https://radar.test'||!['index.html','history/index.json','history/2026-12-21.json.gz','history/2026-12-22.json.gz','history/2026-12-25.json.gz'].includes(file))return route.abort();
+     if(u.origin!=='https://radar.test'||!['index.html','history/index.json','history/2026-12-21.json.gz','history/2026-12-22.json.gz','history/2026-12-25.json.gz','history/2026-12-28.json.gz','hot/2026-12-28.json'].includes(file))return route.abort();
      return route.fulfill({path:path.join(root,file),contentType:file.endsWith('html')?'text/html; charset=utf-8':file.endsWith('gz')?'application/octet-stream':'application/json'})
    });
    await p.addInitScript(()=>{
@@ -188,6 +188,22 @@ async function exercise(browser,correction){
    assert.match(await read('[data-day="2026-12-22"][data-source="cloud"] .focusCoverage'),/华胜天成\s*仅分钟/);
    assert.match(await read('[data-day="2026-12-25"][data-source="cloud"]'),/复盘股 17 只 · 分笔 17 · 仅分钟 0 · 缺行情 0/);
    assert.match(await read('[data-day="2026-12-23"][data-source="cloud"]'),/复盘股 42 只 · 分笔 9 · 仅分钟 33 · 缺行情 0/);
+   await p.clock.fastForward((3*24+8)*3600000);
+   await p.goto(base+'?date=2026-12-28&focus=002467&at=09:35:39');await tick(1300);
+   await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-25'}).waitFor();
+   assert.equal(await read('#moment'),'09:35:39');
+   assert.match(await read('#phaseState'),/集体退潮[\s\S]*二六三[\s\S]*6\/11/);
+   assert.match(await read('#cycleBar'),/仓位＜2成/);
+   await $('#hotSummary').filter({hasText:'该时点未采集'}).waitFor();
+   await seek(423);assert.match(await read('#cycleBar'),/整组禁做/);
+   await p.goto(base+'?date=2026-12-28&focus=000158&at=10:27:15');await tick(1300);
+   await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-25'}).waitFor();
+   assert.equal(await read('#moment'),'10:27:15');
+   assert.match(await read('#phaseState'),/回流启动[\s\S]*1\/3 只高于昨收/);
+   assert.doesNotMatch(await read('#phaseState'),/强回流/);
+   if(process.env.RADAR_SHOTS)await $('#mainchart').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-1228.png')});
+   await click('#historyButton');
+   assert.match(await read('[data-day="2026-12-28"][data-source="cloud"]'),/复盘股 29 只 · 分笔 29 · 仅分钟 0 · 缺行情 0/);
    if(process.env.RADAR_SHOTS)await $('#historyDialog').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-history.png')});
    assert.deepEqual(errors,[]);
    console.log('Rendered launch, split, return, lock, latency, outlier, dated quantum retreat and responsive checks passed.')

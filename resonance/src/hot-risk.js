@@ -1,12 +1,13 @@
 // Evaluate the fixed morning roster using only the current and prior samples.
 const HotRisk=(()=>{
  const num=Number.isFinite,epsilon=1e-9;
- function compile(market,clock,stocks){
+ function compile(market,clock,stocks,asof=''){
   const roster=[...new Map(stocks.map(s=>[s.code,s])).values()];
   const events=[],states=[],memory=new Map(roster.map(s=>[s.code,{deep:false,floor:false,seen:false}]));
   const bySlot=new Map();
   for(const e of market.events||[]){
-   if(!memory.has(e.c)||!['跌停','再跌停','撬板'].includes(e.kind)||e.i>market.end)continue;
+   if(!memory.has(e.c)||!['跌停','再跌停','撬板'].includes(e.kind)||e.i>market.end||
+      asof&&clock.seconds(e.time||clock.times[e.i])<asof)continue;
    if(!bySlot.has(e.i))bySlot.set(e.i,[]);
    bySlot.get(e.i).push(e)
   }
@@ -14,6 +15,8 @@ const HotRisk=(()=>{
   const note=(s,i,kind,change,reason,time)=>({hot:true,c:s?.code||'',name:s?.name||'',rank:s?.rank??null,i,
    time:time||clock.times[i],kind,change,reason,source:'同花顺人气前30 · '+reason});
   for(let i=0;i<=market.end;i++){
+   // The group cannot have signalled before its constituents were known.
+   if(asof&&clock.seconds(clock.times[i])<asof)continue;
    const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],collective:null};
    const at=bySlot.get(i)||[],board=new Map();
    // Preserve verified seal/open/reseal changes even within one chart bucket.
@@ -71,7 +74,7 @@ const HotRisk=(()=>{
    if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
    else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20)&&
      snapshot.deep.length+missingDeep<6&&snapshot.floors.length+missingFloors<3)collectiveOn=false;
-   states.push(snapshot)
+   states[i]=snapshot
   }
   events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||
    Number(b.kind==='集体负反馈')-Number(a.kind==='集体负反馈')||(a.rank??0)-(b.rank??0));

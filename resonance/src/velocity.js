@@ -138,10 +138,10 @@ const Velocity=(()=>{
    }
    for(const r of ranked){
      if(!stocks.has(r.code))stocks.set(r.code,{row:hotRow(r.code),j:3});
-     Object.assign(stocks.get(r.code),{hot:true,rank:r.rank})
+     Object.assign(stocks.get(r.code),{hot:true,rank:r.rank,captured:r.captured})
    }
    const latest=session.asof>market.latest?session.asof:market.latest;
-   for(const [code,{row,first,...meta}] of stocks){
+   for(const [code,{row,first,captured,...meta}] of stocks){
      if(!row)continue;
      const line=session.lines[code]||{};
      let tape;
@@ -152,7 +152,17 @@ const Velocity=(()=>{
      }
      const result=scan(row,line,clock,market.end,latest,meta.hot||meta.planLabel?0:first,tape);
      rates.set(code,result.rates);
-     for(const e of result.events)events.push({...e,...meta,inTheme:first!=null&&e.i>=first})
+     for(const e of result.events){
+       const inTheme=first!=null&&e.i>=first;
+       if(captured&&clock.seconds(e.time)<captured){
+         // A late ranking cannot retroactively create a speed alert.
+         // A concurrent position or theme keeps its own notification.
+         if(inTheme||meta.planLabel){
+           const {rank,hot,...independent}=meta;
+           events.push({...e,...independent,inTheme})
+         }
+       }else events.push({...e,...meta,inTheme})
+     }
    }
    return {rates,events}
  }

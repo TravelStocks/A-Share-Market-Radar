@@ -14,6 +14,16 @@ const scan=(line,clock=Ten,last='15:00:00',first=0)=>Velocity.scan(row,line,cloc
 const kinds=result=>Array.from(result.events,e=>e.kind);
 const rush=frames([['09:30:03',10.5],['09:30:13',10.29],['09:30:23',10.1],['09:30:34',10.3]]);
 const x=scan(rush);
+{
+ const code=row.code,market={end:4,latest:'09:30:40',byCode:new Map([[code,row]])};
+ const session={day:'2026-12-28',lines:{[code]:rush}},ranked=[{code,rank:1,captured:'09:30:24'}];
+ const check=plans=>Velocity.compile([],market,session,Ten,plans,ranked,()=>row).events;
+ const hot=check(new Map());
+ assert.equal(hot.length,1);assert.equal(hot[0].time,'09:30:34');assert(hot[0].hot);
+ const shared=check(new Map([[code,{planLabel:'持仓处理计划'}]]));
+ assert.equal(shared.length,2);assert.equal(shared[0].planLabel,'持仓处理计划');
+ assert(!shared[0].hot&&!shared[0].rank&&shared[1].hot);
+}
 assert.deepEqual(kinds(x),['快速下杀','快速拉升'],'cooldown, then immediate reversal');
 assert.equal(x.events[0].time,'09:30:13');
 assert.equal(x.events[0].span,10);

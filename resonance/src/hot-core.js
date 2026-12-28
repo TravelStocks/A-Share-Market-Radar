@@ -10,12 +10,18 @@ const HotCore=(()=>{
  }
  function schedule(){
    clearTimeout(timer);
-   if(historical)return;
    const now=new Date(Date.now()+28800000);
    let next=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),9,15)-now.getTime();
    if(next<=0)next+=86400000;
-   if(!snapshot)next=Math.min(next,60000);
-   timer=setTimeout(()=>sync(true),next+50)
+   if(!historical&&!snapshot)next=Math.min(next,60000);
+   timer=setTimeout(async()=>{
+     if(!historical)return sync(true);
+     // Keep the day's local roster even when reviewing another date.
+     // Never attach it to the displayed archive.
+     const current=Model.clock();
+     if(current.hm>='09:15'&&current.hm<'09:30')await HotSource.load(current.day,false);
+     if(historical)schedule()
+   },next+50)
  }
  function sync(force=false){
    if(!s)return;
@@ -27,7 +33,7 @@ const HotCore=(()=>{
    const stored=HotSource.valid(s.hot,day)?s.hot:null;
    if(!historical&&hadRoster)refreshWatched();
    draw();
-   Promise.resolve(stored||HotSource.load(day,!!historical)).then(data=>{
+   HotSource.load(day,!!historical,stored).then(data=>{
      if(ticket!==serial)return;
      snapshot=data;loading=false;schedule();
      if(!data){draw();return}
@@ -50,12 +56,13 @@ const HotCore=(()=>{
    if(!snapshot||snapshot.day!==s.day)return;
    if(!historical)s.hot=snapshot;
    market=timeline.compile(s,false,false,historical?historical.tape:TRADE_TAPE,[{title,stocks:snapshot.stocks}]);
-   records=HotRisk.compile(market,timeline,snapshot.stocks)
+   records=HotRisk.compile(market,timeline,snapshot.stocks,snapshot.asof)
  }
  function live(){
    if(!records)return [];
    const now=Model.clock(),opening=preopen===s.day&&max===0&&now.hm<='09:30';
    const last=previous||(opening?{day:s.day,step:timeline.step,i:-1}:null),current=records.states[max];
+   if(!current)return [];
    preopen='';
    previous={day:s.day,step:timeline.step,i:max,state:current};
    if(!last||last.day!==s.day||last.step!==timeline.step||last.i>max)return [];
@@ -67,15 +74,15 @@ const HotCore=(()=>{
    }).map(e=>({...e,time:e.time===times[max]?(max===0&&now.time<'09:30:00'?now.time:timeLabel(max)):e.time}))
  }
  function draw(){
-   const state=records?.states[top],stocks=snapshot?.stocks||[];
-   const later=historical&&snapshot&&snapshot.asof>Three.seconds(timeLabel(top));
-   const stamp=snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+(later?' 补采榜':' 采集'):
+   const later=!!(snapshot&&(historical||seek!=null)&&snapshot.asof>Three.seconds(timeLabel(top)));
+   const state=later?null:records?.states[top],stocks=later?[]:snapshot?.stocks||[];
+   const stamp=snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+(snapshot.asof>='09:16:00'?' 补采榜':' 采集'):
      loading?'读取榜单…':historical?'当日无榜单':'暂未取到榜单';
    $('hotStamp').textContent=stamp;
    $('hotToggle').title=snapshot?snapshot.day+' '+snapshot.asof+' 北京时间采集，每天 09:15 更新':'每天北京时间 09:15 更新';
    $('hotCore').classList.toggle('hotAlarm',!!state?.collective);
    const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
-   const empty=snapshot?'等待同日行情':loading?'':'点击重试';
+   const empty=later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
    set('hotSummary',state?
      (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':'')+
      '<b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b>'+
@@ -83,8 +90,8 @@ const HotCore=(()=>{
      chip('深水',state.deep.length,'deepCount')+chip('跌停',state.floors.length,'floorCount')+
      '<small>'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
    if($('hotDetails').hidden)return;
-   $('hotInfo').textContent=!snapshot?'仅使用对应日期的榜单':[
-     state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，回放可能含事后信息':'按采集名次排列，深水含跌停'
+   $('hotInfo').textContent=later?'本次榜单采集晚于回放时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':[
+     state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
    ].filter(Boolean).join(' · ');
    set('hotStocks',stocks.map(r=>{
      const series=market?.byCode.get(r.code),value=series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
@@ -92,7 +99,7 @@ const HotCore=(()=>{
        '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong><small>'+r.code+'</small>'+
        '<span>'+(floor?'跌停':deep?'深水':'')+'</span><b class="num '+sign(value)+'">'+(num(value)?pct(value):'—')+'</b></button>'
    }).join(''));
-   const log=(records?.events||[]).map((e,i)=>({...e,id:i})).filter(e=>e.i<=top).reverse();
+   const log=(later?[]:records?.events||[]).map((e,i)=>({...e,id:i})).filter(e=>e.i<=top).reverse();
    set('hotLog',log.length?'<b>预警回放</b>'+log.map(e=>'<button data-hot-event="'+e.id+'" title="'+esc(e.reason)+'">'+esc(e.time)+'　'+esc(e.name)+' · '+e.kind+'</button>').join(''):'')
  }
  function select(d){
@@ -107,6 +114,6 @@ const HotCore=(()=>{
    $('mainchart').scrollIntoView({block:'nearest'})
  }
  return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
-   get ranked(){return market?snapshot.stocks:[]},
+   get ranked(){return market?snapshot.stocks.map(r=>({...r,captured:snapshot.asof})):[]},
    focus:code=>market?.memberships.get(code)?.[3],at:i=>records?.events.filter(e=>e.i===i)||[]}
 })();

@@ -16,12 +16,14 @@ function sample(line,rows,offset){
  for(let i=0;i<=Three.last;i++){
    const delay=i===0||i===Three.mid+1||i===Three.mid||i===Three.last?0:offset;
    const t=Three.at(i)-delay;
+   if(i===Three.mid+1)p=null;
    while(k<rows.length&&rows[k][0]<=t){
      p=rows[k++][1];lo=Math.min(lo,p);hi=Math.max(hi,p)
    }
    if(i===Three.last){
      p=line.p[241];lo=Math.min(lo,p);hi=Math.max(hi,p)
    }
+   if(!(p>0))continue;
    out.frames3[i]=p;out.delays3[i]=delay;
    if(down&&lo===down)out.downSeenAt??=Three.hms(t);
    if(up&&hi===up)out.upSeenAt??=Three.hms(t)
@@ -35,6 +37,7 @@ function verifyCore(result,g,c,line,m){
  let active=false,closed=false,seen=false;
  const segment=[],expected=[];
  for(let i=0;i<=Three.last;i++){
+   if(!(line.frames3[i]>0)){segment.length=0;continue}
    const t=Three.at(i)-line.delays3[i],price=Math.round(100*line.frames3[i]),floor=price===down;
    const state=g.states[i].checks.find(r=>r.code===c);
    if(floor!==closed){
@@ -181,8 +184,9 @@ function audit(entry){
        failures.push({day,offset,...hit})
    }
    result.phases=phases.events.map(e=>[e.theme,e.kind,e.time]);
-   if(day==='2026-12-22'||day==='2026-12-25'){
+   if(['2026-12-22','2026-12-25','2026-12-28'].includes(day)){
      const expected=day==='2026-12-22'?[['集体退潮','09:32:03','量子科技']]:
+       day==='2026-12-28'?[['集体退潮','09:35:39','量子科技与网络安全'],['回流启动','10:27:15','华为算力']]:
        [['核心回落','09:34:51','华为算力'],['回流启动','09:49:48','华为算力'],['强回流','09:50:06','华为算力'],
         ['题材分歧','09:50:39','华为算力'],['核心回落','09:51:48','华为算力'],['题材分歧','09:53:18','华为算力']];
      for(const [kind,time,theme] of expected){
@@ -190,13 +194,17 @@ function audit(entry){
          Three.toSec(e.time)-Three.toSec(time)===(3-offset)%3);
        (result.cases??=[]).push([kind,found?.time||'未检出']);
        if(!found)failures.push({day,offset,theme,kind,time});
-       if(found&&kind==='强回流')assert.deepEqual(new Set(found.leaders.map(r=>r.code)),new Set(['000158','002261','600410']))
+       if(found&&['回流启动','强回流'].includes(kind))assert.deepEqual(new Set(found.leaders.map(r=>r.code)),new Set(['000158','002261','600410']))
      }
    }
    summary.push(result)
  }
 }
-for(const item of load('../history/index.json'))audit(item);
+for(const item of load('../history/index.json')){
+ audit(item);
+ if(item.review?.ten>0||Object.values(item.focus||{}).includes('tape')&&pub[item.prevDay])
+   assert.deepEqual(summary.filter(x=>x.day===item.day).map(x=>x.offset),[0,1,2],item.day)
+}
 for(const r of summary)console.log(r.day,r.offset,'verified',r.tested+'/'+r.eligible,'floor / retouch / open / repair',
   [r.firsts,r.retouches,r.breaks,r.repairs].join('/'),'full',r.full,'partial',r.partial,
   'lag',r.hits.map(x=>x.lag).join(','),'cases',JSON.stringify(r.cases||[]));

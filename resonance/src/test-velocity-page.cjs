@@ -23,7 +23,9 @@ const html=read('index.html'),hot=JSON.parse(read('hot/2026-12-22.json'));
       minute:async code=>({day,code,prev:10,points:[['09:30',10],['09:59',code==='002268'?10.4:10],['10:00',code==='002268'?10.4:10]]})
     };
     Object.defineProperty(window,'Feeds',{get:()=>feeds,set:()=>{}})
-  },hot);
+  // The original list was captured after the close. Here we exercise
+  // a synthetic overlap with a roster already known before the open.
+  },{...hot,asof:'09:15:00',captureMode:'simulation'});
   const $=s=>p.locator(s),click=s=>$(s).click(),tick=t=>p.clock.runFor(t);
   const move=async prices=>{await p.evaluate(v=>Object.assign(window.prices,v),prices);await tick(3000)};
   const snap=async (el,name)=>{if(process.env.RADAR_SHOTS)await $(el).screenshot({path:path.join(process.env.RADAR_SHOTS,'velocity-'+name+'.png'),animations:'disabled'})};

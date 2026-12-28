@@ -30,7 +30,8 @@ def normalize(payload, now, server_date, age=0, initial=False):
         raise ValueError('Stock identity is invalid')
     return dict(day=now.date().isoformat(), asof=now.strftime('%H:%M:%S'),
                 fetchedAt=now.isoformat(timespec='seconds'), sourceDate=stamp.isoformat(timespec='seconds'),
-                timeBasis='captured', captureMode='initial' if initial else 'morning',
+                timeBasis='captured', captureMode='initial' if initial else (
+                    'morning' if now.strftime('%H:%M') == '09:15' else 'supplement'),
                 provider='同花顺', rankingType='day', source=URL, stocks=stocks)
 
 
