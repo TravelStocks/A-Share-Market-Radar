@@ -5,7 +5,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const pending=new Set(),lastFetch=new Map(),preferred=new Set(),tradeFetch=new Map();
  let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
  const quoteInterval=Three.step*1000;
- const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0});
+ const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0,retryUntil:0});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
  let protectedDay='',protectedCodes=[],coreCodes=[],inspectDay='',inspectCodes=[];
@@ -25,7 +25,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(typeof localArchive!=='undefined')localArchive.save(s).then(ok=>{archiveError=!ok})
  }
  const elapsed=()=>typeof performance!=='undefined'?performance.now():Date.now();
- let paintJob,paintAt=0,paintPending=0,probeUntil=0,retryUntil=0;
+ let paintJob,paintAt=0,paintPending=0,probeUntil=0;
  function schedule(priorityQuote=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
@@ -39,7 +39,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // Give an urgent line two frames before a full-day chart rebuild.
      // Bound this wait even in throttled or minimized windows.
      const at=elapsed();
-     if(at<paintPending||at<retryUntil||probing.size&&at<probeUntil){paintJob=setTimeout(draw,16);return}
+     if(at<paintPending||at<priority.retryUntil||at<following.retryUntil||probing.size&&at<probeUntil){
+       paintJob=setTimeout(draw,16);return
+     }
      paintJob=0;if(!paused)show(s)
    };
    paintJob=setTimeout(draw,overdue?0:delay)
@@ -397,8 +399,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  // After a missed priority request, a replacement snapshot may already be
  // past a brief split or floor. In parallel, ask for actual prints on at
- // most three chart names and two additional holdings/plans. Accept only the bounded hole between
+ // most three monitored names and two additional holdings/plans. Accept only the bounded hole between
  // two valid quotes. Do not change quote time or fabricate flat samples.
+ const repairing=new Set();
  function recoverPrints(missing,day){
    if(!Feeds.recent||day!==s.day||!clock().active)return;
    const current=s,id=epoch,selected=new Set(missing);
@@ -408,21 +411,31 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      return base>=34200&&(base<41400||base>=46800&&base<53820)&&age>=Three.step&&age<=12
    };
    const verifying=inspectDay===day?inspectCodes.filter(eligible):[];
-   const codes=[...new Set([...verifying,...urgentCodes().filter(c=>preferred.has(c)&&eligible(c))])].slice(0,3);
+   // A missed off-chart core can be the first limit-down of the day.
+   // Fill unused slots even if it had no running wave or selected chart.
+   const cores=protectedDay===day?coreCodes.filter(eligible):[];
+   const codes=[...new Set([...verifying,...urgentCodes().filter(c=>preferred.has(c)&&eligible(c)),...cores])].slice(0,3);
    if(protectedDay===day)codes.push(...protectedCodes.filter(c=>!codes.includes(c)&&eligible(c)).slice(0,2));
-   if(!codes.length)return;
-   const start=Date.now(),before=new Map(verifying.map(c=>[c,current.lines[c].tick]));
+   // Share the five replacement lookups across both review lanes. An
+   // unassigned stock still goes through normal interval verification.
+   const assigned=new Set(codes.filter(c=>!repairing.has(c)).slice(0,5-repairing.size));
+   if(!assigned.size)return;
+   const start=Date.now(),before=new Map(verifying.filter(c=>assigned.has(c)).map(c=>[c,current.lines[c].tick]));
+   const ready=new Map();
    let pendingSave=false;
-   const tasks=codes.map(async c=>{
+   const tasks=[...assigned].map(async c=>{
      const l=current.lines[c],from=l.time;
+     repairing.add(c);
      try{
        if(start<probePause)return;
        const trades=await Feeds.recent(c,day);
        if(trades.day!==day||trades.code!==c||Date.now()-start>4500||!Array.isArray(trades.points))return;
-       return {c,l,from,trades,received:Date.now()}
+       const row={c,l,from,trades,received:Date.now(),until:clock().time};
+       ready.set(c,row);
+       return row
      }catch(e){
        if(current===s&&epoch===id&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
-     }
+     }finally{if(epoch===id&&s===current)repairing.delete(c)}
    });
    const valid=()=>!paused&&epoch===id&&current===s&&s.day===day&&day===clock().day;
    let delivered=false;
@@ -432,7 +445,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!valid())return;
      // Freeze the replacement boundary even if a newer poll arrives before
      // the prints. One slow peer must not hold other repairs in the queue.
-     const ends=new Map(codes.map(c=>[c,current.lines[c]?.time])),at=Date.now();
+     const ends=new Map([...assigned].map(c=>[c,current.lines[c]?.time])),at=Date.now();
      for(const [c,prev] of before)trackGap(c,current.lines[c],prev,current.lines[c].tick);
      for(const task of tasks)task.then(x=>{
        if(!valid()||!x)return;
@@ -447,7 +460,22 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        }
      })
    };
-   return finish
+   // A stalled request may cross the next quote boundary. If the trade
+   // page has already arrived, show the known seal time on the first
+   // warning. Never delay a warning to wait for it or backdate a quote.
+   function seal(c,l,prior,q){
+     const page=ready.get(c);
+     if(!page||page.l!==l||!valid()||prior?.time!==page.from||!(q.down>0&&prior.price>q.down)||
+       !eq(q.price,q.down)||Three.toSec(q.time)-Three.toSec(page.from)>12||
+       page.from<'13:00:00'&&q.time>'11:30:00'||page.trades.complete!==true)return;
+     const end=page.until<q.time?page.until:q.time;
+     const rows=prints(l,page.trades.points,page.from,end,true);
+     const hit=rows.find(([t,p])=>t<q.time&&eq(p,q.down));
+     if(!hit||page.trades.points.some(([t,p])=>t>=hit[0]&&t<=q.time&&
+       (!eq(p,q.down)||conflicts(l,t,p))))return;
+     return hit[0]
+   }
+   return {assigned,finish,seal}
  }
  // A changed daily extreme can justify a lookup, never a timestamp.
  // Compare two valid snapshots. The closing price alone already handles
@@ -465,7 +493,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const deferred=new Map(),offsetHints=new Map();
  function clearDeferred(){
    for(const job of deferred.values())clearTimeout(job.timer);
-   deferred.clear();offsetHints.clear();retryUntil=0
+   deferred.clear();offsetHints.clear();repairing.clear();priority.retryUntil=following.retryUntil=0
  }
  // Fast quotes can arrive just before the cell closes. Look up the
  // actual executions once the boundary has passed. A timer alone cannot
@@ -522,7 +550,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        atClose(day,c,l,from,to,{wave,impulse},close);
        continue
      }
-     probe(day,c,l,from,to,{wave,floor,impulse})
+     probe(day,c,l,from,to,{wave,floor,impulse,turn:turns.has(c)})
    }
    // An almost flat stock one tick above its floor has no volatility
    // trigger. Reserve the risk slots for holdings, plans and then cores.
@@ -562,6 +590,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    waiting.set(c,{day,c,l,from,to,options,source,queued:Date.now()});
    queueDrain()
  }
+ // A fresh extreme on a rallying core is a risk check too. Use a risk
+ // slot, but keep the wave flag for full continuity verification.
+ const ordinaryCheck=options=>!options.turn&&(options.wave||options.split);
  function queueDrain(){
    if(drainScheduled||!waiting.size)return;
    drainScheduled=true;
@@ -576,7 +607,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
           now-job.queued>2200||now<(probeAfter.get(c)||0)){
          waiting.delete(c);continue
        }
-       if(job.options.wave||job.options.split)waves.push(job);
+       if(ordinaryCheck(job.options))waves.push(job);
        else risk.push(job)
      }
      // Repeated lows outside the core and portfolio must never consume
@@ -602,7 +633,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const id=epoch,current=s,start=Date.now();
      const close=Three.hms(Three.at(Three.index(to,true)));
      const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
-     if(wave||split)waveProbes.add(c);
+     if(ordinaryCheck(options))waveProbes.add(c);
      probing.add(c);probeAfter.set(c,start+2000);tradeFetch.set(day+c,start);
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
@@ -651,6 +682,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      while(!paused&&epoch===id&&s===current&&queue.length){
        const c=queue.shift(),l=current.lines[c];
        if(!wanted(c)||!preferred.has(c)&&!watched.has(c))continue;
+        // This slow queue was prepared before any later priority lookups.
+        // Do not race a second page for the very same stock into the next
+        // 3 s cell while its current interval is being verified.
+        if(probing.has(c)||repairing.has(c)||(tradeFetch.get(day+c)||0)>=now)continue;
        tradeFetch.set(day+c,Date.now());
        try{
          const trades=await Feeds.recent(c,day);
@@ -745,7 +780,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        r.verifiedAt=Date.now();
      }
  }
- function putQuotes(map,prior){
+ function putQuotes(map,prior,repair){
    let maxTime='';
    const now=clock(),live=now.active&&s.day===now.day;
    const ups=new Map(s.up.map(r=>[r.code,r])),downs=new Map(s.down.map(r=>[r.code,r])),market=marketCodes();
@@ -821,7 +856,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(onSample&&changed&&isRecent&&q.time<='15:00:00'){
        if(maxTime>s.stamp)s.stamp=maxTime;
        try{
-         if(onSample(s,c,q)===true)waitForPaint()
+         if(onSample(s,c,q,repair?.seal(c,l,priorTick,q))===true)waitForPaint()
        }catch(e){sampleErrorUntil=Date.now()+15000;console.warn('即时信号处理失败',e)}
      }
    }
@@ -926,7 +961,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const valid=()=>!paused&&group.reading===task&&day>=s.day;
    lastPoll=begin;
    let streamed=false;
-   function deliver(q){
+   function deliver(q,replacement=false){
      if(!valid())return;
      streamed=true;
      if(day!==s.day){
@@ -939,18 +974,21 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
      // The 80-symbol boundary controls transport only. A core in a
      // subsequent batch must establish the same continuity as the first.
-     const before=automatic&&fast&&Feeds.recent&&!retried?
-       new Map(Object.keys(q).map(c=>[c,s.lines[c]?.tick])):null;
-     putQuotes(q,prior);
-     if(before)checkIntervals(before,day);
+     const before=automatic&&fast&&Feeds.recent?
+       new Map(Object.keys(q).filter(c=>!replacement||!repair?.assigned.has(c)).map(c=>[c,s.lines[c]?.tick])):null;
+     putQuotes(q,prior,replacement?repair:null);
+     // Finish against this batch, not the end of an arbitrarily long
+     // roster. Later original batches must still check their own gaps.
+     if(replacement){repair?.finish();group.retryUntil=0}
+     if(before?.size)checkIntervals(before,day);
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
-     if(automatic)schedule(group===priority)
+     if(automatic)schedule(fast)
    }
-   // Protect a fast priority lane against a single hung packet. After
+   // Protect both review lanes against a single hung packet. After
    // a sub-600ms reply leave room for recovery within this poll. Two
    // consecutive fast replies allow more margin for layout on large days.
-   const armed=group===priority&&automatic&&begin>=group.retryAfter;
-   let retried=false,finishRepair,arrived;
+   const armed=fast&&automatic&&begin>=group.retryAfter;
+   let retried=false,repair,arrived;
    const recovery=armed?{
      timeout:group.quick>=2?850:group.quick?1100:4800,
      arrived(){arrived=Date.now()},
@@ -960,8 +998,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        retried=true;group.quick=0;group.retryAfter=ms+12000;
        // A fast partial batch and its retry often arrive one frame
        // apart. Don't block the retry on a full-day chart computation.
-       retryUntil=elapsed()+Math.min(220,remaining);
-       finishRepair=recoverPrints(missing,day);
+       group.retryUntil=elapsed()+Math.min(220,remaining);
+       repair=recoverPrints(missing,day);
        return remaining
      }
    }:null;
@@ -970,8 +1008,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // Adapters predating the streaming callback return one aggregate.
      if(!streamed)deliver(q);
      const missing=list.filter(c=>watched.has(c)&&!q[c]).length;
-     if(group===priority)group.quick=!retried&&Object.keys(q).length&&(arrived??Date.now())-begin<=600?group.quick+1:0;
-     if(finishRepair)void finishRepair();
+     if(fast)group.quick=!retried&&Object.keys(q).length&&(arrived??Date.now())-begin<=600?group.quick+1:0;
+     repair?.finish();
      group.errors=[];
      if(Object.keys(q).length<list.length)group.errors.push('同日报价 '+Object.keys(q).length+'/'+list.length);
      if(missing)group.errors.push('监测名单中 '+missing+' 只暂缺同日报价');
@@ -979,7 +1017,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(automatic&&day===s.day)save()
    }).catch(()=>{if(valid()){group.quick=0;group.errors=['同日报价暂缺']}}).finally(()=>{
      if(!valid())return;
-     if(group===priority)retryUntil=0;
+     group.retryUntil=0;
      group.reading=null;group.codes.clear();
      const now=clock();
      if(now.active&&day===now.day){

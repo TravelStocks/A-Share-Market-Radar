@@ -82,12 +82,20 @@ const RiskWatch=(()=>{
      const held=prior?.day===day&&prior.unverified.has(key);
      const expired=Three.toSec(market.latest)-Three.toSec(since)>20;
      if(!held&&expired)continue;
-     if(!expired&&checking(day,flows.groups.get(area).cores,since)===false)continue;
+     const {states}=phases.groups.get(area),cores=flows.groups.get(area).cores;
+     // A peer's trade page can advance the market into the next cell
+     // before this group's next observation. Do not consume an undelivered
+     // confirmation when it has no current state to display. Carry only
+     // that exact candidate for one cell, never through a reversal.
+     const waitingCell=ongoing&&event.i===market.end-1&&!states[market.end]&&
+       !prior.seen.has(stamp(event))&&cores.some(r=>r.bucket[market.end]<=Three.toSec(since));
+     if(!expired&&checking(day,cores,since)===false&&!waitingCell)continue;
      // Corrections and backfills need proof too. Only an originally
      // live candidate can become a new notification on release.
      if(ongoing&&(prior.releasable.has(key)||RiskLink.fresh(event,market,prior,times)))releasable.add(key);
      unverified.add(key);
-     const {states}=phases.groups.get(area);
+     if(waitingCell)states[market.end]={kind:'行情待核',leaders:event.leaders,since,
+       reason:'等待核心股下一轮报价，暂缓确认走强'};
      if(states[market.end]?.since===since)verifying.set(area,since);
      for(let i=event.i;i<=market.end&&states[i]?.since===since&&states[i].kind==='强回流';i++)
        states[i]={kind:'行情待核',leaders:states[i].leaders,since,

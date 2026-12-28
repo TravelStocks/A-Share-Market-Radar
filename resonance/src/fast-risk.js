@@ -5,6 +5,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
+ const deadline=7000;
  const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
  let saveTimer,visibilityEpoch=0;
  function persist(){
@@ -13,7 +14,7 @@ const FastRisk=(()=>{
    // A tab refresh should not erase slow samples. Keep only anonymous
    // measurements in this tab. Never serialize names, codes or positions.
    const rows=records.map(({time,kind,input,total,observedOnly,missed,via,verified})=>({time,kind,input,total,observedOnly,missed,via,verified}));
-   try{sessionStorage.setItem(cacheKey,JSON.stringify({day,rows}))}catch{}
+   try{sessionStorage.setItem(cacheKey,JSON.stringify({day,deadline,rows}))}catch{}
  }
  function queueSave(){if(!saveTimer)saveTimer=setTimeout(persist,250)}
  function suspend(){visibilityEpoch++;pending.clear();earlyLocks.clear();pruneBurst(()=>true)}
@@ -69,7 +70,9 @@ const FastRisk=(()=>{
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
        records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
-         missed:r.missed===true,via,verified:r.verified===true&&r.input!=null})
+         // A prior five-second timeout alone cannot prove a seven-second
+         // miss. Actual arrival and paint times remain usable across versions.
+         missed:r.missed===true&&prior.deadline===deadline,via,verified:r.verified===true&&r.input!=null})
      }
    }catch{}
    clearTimeout(expires);$('fastLine').hidden=true
@@ -152,11 +155,11 @@ const FastRisk=(()=>{
    const decisionVisible=()=>decision&&visible(decision)&&decision.textContent.includes(name)&&
      decision.textContent.includes('当日禁做');
    const enabled=()=>!!line||!!decision||$('largeAlerts').getAttribute('aria-pressed')!=='false';
-   if(!observedOnly&&enabled()&&!(r.input>5000)){
+   if(!observedOnly&&enabled()&&!(r.input>deadline)){
      pending.add(r);
      setTimeout(()=>{
        if(pending.delete(r)&&eligible()&&enabled()){r.missed=true;queueSave()}
-     },Math.max(0,5001-age))
+     },Math.max(0,deadline+1-age))
    }
    const phase=$('phaseState');
    const matches=()=>!line&&!event?.c&&theme===name&&phase?.querySelector('b')?.textContent===kind&&
@@ -198,7 +201,7 @@ const FastRisk=(()=>{
    if(e.burst)e.burst[onMount]?.(el,el.querySelector('.burstMetric'));
    if(e.drawdownEvent)e.drawdownEvent[onMount]?.(el,el.querySelector('.drawdownMetric'))
  }
- function sample(session,c,q){
+ function sample(session,c,q,seal){
    if(historical||!members.has(c))return;
    const received=Date.now(),now=Model.clock();
    if(session.day!==now.day||!now.active)return;
@@ -209,6 +212,8 @@ const FastRisk=(()=>{
    quotes.set(c,{...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
    const signal=detect(prev,q);
    if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
+   if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
+     return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
    return display(session,c,q,signal,received)
  }
  function recovered(session,c,time,to,proof){
@@ -251,7 +256,7 @@ const FastRisk=(()=>{
      const g=cycle?.groups.get(area);
      return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
    }):[];
-   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
+   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received-midnight-eventTime*1000;
@@ -275,13 +280,13 @@ const FastRisk=(()=>{
    }));
    if(active.items.length>3)bar.append(' 等 '+active.items.length+' 只');
    bar.hidden=false;
-   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind);
+   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind,received);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
    measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true});
    // An off-chart ban is already visible on the urgent line. Credit
    // only an explicit, visible decision. The later card shares its id.
-   if(locked.length&&!signal.observedOnly&&reviewMode&&seek==null&&age<=5000){
+   if(locked.length&&!signal.observedOnly&&reviewMode&&seek==null&&age<=deadline){
      const notices=[];
      for(const area of locked){
        if(area===theme||cycle.state(area,max)?.lock||rendered.has([area,'','周期禁做',q.time].join('/')))continue;
@@ -298,7 +303,7 @@ const FastRisk=(()=>{
        type:'watch',rate:signal.rate,span:signal.span,reason,source:reason,drop:signal.observedOnly||signal.verified&&!signal.later?null:-size,
        fast:true,hot:!!rank,rank,observedOnly:!!signal.observedOnly};
      journal.push(e);
-     if(age<=5000&&!signal.quiet)alertSound.notify([e]);
+     if(age<=deadline&&!signal.quiet)alertSound.notify([e]);
    }
    return true
  }
@@ -352,17 +357,18 @@ const FastRisk=(()=>{
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
-   const met=valid.filter(r=>r.total<=5000&&!(r.input>5000)).length;
-   const unseenLate=records.filter(r=>!r.observedOnly&&r.input>5000&&r.total==null).length;
-   const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>5000)&&r.total==null).length;
+   const within5=valid.filter(r=>r.total<=5000&&!(r.input>5000)).length;
+   const met=valid.filter(r=>r.total<=deadline&&!(r.input>deadline)).length;
+   const unseenLate=records.filter(r=>!r.observedOnly&&r.input>deadline&&r.total==null).length;
+   const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>deadline)&&r.total==null).length;
    const count=valid.length+unseenLate+missed,missing=records.length-count;
    const totals=valid.map(r=>r.total).sort((a,b)=>a-b);
    const p95=totals[Math.ceil(totals.length*.95)-1]??null;
-   const lateInput=valid.filter(r=>r.input>5000).length+unseenLate;
-   const latePaint=valid.filter(r=>r.total>5000&&r.input!=null&&r.input<=5000).length;
-   const text=[count?'5 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
+   const lateInput=valid.filter(r=>r.input>deadline).length+unseenLate;
+   const latePaint=valid.filter(r=>r.total>deadline&&r.input!=null&&r.input<=deadline).length;
+   const text=[count?'7 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
+   return {rows:records,met,within5,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
  function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
- return {configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
 })();

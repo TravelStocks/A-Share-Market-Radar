@@ -112,7 +112,9 @@ const RiskStats=(()=>{
  function valid(r){
    return !!r&&r.closed===true&&r.asof==='15:00:00'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&
      Number.isFinite(Date.parse(r.day))&&new Date(r.day).toISOString().startsWith(r.day)&&
-     (r.latency==null||[r.latency.met,r.latency.count,r.latency.missing].every(count)&&r.latency.met<=r.latency.count)&&
+     (r.latency==null||[r.latency.met,r.latency.count,r.latency.missing].every(count)&&r.latency.met<=r.latency.count&&
+       (r.latency.deadline==null&&r.latency.within5==null||
+        r.latency.deadline===7000&&count(r.latency.within5)&&r.latency.within5<=r.latency.met))&&
      [r.total,r.unique,r.duplicates,r.missing,r.pending,r.short,r.gaps,r.unpriced,
        r.lead?.n,r.lead?.hits,r.fake?.n,r.fake?.hits].every(count)&&metric(r.lead.avg)&&
      Array.isArray(r.windows)&&r.windows.length===3&&r.windows.every((w,i)=>w?.minutes===spans[i]&&

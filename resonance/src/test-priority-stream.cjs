@@ -74,8 +74,8 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  const stream=marketStream(seed,s=>{
    paints.push({at:now,price:s.lines[leader]?.tick?.price});
    if(s.asof)onPaint?.(s,stream,now)
- },()=>{},()=>{},(s,c,q)=>{
-   observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev});
+ },()=>{},()=>{},(s,c,q,seal)=>{
+   observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev,...(seal?{seal}:{})});
    return !!frameMs&&c===leader&&q.price===q.down
  },(s,c,time)=>recovered.push({day:s.day,c,time}));
  stream.urgent(rows.map(r=>r.code));stream.watch(rows);stream.start();

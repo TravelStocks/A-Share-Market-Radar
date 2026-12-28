@@ -89,7 +89,8 @@ async function exercise(browser,correction){
    await click('#feedStatus');
    const log=await read('#reportContent');
    assert.match(log,/常山北明 · 跌停（到达 3.65 秒）\s*3\.\d+ 秒/);
-   console.log('Synthetic browser latency',log.split('\n').filter(x=>x.includes('常山北明')||x.includes('3.6')||x.includes('5 秒内')).slice(0,6));
+   assert.match(log,/7 秒内 [0-9]+\/[0-9]+/);
+   console.log('Synthetic browser latency',log.split('\n').filter(x=>x.includes('常山北明')||x.includes('3.6')||x.includes('7 秒内')).slice(0,6));
    await click('#closeReport');
    await change(high);await tick(68500);
    assert.match(await read('#cycleBar'),/整组禁做/);
@@ -104,7 +105,8 @@ async function exercise(browser,correction){
    await tick(6350);assert.match(await read('#fastLine'),/迟到报价/);
    assert.equal(await $('#riskList [data-kind="逼近跌停"][data-stock="002261"]').count(),1);
    await click('#feedStatus');assert.match(await read('#reportContent'),/拓维信息 · 逼近跌停（到达 6.00 秒）\s*6\.\d+ 秒/);
-   assert.match(await read('#reportContent'),/到达已超时 [1-9]/);
+   assert.match(await read('#reportContent'),/超过 5 秒至 7 秒 [1-9]/);
+   assert.doesNotMatch(await read('#reportContent'),/到达已超时 [1-9]/);
    assert.match(await read('#reportContent'),/95% 的已测信号用时不超过\s*6\.\d+ 秒/);await click('#closeReport');
    // The current price never hit the floor on a poll. Only an updated
    // day low proves the touch. Do not invent a seal or a five-second hit.
@@ -129,7 +131,7 @@ async function exercise(browser,correction){
    await p.goto(base+'?date=2026-12-22&focus=002467&at=09:32:03');await tick(1100);
    await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
    assert.equal(await read('#moment'),'09:32:03');
-   await click('#feedStatus');assert.doesNotMatch(await read('#reportContent'),/刷新前|5 秒监测/);await click('#closeReport');
+   await click('#feedStatus');assert.doesNotMatch(await read('#reportContent'),/刷新前|信号上屏/);await click('#closeReport');
    assert.match(await read('#archiveSummary'),/前日复盘 2026-12-21/);
    const seek=t=>$('#track').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},t);
    await seek(40);assert.doesNotMatch(await read('#cycleBar'),/两成|＜2成|禁做/);

@@ -27,11 +27,11 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
      window.fire=events=>{FastRisk.announced(events);cards.show(events.map(e=>({...e})))};
    `});
    const stats=()=>p.evaluate(()=>window.stats()),tick=t=>p.clock.runFor(t);
-   // A six-second-old quote cannot meet the target even if a dialog
+   // An eight-second-old quote cannot meet the target even if a dialog
    // makes it impossible to measure the actual render time.
    await p.evaluate(()=>{
      document.querySelector('dialog').showModal();
-     quote(0,3,10);quote(0,4,9);
+     quote(0,1,10);quote(0,2,9);
    });
    await tick(50);
    let r=await stats();
@@ -73,7 +73,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    assert(r.rows.slice(-7).every(x=>x.total>0&&x.total<=5000));
    assert.match(await p.locator('#burstItems').innerText(),/辛 题材退潮/);
    assert.equal(await p.locator('#flashes article').count(),3);
-   await tick(5100);
+   await tick(7100);
    const after=await stats();
    assert.equal(after.missed,3,'hidden before paint, replaced, unconfirmed are not wins');
    assert.equal(after.count,after.met+after.missed+after.unseenLate);
@@ -87,7 +87,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    assert.equal((await stats()).rows.at(-1).missed,true);
    await tick(1100);
    const late=await stats();
-   assert(late.rows.at(-1).total>=6000,'preserve time waiting in queue');
+   assert(late.rows.at(-1).total>=8000,'preserve time waiting in queue');
    assert.equal(late.latePaint,1);
    assert.equal(late.missed,after.missed,'replace one timeout with its eventual paint, no double count');
    await p.evaluate(()=>{
@@ -95,7 +95,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
      document.getElementById('largeAlerts').click();
      fire([{type:'watch',theme:'壬',name:'壬',kind:'题材退潮',time:'09:30:21'}]);
    });
-   await tick(5100);
+   await tick(7100);
    const disabled=await stats();
    assert.equal(disabled.count,late.count,'explicitly disabled alerts remain unmeasured');
    assert.equal(disabled.missing,late.missing+1);
@@ -104,7 +104,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    // must still supply the first confirmed paint, without a second row.
    await p.evaluate(()=>{
      document.getElementById('largeAlerts').click();
-     window.lockEvent={type:'cycle',kind:'周期禁做',theme:'甲',name:'甲',time:'09:30:26',repairedAt:Date.now()};
+     window.lockEvent={type:'cycle',kind:'周期禁做',theme:'甲',name:'甲',time:'09:30:30',repairedAt:Date.now()};
      FastRisk.announced([{...lockEvent,instantLock:true}])
    });
    await tick(100);
@@ -125,16 +125,16 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
      {kind:'触跌停已撬',rank:4,observedOnly:true},null]);
     // The exchange timestamp and this computer's clock can move apart
     // during a system time correction. A late input cannot turn into a win.
-    await p.clock.setSystemTime(new Date('2026-12-25T01:30:36Z'));
+    await p.clock.setSystemTime(new Date('2026-12-25T01:30:38Z'));
     await p.evaluate(()=>{quote(0,29,10);quote(0,30,9)});
     const arrived=await stats();
-    assert.equal(arrived.rows.at(-1).input,6000);
+    assert.equal(arrived.rows.at(-1).input,8000);
     await p.clock.setSystemTime(new Date('2026-12-25T01:30:31Z'));
     await tick(80);
     const corrected=await stats();
     assert.equal(corrected.met,arrived.met);
     assert.equal(corrected.count,arrived.count);
-    assert(corrected.rows.at(-1).total>=6000&&corrected.rows.at(-1).total<6100);
+    assert(corrected.rows.at(-1).total>=8000&&corrected.rows.at(-1).total<8100);
     await p.evaluate(()=>{quote(0,30,10);quote(0,31,9)});
     await p.clock.setSystemTime(new Date('2026-12-25T01:30:50Z'));
     await tick(80);
@@ -163,6 +163,25 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
         {groups:new Map([['甲',{3:rows}]])})
     });
     assert.equal((await stats()).rows.at(-1).input,1250);
+    // Restoring a five-second ledger may use actual durations, but an
+    // old timeout without a paint time does not establish a seven-second miss.
+    for(const legacy of [true,false]){
+      const day=legacy?'2026-12-28':'2026-12-29';
+      await p.clock.setSystemTime(new Date(day+'T01:31:00Z'));
+      const check=await p.evaluate(({day,legacy})=>{
+        s.day=day;
+        const rows=[5000,5001,7000,7001,null].map(total=>({
+          time:'09:30:00',kind:'跌停',input:3000,total,missed:total==null
+        }));
+        Object.defineProperty(window,'sessionStorage',{configurable:true,value:{
+          getItem:()=>JSON.stringify({day,rows,...(legacy?{}:{deadline:7000})}),setItem(){}
+        }});
+        quote(0,60,10);
+        return stats()
+      },{day,legacy});
+      assert.deepEqual([check.within5,check.met,check.count,check.latePaint,check.missed,check.missing],
+        legacy?[1,3,4,1,0,1]:[1,3,5,1,1,0])
+    }
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

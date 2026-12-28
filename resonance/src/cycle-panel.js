@@ -9,12 +9,12 @@ const CyclePanel=(()=>{
    if(!instant.observedOnly)FastRisk.announced([{type:'cycle',kind:'周期禁做',theme:instant.title,
      time:instant.time,focus:instant.code,repairedAt,instantLock:true}])
  }
- function floor(title,code,name,time,observedOnly,kind){
+ function floor(title,code,name,time,observedOnly,kind,received){
    if(historical||!reviewMode||seek!=null||theme!==title||!cycle||cycle.state(title,max)?.lock)return;
    if(instant?.book===cycle&&instant.title===title)return;
    const reason=name+' '+(kind||'跌停')+(observedOnly?'，首触时刻待核':'')+' · 当日禁做，下一交易日重评';
    instant={book:cycle,day:s.day,title,code,name,time,observedOnly,reason};
-   showLock()
+   showLock(received)
  }
  function recover(session,c,time){
    if(!instant||instant.book!==cycle||session!==s||instant.day!==s.day||instant.code!==c||time>=instant.time||

@@ -13,9 +13,9 @@ const PhasePanel=(()=>{
    const r=FastRisk.stats().rows.find(x=>x.kind===row.kind&&x.name===row.theme&&x.time===row.time);
    if(!r)return '<div class="proofTime">本页无匹配的实时上屏记录</div>';
    if(r.observedOnly)return '<div class="proofTime">原始时刻待核，未计上屏用时</div>';
-   const late=r.missed||r.input>5000||r.total>5000;
+   const late=r.missed||r.input>FastRisk.deadline||r.total>FastRisk.deadline;
    const ms=v=>v==null?'未测':(v/1000).toFixed(3)+' 秒';
-   return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 5 秒':'实时记录')+
+   return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 7 秒':'实时记录')+
      (r.verified?'　分笔核实':'')+'　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+
      (r.total!=null&&r.input!=null?'　到达后用时 '+ms(r.total-r.input):'')+'</div>'
  }

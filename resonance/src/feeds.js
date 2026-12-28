@@ -105,7 +105,7 @@
   }
   async function quotes(codes,day,{workers=3,onBatch,recovery}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
-    async function fetchBatch(batch,timeout) {
+    async function fetchBatch(batch,timeout,replacement=false) {
       let body;
       try {body=await read('https://qt.gtimg.cn/q='+batch.join(','),timeout,'gbk')}
       catch(error){
@@ -125,7 +125,7 @@
           up:pos(f[47]),down:pos(f[48]),time};
       }
       Object.assign(out,part);
-      if(onBatch&&Object.keys(part).length)onBatch(part);
+      if(onBatch&&Object.keys(part).length)onBatch(part,replacement);
       return batch.filter(sym=>!seen.has(sym))
     }
     await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
@@ -134,7 +134,7 @@
       // The first request has settled. Valid rows already reached the
       // detector. A single retry can use only the rest of this poll.
       const remaining=recovery.reserve(missing.map(sym=>sym.slice(2)));
-      if(remaining>0)await fetchBatch(missing,remaining)
+      if(remaining>0)await fetchBatch(missing,remaining,true)
     });
     return out;
   }

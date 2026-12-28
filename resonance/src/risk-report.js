@@ -86,16 +86,18 @@ const RiskReport=(()=>{
        const tape=!!historical.tape?.stocks[c]?.length;
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
-   return cover+(historical?'':('<h3>5 秒监测　'+(metrics.text||'等待实时信号')+'</h3>'+
-     '<p>从满足条件的行情时标算到页面连续两帧可见。行情到达用时依赖本机时钟，提交显示后用浏览器计时，已迟到的报价仍计超时。前台开启提醒且超过 5 秒仍未确认显示，计入超时。切到后台、弹窗遮挡或首触时刻不明时另列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
+   return cover+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
+     (metrics.count?line('5 秒内 '+metrics.within5+' 条 · 超过 5 秒至 7 秒 '+(metrics.met-metrics.within5)+' 条',
+       '超过 7 秒 '+(metrics.count-metrics.met)+' 条',metrics.met<metrics.count):'')+
+     '<p>从满足条件的行情时标算到页面连续两帧可见。行情到达用时依赖本机时钟，提交显示后用浏览器计时。到达超过 7 秒，或前台开启提醒且超过 7 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
      (metrics.rows.some(r=>r.verified)?'<p>标有“分笔核实”的信号，到达用时包含等待成交明细的时间。上屏用时从行情触发时刻起算，含到达用时。</p>':'')+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
-     (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>5000):'')+
+     (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>FastRisk.deadline):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
-     (metrics.missed?line('前台超过 5 秒未确认上屏',metrics.missed+' 条',true):'')+
+     (metrics.missed?line('前台超过 7 秒未确认上屏',metrics.missed+' 条',true):'')+
      (metrics.count>metrics.met?line('已知延迟','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint-metrics.missed),true):'')+
      metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':
-       '（'+(r.verified?'分笔核实 · ':'')+'到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>5000||r.total==null)).join('')))+
+       '（'+(r.verified?'分笔核实 · ':'')+'到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>FastRisk.deadline||r.total==null)).join('')))+
      '<p>个股报价满 5 秒未更新即提示待核，暂停过期的走强提示。满 15 秒单独提醒停更。午休和非交易时段不报停更。</p>'+
      health.buckets.map(({label,rows,good})=>'<h3>'+label+'　'+(rows.length?good+' / '+rows.length+' 可核':'暂无标的')+'</h3>'+
        rows.map(r=>line(r.name+'　'+r.code,r.why,!r.usable)).join('')).join('')+
@@ -107,7 +109,9 @@ const RiskReport=(()=>{
  function summary(r){
    const lead=r.lead,fake=r.fake;
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
-     (r.latency?line('5 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
+     (r.latency?line((r.latency.deadline===7000?'7':'5')+' 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',
+       r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
+     (r.latency?.within5!=null?line('其中 5 秒内上屏',r.latency.within5+' 条'):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
      line('急杀后再跌 ≥1%　命中 / 可核',ratio(lead.hits,lead.n))+
@@ -154,11 +158,11 @@ const RiskReport=(()=>{
      (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
      (pending?'<span>首板待核 '+pending+' 组</span>':'')+
      (metrics.text?'<span>'+metrics.text+'</span>':''));
-   const {met,count,missing}=metrics,signature=[met,count,missing].join('/');
+   const {met,count,missing,within5}=metrics,signature=[met,count,missing,within5].join('/');
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
        s.day>Watch.day&&data.stored!==signature){
      data.stored=signature;
-     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing}:null})
+     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,deadline:FastRisk.deadline}:null})
    }
    if($('riskReport').open&&tab!=='history')render()
  }
