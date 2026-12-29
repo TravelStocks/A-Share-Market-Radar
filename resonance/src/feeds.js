@@ -55,11 +55,12 @@
     .then(x=>x?.code===0?x.data?.[sym]:undefined);
   // The intraday endpoint includes a separate, exchange-timed snapshot.
   // A minute close, chart low or previous session is never a floor quote.
-  function floorSnapshot(stock,code,day,sym,key) {
+  function floorSnapshot(stock,code,day,sym,key,minute=false) {
     const qt=stock?.qt?.[sym];
+    const session=minute?stock?.data:Array.isArray(stock?.data)?stock.data[0]:null;
     if(!Array.isArray(qt)||qt[2]!==code||typeof qt[30]!=='string'||!/^\d{14}$/.test(qt[30])||
        ![3,4,33,34,47,48].every(i=>/^\d+(?:\.\d+)?$/.test(qt[i]))||
-       qt[30].slice(0,8)!==key||!Array.isArray(stock.data)||stock.data[0]?.date!==key)return;
+       qt[30].slice(0,8)!==key||session?.date!==key||!Array.isArray(session?.data))return;
     const time=hms(qt[30].slice(8)),price=pos(qt[3]),prev=pos(qt[4]),up=pos(qt[47]),down=pos(qt[48]);
     if(!time||!down||price!==down||!(up>prev&&prev>down)||pos(qt[34])!==down||
        pos(qt[33])<price||pos(qt[33])>up)return;
@@ -69,12 +70,18 @@
     const key=dayKey(day),sym=symbol(code);
     return floorSnapshot(await tape(sym,'day',2000),code,day,sym,key)
   }
+  async function minuteFloor(code,day) {
+    // The other envelope uses one session object. Only its timestamped
+    // qt vector is evidence. It can be present even with no chart bars.
+    const key=dayKey(day),sym=symbol(code);
+    return floorSnapshot(await tape(sym,'minute',2000),code,day,sym,key,true)
+  }
   async function minute(code,day,onFloor) {
     const key=dayKey(day),sym=symbol(code);
     for (const api of ['day','minute']) {
       const stock=await soft(tape(sym,api));
-      if(onFloor&&api==='day'){
-        const q=floorSnapshot(stock,code,day,sym,key);
+      if(onFloor){
+        const q=floorSnapshot(stock,code,day,sym,key,api==='minute');
         if(q)onFloor(q)
       }
       const rows=Array.isArray(stock?.data)?stock.data:[stock?.data];
@@ -352,5 +359,5 @@
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor};
 })();

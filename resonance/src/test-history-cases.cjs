@@ -111,6 +111,24 @@ for(const item of days){
    assert.equal(ph.states[Three.index(drop)].focus,code);
    assert(!ph.events.some(e=>e.kind==='强回流'&&e.time>=first&&e.time<=drop));
  }
+ if(day==='2026-12-25'||day==='2026-12-28'){
+   const quantum=day==='2026-12-25';
+   const [area,code,peak,from,drop,to]=quantum?
+     ['量子科技与AI安全','002268','09:33:54',27.53,'09:34:06',27.29]:
+     ['锂电池','600293','09:30:39',3.44,'09:30:45',3.41];
+   const g=phases.groups.get(area);
+   for(const [time,price] of [[peak,from],[drop,to]])assert(tape.stocks[code].some(([t,p])=>t===Three.toSec(time)&&p===price));
+   const hit=g.events.find(e=>e.kind==='核心回落'&&e.time===drop);
+   assert.equal(hit.focus,code);
+   assert(hit.reason.includes(((to/from-1)*100).toFixed(2)+'%'));
+   if(quantum){
+     for(const time of ['09:37:15','09:38:06'])assert(g.events.some(e=>e.kind==='题材分歧'&&e.time===time))
+   }else{
+     assert(!g.events.some(e=>e.kind==='回流启动'&&e.time==='09:31:39'));
+     assert(g.events.some(e=>e.kind==='核心回落'&&e.time==='09:31:57'&&e.focus==='002882'));
+     assert(g.events.some(e=>e.kind==='题材分歧'&&e.time==='09:32:00'))
+   }
+ }
  if(day==='2026-12-21'){
    // The :37 off-grid update in 海汽集团 cannot, on its own, restart
    // an older split by shifting the common comparison to :39.

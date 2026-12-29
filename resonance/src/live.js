@@ -660,24 +660,38 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // A successful detail page gets first use of the interval. Discard any
  // reply whose owner, stock list, reference price or live day changed.
  const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
- function checkFloorQuotes(day,candidates,delay=500){
+ function checkFloorQuotes(day,candidates,delay=500,secondary=false){
    const current=s,id=epoch;
    // A settled HTTP request may contain only blanks or a replay of the
    // very same tick. Only an actual change can retire its backup.
    const valid=(c,l,q)=>current===s&&id===epoch&&!paused&&s.day===day&&protectedDay===day&&
      watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
      s.lines[c]===l&&l.tick?.time===q.time&&eq(l.tick.price,q.price)&&Three.observedTick(l)===l.tick;
-   if(!Feeds.floorQuote||!candidates.length)return;
+   const read=secondary?Feeds.minuteFloor:Feeds.floorQuote;
+   if(!read||!candidates.length)return;
    setTimeout(()=>{
      const start=Date.now(),now=clock();
      if(id!==epoch||current!==s||paused||now.day!==day||!now.active||start<probePause)return;
      while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
-       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(c)||start<(floorAfter.get(c)||0))continue;
-       floorChecks.add(c);floorStarts.push(start);floorAfter.set(c,start+12000);
-       Feeds.floorQuote(c,day).then(r=>{
-         if(valid(c,l,q)&&Date.now()-start<=2000)acceptFloorQuote(c,l,r)
+       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(c))continue;
+       if(secondary){
+         const age=Three.toSec(now.time)-Three.toSec(q.time);
+         if(age<7||age>12||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
+            !(q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue
+       }else if(start<(floorAfter.get(c)||0))continue;
+       floorChecks.add(c);floorStarts.push(start);
+       if(!secondary)floorAfter.set(c,start+12000);
+       read(c,day).then(r=>{
+         if(!valid(c,l,q)||Date.now()-start>2000)return;
+         if(r)acceptFloorQuote(c,l,r);
+         else if(!secondary&&Feeds.minuteFloor){
+           // A single spare slot for a stalled price. Keep both calls
+           // inside the original 12 s cooldown and the shared 2/3 s cap.
+           const due=Date.parse(day+'T'+q.time+'+08:00')+7000;
+           checkFloorQuotes(day,[{c,l,q}],Math.max(200,due-QuoteClock.now()),true)
+         }
        }).catch(e=>{
          if(id===epoch&&current===s&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
        }).finally(()=>floorChecks.delete(c))

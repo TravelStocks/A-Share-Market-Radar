@@ -796,7 +796,8 @@ function viewArchive(record){
    const step=record.three?Three:record.fine?Ten:Model;
    timeline=step;({times,back,index,atLimit}=step);
    if(reviewMode&&record.focus){
-     const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus));
+     const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus))||
+       watchGroups.find(g=>g.stocks.some(r=>r.code===record.focus));
      if(target)theme=target.title
    }
    rebuild(record.session);

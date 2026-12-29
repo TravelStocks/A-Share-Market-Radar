@@ -291,6 +291,57 @@ async function staleSnapshot(mode){
  }
  assert.deepEqual(x.exceptions,[],mode);x.stream.stop()
 }
+// The minute endpoint has a separate qt vector and a different date
+// envelope. A bar at the lower limit never supplies the proof.
+async function spareSlot(mode){
+ const rows=names.slice(0,mode==='budget'?3:1),code=rows[0].code,requests=[],key='20261225';
+ const x=rig({rows,wait:90000,stamp:t=>t<6000||mode==='fresh'&&t>=9000?t:3000,
+   delay:(_,t)=>t>6000&&mode==='fresh'?300:850,price:t=>mode==='revised'&&t>=9000?9.08:9.01,
+   dayQuote:async(sym,at)=>{
+     requests.push(['day',at,sym]);
+     if(mode==='limited'||mode==='denied')return {ok:false,status:mode==='limited'?429:403};
+     return {ok:true,json:async()=>({code:0,data:{}})}
+   },
+   minuteQuote:async(sym,at,sleep)=>{
+     requests.push(['second',at,sym]);
+     const q=Array(49).fill('');
+     Object.assign(q,{2:sym.slice(2),3:'9',4:'10',30:key+'100006',33:'10',34:'9',47:'11',48:'9'});
+     const stock={data:{date:key,data:['1000 9.00']},qt:{[sym]:q}};
+     if(mode==='bar')delete stock.qt;
+     if(mode==='wrongDay')stock.data.date='20261224';
+     if(mode==='wrongStock')q[2]='600077';
+     if(mode==='wrongTick')q[30]='20261224100006';
+     if(mode==='old')q[30]=key+'100004';
+     if(mode==='future')q[30]=key+'100011';
+     if(mode==='broken')q[3]='9.01';
+     if(mode==='conflict')q[4]='10.02';
+     await sleep(mode==='late'?2050:500);
+     return {ok:true,json:async()=>({code:0,data:{[sym]:stock}})}
+   }});
+ x.stream.guard(day,new Map(),rows.map(r=>r.code));
+ x.useTrades(()=>[]);
+ await x.until(9300);
+ if(mode==='stop')x.stream.stop();
+ if(mode==='removed')x.stream.watch([]);
+ if(mode==='unprotected')x.stream.guard(day,new Map(),[]);
+ await x.until(10250);
+ if(mode==='raced')x.stream.guard(day,new Map(),[]);
+ await x.until(15000);
+ for(const [,at] of requests)assert(requests.filter(([,t])=>t>=at&&t<at+3000).length<=2);
+ const none=['revised','fresh','stop','removed','unprotected','denied','limited'].includes(mode);
+ if(mode==='budget'){
+   assert.deepEqual(requests.slice(0,2).map(q=>q[0]),['day','day']);
+   assert(requests.filter(([k])=>k==='second').every(([,t,c])=>t>=11500&&c.endsWith(rows[2].code)))
+ }
+ assert.equal(requests.filter(([k])=>k==='second').length,none?0:1,mode);
+ const hit=x.observed.filter(r=>r.price===9);
+ assert.equal(hit.length,mode==='ok'?1:0,mode);
+ if(hit.length){
+   assert.equal(hit[0].at-6000,4500);
+   assert.equal(x.scan().state(6000).lock.time,'10:00:06')
+ }
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 async function snapshot(mode){
  const rows=names.slice(0,mode==='many'?8:1),code=rows[0].code,requests=[];
  const x=rig({rows,wait:90000,delay:(_,t)=>t<6000?1250:mode==='raced'?2300:4600,
@@ -341,6 +392,10 @@ async function snapshot(mode){
 }
 (async()=>{
  const elapsed=[];
+ const checks=['ok','bar','wrongDay','wrongStock','wrongTick','old','future','broken','conflict','late',
+   'stop','removed','unprotected','fresh','revised','raced','limited','denied','budget'];
+ for(const mode of checks)await spareSlot(mode);
+ console.log(checks.length+' alternate qt vector and spare slot checks passed.');
  for(const mode of ['core','hold','plan','tail','far','ordinary','frozen','limited']){
    for(const ms of [0,550,1750,2000,2050,2250,2600,2850,2999]){
      const t=await cadence(ms,mode);

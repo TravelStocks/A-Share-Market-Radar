@@ -150,7 +150,7 @@ async function exercise(browser,correction){
    await p.setViewportSize({width:1440,height:980});
    await p.goto(base+'?date=2026-12-21&focus=002163&at=09:32:12');await tick(1100);
    await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-18'}).waitFor();
-   await click('[data-theme="海南自贸港"]');await seek(44);
+   assert.equal(await read('#moment'),'09:32:12');
    assert.match(await read('#relay'),/核心急涨[\s\S]*海南发展/);
    await seek(61);assert.match(await read('#relay'),/跟涨扩散[\s\S]*海峡股份[\s\S]*欣龙控股/);
    await seek(63);assert.match(await read('#phaseState'),/回流启动[\s\S]*海南发展先动，51 秒后跟涨扩散/);
@@ -191,6 +191,10 @@ async function exercise(browser,correction){
    assert.match(await read('[data-day="2026-12-25"][data-source="cloud"]'),/复盘股 17 只 · 分笔 17 · 仅分钟 0 · 缺行情 0/);
    assert.match(await read('[data-day="2026-12-23"][data-source="cloud"]'),/复盘股 42 只 · 分笔 9 · 仅分钟 33 · 缺行情 0/);
    await p.clock.fastForward((3*24+8)*3600000);
+   await p.goto(base+'?date=2026-12-28&focus=600293&at=09:30:45');await tick(1100);
+   await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-25'}).waitFor();
+   assert.equal(await read('#moment'),'09:30:45');
+   assert.match(await read('#phaseState'),/核心回落[\s\S]*09:30:45[\s\S]*三峡新材[\s\S]*09:30:36 起题材分歧未解除/);
    await p.goto(base+'?date=2026-12-28&focus=002467&at=09:35:39');await tick(1300);
    await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-25'}).waitFor();
    assert.equal(await read('#moment'),'09:35:39');

@@ -27,7 +27,7 @@ const cases=[
  ['2026-12-25','09:53:18','华为算力','题材分歧'],
  ['2026-12-25','14:16:42','华为算力','周期禁做','常山北明']
 ];
-// Two dated observations, then four synthetic paths on a six-name group.
+// Dated observations followed by synthetic paths on a six-name group.
 // Vary the quote path, never the production eligibility or risk gates.
 const breadthCases=[
  ['09:30:45','回流启动','000888','',/峨眉山.先动，21 秒后跟涨扩散/],
@@ -37,6 +37,12 @@ const breadthCases=[
  ['09:31:15','回流启动','002104','follow',/先动，60 秒后跟涨扩散/],
  ['09:31:24','强回流','002104','follow',/广度持续 9 秒/]
 ].map(([time,kind,code,path,expected])=>['2026-12-25',time,path?'量子科技与AI安全':'消费与老周期',kind,null,{code,path,expected}]);
+const nextCoreCases=[
+ ['2026-12-25','09:34:06','量子科技与AI安全','002268',/电科网安 12 秒 -0\.87%/],
+ ['2026-12-28','09:30:45','锂电池','600293',/三峡新材 6 秒 -0\.87%/],
+ ['2026-12-28','09:31:57','锂电池','002882',/金龙羽 9 秒 -0\.86%/],
+ ['2026-12-28','09:32:39','锂电池','600293',/三峡新材 6 秒 -1\.64%/]
+].map(([day,time,theme,code,expected])=>[day,time,theme,'核心回落',null,{code,expected}]);
 const continuityCases=[
  ['09:30:18','题材分歧','overlap','',0,/较 09:30:12 .*常山北明 \+1\.00%.*拓维信息 -1\.00%/],
  ['09:30:19','题材分歧','stagger','',2,/较 09:30:16 .*拓维信息 \+1\.20%.*华胜天成 -1\.19%/],
@@ -276,20 +282,23 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      const fetch=window.fetch.bind(window);
      window.fetch=async(url,opts)=>{
-       if(reserve&&String(url).includes('/appstock/app/day/query?code=')){
+       const secondary=reserve==='secondary'&&String(url).includes('/appstock/app/minute/query?code=');
+       if(reserve&&String(url).includes('/appstock/app/day/query?code=')||secondary){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),line=saved.lines[c];
-         const at=now()-goal,entry={at,c};(log.reserve??=[]).push(entry);
+         const at=now()-goal,entry={at,c,secondary};(log.reserve??=[]).push(entry);
          const x=prints[c]?.find(p=>p.t===target);
          // In the early case a background chart request already has
          // the fresh snapshot. In the other cases only a later call has it.
-         if(!line||!x||c!==focusCode||reserve!=='early'&&at<(reserve==='stuck'?2000:3500))return Response.json({code:0,data:{}});
+         if(!line||!x||c!==focusCode||reserve==='secondary'&&!secondary||
+            reserve!=='early'&&at<(reserve==='stuck'?2000:3500))return Response.json({code:0,data:{}});
          const qt=Array(49).fill(''),key=day.replaceAll('-','');
          Object.assign(qt,{2:c,3:String(x.price),4:String(line.base),33:String(x.high),34:String(x.low),
            30:key+new RealDate(goal+28800000).toISOString().slice(11,19).replaceAll(':',''),47:String(line.up),48:String(line.down)});
          // A background request can predate the trigger. Release its
          // snapshot only after it exists and the previous tick has arrived.
          await new Promise(resolve=>setTimeout(resolve,reserve==='early'?Math.max(500,1800-at):500));entry.received=now()-goal;
-         return Response.json({code:0,data:{[sym]:{qt:{[sym]:qt},data:[{date:key,data:[]}]}}})
+         const data=secondary?{date:key,data:[]}:[{date:key,data:[]}];
+         return Response.json({code:0,data:{[sym]:{qt:{[sym]:qt},data}}})
        }
        if((slow||blackout&&log.failure||lags||hold||kind==='强回流'&&fault!=='stall'||synthetic==='retry'||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
@@ -416,6 +425,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          setTimeout(check,5500)
        }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
+           reserve==='secondary'?new RealDate(goal+28800000-3000).toISOString().slice(11,19)+' 报 ':
            ['outage','withheld','nearDeadline','pastDeadline','unpublished','extended'].includes(cold)&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
          const el=document.getElementById(id);
@@ -436,7 +446,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          observer.observe(el,{childList:true,attributes:true,subtree:true})
        }
      })
-   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant,
+   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:scenario?.secondary?'secondary':mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant,
      focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase'].includes(mode)&&scenario.variant});
@@ -514,6 +524,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const alert=scenario.chart?result.background:result.phaseState;
        assert.equal(proof?.length,1,'one dated backup');
        const [qt]=proof;
+       if(scenario.secondary){
+         assert(qt.secondary&&qt.at>=3500&&qt.received>=qt.at+495);
+         assert(result.reserve.some(r=>r.c===scenario.code&&!r.secondary&&r.at>=2000&&r.at<qt.at));
+         assert(result.quoteCaution?.paint>=2000&&result.quoteCaution.paint<qt.received&&result.quoteCaution.caption.includes(stock),
+            'the last pre-trigger quote must be visible before proof')
+       }
        assert(qt.at>=2000&&packets.length&&!result.strongShown&&!result.repairs.length);
        assert(packets.every(r=>r.focus===(scenario.loss==='repeat')));
        assert(packets[0].received<qt.received,'stale HTTP settlement cannot cancel independent proof');
@@ -958,6 +974,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }
    if(scenario&&mode!=='critical'&&mode!=='phase'){
      assert.match(result.phaseState.caption,scenario.expected);
+     if(theme==='锂电池'&&time==='09:30:45')
+       assert.match(result.phaseState.caption,/09:30:36 起题材分歧未解除/);
      if(scenario.path==='rear')assert(!result.strongShown);
      if(['题材分歧','核心回落'].includes(kind)){
        const record=p.locator('#riskList [data-kind="'+kind+'"]').filter({hasText:time});
@@ -984,10 +1002,11 @@ if(require.main===module)(async()=>{
  const results=[];
  try{
    if(mode==='stuck'){
-     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late']){
+     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late','secondary']){
        const variant=name+'-'+failure,quantum=name==='quantum',late=failure==='late';
        if(selected&&selected!==variant)continue;
-       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,loss:late?'repeat':failure,
+       const secondary=failure==='secondary';
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,secondary,loss:late||secondary?'repeat':failure,
          slowReply:late?2350:0,code:quantum?'002467':'000158',chart:late?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
    }else if(mode==='reserve'){
@@ -1118,7 +1137,7 @@ if(require.main===module)(async()=>{
      results.push(await run(browser,cases[0].slice(0,4)))
    }else if(mode==='touch'){
      for(const type of ['first','repeat'])results.push(await run(browser,cases.at(-1),type))
-   }else for(const item of mode==='breadth'?breadthCases:cases)if((!selected||selected===item[1])&&
+   }else for(const item of mode==='breadth'?[...nextCoreCases,...breadthCases]:cases)if((!selected||selected===item[1])&&
        (batchFault!=='stall'||['回流启动','强回流'].includes(item[3])===(mode==='confirm'))){
      try{results.push(await run(browser,item))}catch(e){console.error(e);process.exitCode=1}
    }

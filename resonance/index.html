@@ -8771,11 +8771,12 @@ const REVIEW_SEED={
     .then(x=>x?.code===0?x.data?.[sym]:undefined);
   // The intraday endpoint includes a separate, exchange-timed snapshot.
   // A minute close, chart low or previous session is never a floor quote.
-  function floorSnapshot(stock,code,day,sym,key) {
+  function floorSnapshot(stock,code,day,sym,key,minute=false) {
     const qt=stock?.qt?.[sym];
+    const session=minute?stock?.data:Array.isArray(stock?.data)?stock.data[0]:null;
     if(!Array.isArray(qt)||qt[2]!==code||typeof qt[30]!=='string'||!/^\d{14}$/.test(qt[30])||
        ![3,4,33,34,47,48].every(i=>/^\d+(?:\.\d+)?$/.test(qt[i]))||
-       qt[30].slice(0,8)!==key||!Array.isArray(stock.data)||stock.data[0]?.date!==key)return;
+       qt[30].slice(0,8)!==key||session?.date!==key||!Array.isArray(session?.data))return;
     const time=hms(qt[30].slice(8)),price=pos(qt[3]),prev=pos(qt[4]),up=pos(qt[47]),down=pos(qt[48]);
     if(!time||!down||price!==down||!(up>prev&&prev>down)||pos(qt[34])!==down||
        pos(qt[33])<price||pos(qt[33])>up)return;
@@ -8785,12 +8786,18 @@ const REVIEW_SEED={
     const key=dayKey(day),sym=symbol(code);
     return floorSnapshot(await tape(sym,'day',2000),code,day,sym,key)
   }
+  async function minuteFloor(code,day) {
+    // The other envelope uses one session object. Only its timestamped
+    // qt vector is evidence. It can be present even with no chart bars.
+    const key=dayKey(day),sym=symbol(code);
+    return floorSnapshot(await tape(sym,'minute',2000),code,day,sym,key,true)
+  }
   async function minute(code,day,onFloor) {
     const key=dayKey(day),sym=symbol(code);
     for (const api of ['day','minute']) {
       const stock=await soft(tape(sym,api));
-      if(onFloor&&api==='day'){
-        const q=floorSnapshot(stock,code,day,sym,key);
+      if(onFloor){
+        const q=floorSnapshot(stock,code,day,sym,key,api==='minute');
         if(q)onFloor(q)
       }
       const rows=Array.isArray(stock?.data)?stock.data:[stock?.data];
@@ -9068,7 +9075,7 @@ const REVIEW_SEED={
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor};
 })();
 
 // Page-only clock. A delayed quote is never a time reference. Estimate
@@ -11184,24 +11191,38 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // A successful detail page gets first use of the interval. Discard any
  // reply whose owner, stock list, reference price or live day changed.
  const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
- function checkFloorQuotes(day,candidates,delay=500){
+ function checkFloorQuotes(day,candidates,delay=500,secondary=false){
    const current=s,id=epoch;
    // A settled HTTP request may contain only blanks or a replay of the
    // very same tick. Only an actual change can retire its backup.
    const valid=(c,l,q)=>current===s&&id===epoch&&!paused&&s.day===day&&protectedDay===day&&
      watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
      s.lines[c]===l&&l.tick?.time===q.time&&eq(l.tick.price,q.price)&&Three.observedTick(l)===l.tick;
-   if(!Feeds.floorQuote||!candidates.length)return;
+   const read=secondary?Feeds.minuteFloor:Feeds.floorQuote;
+   if(!read||!candidates.length)return;
    setTimeout(()=>{
      const start=Date.now(),now=clock();
      if(id!==epoch||current!==s||paused||now.day!==day||!now.active||start<probePause)return;
      while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
-       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(c)||start<(floorAfter.get(c)||0))continue;
-       floorChecks.add(c);floorStarts.push(start);floorAfter.set(c,start+12000);
-       Feeds.floorQuote(c,day).then(r=>{
-         if(valid(c,l,q)&&Date.now()-start<=2000)acceptFloorQuote(c,l,r)
+       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(c))continue;
+       if(secondary){
+         const age=Three.toSec(now.time)-Three.toSec(q.time);
+         if(age<7||age>12||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
+            !(q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue
+       }else if(start<(floorAfter.get(c)||0))continue;
+       floorChecks.add(c);floorStarts.push(start);
+       if(!secondary)floorAfter.set(c,start+12000);
+       read(c,day).then(r=>{
+         if(!valid(c,l,q)||Date.now()-start>2000)return;
+         if(r)acceptFloorQuote(c,l,r);
+         else if(!secondary&&Feeds.minuteFloor){
+           // A single spare slot for a stalled price. Keep both calls
+           // inside the original 12 s cooldown and the shared 2/3 s cap.
+           const due=Date.parse(day+'T'+q.time+'+08:00')+7000;
+           checkFloorQuotes(day,[{c,l,q}],Math.max(200,due-QuoteClock.now()),true)
+         }
        }).catch(e=>{
          if(id===epoch&&current===s&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
        }).finally(()=>floorChecks.delete(c))
@@ -12533,7 +12554,9 @@ function startHistory(){
      if(fromUrl){
        const params=new URL(location.href).searchParams;
        const c=params.get('focus'),at=params.get('at');
-       if(focus.includes(c))record.focus=c;
+       // The four coverage columns are not a replay allowlist. Only
+       // focus an existing symbol, never add it to the archive or feed.
+       if(/^\d{6}$/.test(c)&&(focus.includes(c)||Object.hasOwn(record.session.lines,c)))record.focus=c;
        if(/^(?:09|1[01345]):[0-5]\d:[0-5]\d$/.test(at)&&at>='09:30:00'&&at<='15:00:00'&&(at<='11:30:00'||at>='13:00:00'))record.at=at
      }
      viewArchive(record);
@@ -13754,8 +13777,8 @@ const PhaseScan=(()=>{
    // the second fast leader by itself. Recheck with the first observation
    // just across that boundary, but never use the launch itself or later
    // quotes as a baseline. A complete change tape needs no such bracket.
-   function verifyLeaders(a,launchSlot,frame){
-     if(!a.decisive||a.k<0||a.k+1>=launchSlot)return;
+   function leaderMoves(a,launchSlot,frame){
+     if(a.k<0||a.k+1>launchSlot)return {fast:a.fastUp,top:a.max};
      const k=a.k,edge=Math.max(...tracks.map(({r})=>r.history?Three.at(k):r.bucket[k]));
      let fast=0,top=0;
      for(const [j,x] of tracks.entries()){
@@ -13765,12 +13788,24 @@ const PhaseScan=(()=>{
        if(!r.history&&at<edge&&r.quality[k+1]===2){
          const first=r.extra?.get(k+1)?.points[0];
          const after=first?.[0]??r.bucket[k+1];
-         if(after-at<=Three.step)base=Math.max(base,first?.[1]??r.p[k+1])
+         // The first extra price can precede the launch even in its
+         // own slot. Bracket only if no core had accelerated by then
+         // and this stock has another observation in the slot.
+         const prior=k+1<launchSlot||first&&after<r.bucket[k+1]&&!anchors.some(other=>{
+           const q=Three.observedAt(other,k+1,after),p=other.p[k];
+           return q&&p>0&&q.price-p>=minImpulse-eps&&Three.pct(q.price,p)>=a.lead-eps
+         });
+         if(prior&&after-at<=Three.step)base=Math.max(base,first?.[1]??r.p[k+1])
        }
        const p=frame?frame[j].price:r.p[x.slot],rate=Three.pct(p,base);
        if(rate>=a.lead-eps&&p-base>=.03-eps)fast++;
        top=Math.max(top,rate)
      }
+     return {fast,top}
+   }
+   function verifyLeaders(a,launchSlot,frame){
+     if(!a.decisive)return;
+     const {fast,top}=leaderMoves(a,launchSlot,frame);
      if(fast<Math.min(2,c)||top<1-eps){a.decisive=false;a.skew=true}
    }
    // Explain the first unmet condition from the same comparison used
@@ -13969,7 +14004,10 @@ const PhaseScan=(()=>{
      const a=compare(i,wave.k,frame);
      if(a.down||supported(a,book,frame)>=0)return true;
      if(a.count!==known)return false; // Some comparison prices are absent too.
-     return a.fastUp+missingCore<Math.min(c,2)||!missingCore&&a.max<1-eps||
+     // Missing followers must not waive the staggered baseline check
+     // for leaders that *are* observable. Give missing cores full credit.
+     const {fast,top}=leaderMoves(a,wave.i,frame);
+     return fast+missingCore<Math.min(c,2)||!missingCore&&top<1-eps||
        a.cu+missingCore<Math.ceil(c/2)||a.up+missing<confirmed||
        a.up-a.cu+missing-missingCore<neededRear
    }
@@ -13992,7 +14030,7 @@ const PhaseScan=(()=>{
      const ordered=Relay.moments(rows,i,now);
      if(ordered.length===1)return;
      ordered.pop();
-     const book=rising?.peaks.map(b=>({...b}));
+     let book=rising?.peaks.map(b=>({...b}));
      for(const at of ordered){
        const sampled=snapshot(i,at,book);
        const {frame,green,positive,known,enough,spread}=sampled;
@@ -14001,8 +14039,12 @@ const PhaseScan=(()=>{
          if(wave.state.kind===strong)wave=null
        }
        if(!enough)continue;
-       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame)||offsetSplit(i,at,frame);
-       if(risk)return risk;
+       const peakRisk=fromPeak(i,at,frame);
+       if(peakRisk)return peakRisk;
+       const retreat=book&&rearSplit(i,book,frame);
+       if(retreat){rearRisk=book;return retreat}
+       const conflict=offsetSplit(i,at,frame);
+       if(conflict)return conflict;
        // The first split can precede any rising wave. Only use prices
        // known at this instant, never independent highs and lows.
        let signal=spread||!opened&&at<=34206?compare(i,-1,frame):null;
@@ -14012,7 +14054,14 @@ const PhaseScan=(()=>{
        // This is a lower bound for risk comparisons, never a buy signal.
        if(opening&&opening.at==null&&!spread&&known===n&&positive&&signal?.rise&&
           (weak||at-lastUp>=90)){
-         opening.at=at;opening.kind=weak?returning:launch
+         opening.at=at;opening.kind=weak?returning:launch;
+         // Start watching the actual participants now, even if a later
+         // pullback will prevent a positive label at the close. Never
+         // seed with the high or the closing price of the entire slot.
+         if(rear>=2)book=opening.book=frame.map((q,j)=>{
+           const r=tracks[j].r;
+           return {base:signal.k<0?r.base:r.p[signal.k],peak:q.price,slot:i,at:q.last}
+         })
        }
        if(spread||signal?.clash){
          // A shifted comparison baseline alone must not restart the
@@ -14031,18 +14080,24 @@ const PhaseScan=(()=>{
          }else if(wave.state.kind===returning)wave.ready??=at
        }
      }
+     if(opening?.book&&now>opening.at){
+       const close=snapshot(i,now,book);
+       const retreat=close.enough&&rearSplit(i,book,close.frame);
+       if(retreat){rearRisk=book;return retreat}
+     }
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
-   function reversal(i,track){
+   function reversal(i,track,until=Infinity,following=false){
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
+       if(following&&warning.hits.some(h=>h.r===x.r))continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
        const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        let hit;
        function check(peak,from,price,at){
-         if(from<track.at)return;
+         if(from<track.at||at>until)return;
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
@@ -14078,7 +14133,7 @@ const PhaseScan=(()=>{
        const b=track.peaks?.[idx];
        if(b&&now-b.at>15){
          for(const [at,price] of [...(extra?.points||[]),[close,r.p[i]]]){
-           if(price>=b.peak||hit&&hit.at<=at)break;
+           if(at>until||price>=b.peak||hit&&hit.at<=at)break;
            if(at-b.at<=15||b.peak-price<.03-eps||!Relay.gaveBack(price,b.base,b.peak))continue;
            const rate=Three.pct(price,b.peak);
            if(rate<=-Relay.threshold+eps){
@@ -14130,7 +14185,8 @@ const PhaseScan=(()=>{
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
-     if(rising&&t>rising.until)wave=rising=null;
+     const expires=rising&&t>rising.until;
+     if(expires){wave=null;if(Three.at(i)-2>rising.until)rising=null}
      // A floor at the close of this cell must not erase a preceding
      // split. Inspect the earlier prints with their peak book intact,
      // then retire the wave and its book together before confirmation.
@@ -14139,14 +14195,24 @@ const PhaseScan=(()=>{
      const inside=between(i,start,t,opening)||(f.enough&&(fromPeak(i,t)||offsetSplit(i,t)));
      if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
-     const turn=rising?reversal(i,rising):opening?.at!=null?reversal(i,opening):null;
+     // The first damaged core ends the positive wave immediately.
+     // Other cores can fail on the following samples. Keep the original
+     // baseline for them only, with a fixed 15 s expiry, no extension
+     // for duplicate lows and no transfer across lunch.
+     const monitor=rising||(opening?.at!=null?opening:null);
+     const tail=warning?.tail;
+     const watching=tail&&Three.at(i)-2<=tail.until;
+     const turn=monitor?reversal(i,monitor,monitor.until):watching?reversal(i,tail.track,tail.until,true):null;
+     if(expires)rising=null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
+       turn.tail=monitor?{track:monitor,until:Three.toSec(turn.state.since)+15}:tail;
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
          if(repeat)repeat.half=Math.max(repeat.half,old.half);
          else turn.hits.push(old)
        }
+       if(turn.hits.length>1)turn.state.reason+=' · 逐只核对修复 '+turn.hits.map(h=>h.r.name).join('、');
        warning=turn;rising=wave=calm=null;barrier=i;
        weak={i,at:t,why:'核心回落后修复'};
        if(!f.enough&&(!inside||divided||inside.since!==turn.state.since))emit(i,turn.state)
@@ -14260,7 +14326,9 @@ const PhaseScan=(()=>{
        states[i]=reversals[i];
        if(!warning.testing){
          if(wave)barrier=i;
-         wave=null;continue
+         // A hold on one anchor vetoes strength. Other risks still
+         // need a fresh quiet interval and their own repeat warnings.
+         wave=null
        }
      }
      if(signal?.fall){
@@ -14274,9 +14342,24 @@ const PhaseScan=(()=>{
        }
        calm??=t;
        if(f.earliest-calm>=15)divided=rearRisk=null;
-       else states[i]=divided
+       else if(!warning)states[i]=divided
      }
-     if(blocked){wave=null;continue}
+     if(blocked){
+       // A recovering group can make a fresh impulse before every
+       // injured core has repaired. Observe its peaks for downside
+       // only. Do not issue a launch, start a hold or lift the veto.
+       if(warning&&!gated&&!f.deep&&f.full&&f.corePositive&&!watching&&!turn){
+         if(!rising&&signal?.rise){
+           const book=peaks(i,signal.k);
+           if(supported(signal,book)<0&&signal.rise)
+             rising={i,at:t,kind:'组内反弹',until:t+15,k:signal.k,peaks:book}
+         }else if(rising?.kind==='组内反弹'&&t-rising.at<=90){
+           const again=compare(i,rising.k);
+           if(supported(again,rising.peaks)<0&&again.rise)rising.until=t+15
+         }
+       }
+       wave=null;continue
+     }
      if(!wave&&signal?.rise&&(weak||t-lastUp>=90)){
        verifyLeaders(signal,i);
        const kind=!f.corePositive?bounce:weak?returning:launch;
@@ -15286,7 +15369,13 @@ const RiskWatch=(()=>{
    return [...targets].sort((a,b)=>b[1]-a[1]).map(([code])=>code)
  }
  function phase(title,i){
-   const state=snapshot?.phases.groups.get(title)?.states[point(i)];
+   const group=snapshot?.phases.groups.get(title),at=point(i);
+   const state=group?.states[at],drop=group?.reversals?.[at];
+   // Keep both causes on the position pins. On the chart a new
+   // damaged anchor should not disappear behind an older split.
+   if(state?.kind==='题材分歧'&&drop?.since>state.since)
+     return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
+       ' · '+state.since+' 起题材分歧未解除'};
    if(!state||!positive.has(state.kind))return state;
    const missing=RiskReport.expired(title,state.kind==='强回流');
    if(!missing.length)return state;
@@ -17569,7 +17658,8 @@ function viewArchive(record){
    const step=record.three?Three:record.fine?Ten:Model;
    timeline=step;({times,back,index,atLimit}=step);
    if(reviewMode&&record.focus){
-     const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus));
+     const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus))||
+       watchGroups.find(g=>g.stocks.some(r=>r.code===record.focus));
      if(target)theme=target.title
    }
    rebuild(record.session);

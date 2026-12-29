@@ -95,8 +95,8 @@ const PhaseScan=(()=>{
    // the second fast leader by itself. Recheck with the first observation
    // just across that boundary, but never use the launch itself or later
    // quotes as a baseline. A complete change tape needs no such bracket.
-   function verifyLeaders(a,launchSlot,frame){
-     if(!a.decisive||a.k<0||a.k+1>=launchSlot)return;
+   function leaderMoves(a,launchSlot,frame){
+     if(a.k<0||a.k+1>launchSlot)return {fast:a.fastUp,top:a.max};
      const k=a.k,edge=Math.max(...tracks.map(({r})=>r.history?Three.at(k):r.bucket[k]));
      let fast=0,top=0;
      for(const [j,x] of tracks.entries()){
@@ -106,12 +106,24 @@ const PhaseScan=(()=>{
        if(!r.history&&at<edge&&r.quality[k+1]===2){
          const first=r.extra?.get(k+1)?.points[0];
          const after=first?.[0]??r.bucket[k+1];
-         if(after-at<=Three.step)base=Math.max(base,first?.[1]??r.p[k+1])
+         // The first extra price can precede the launch even in its
+         // own slot. Bracket only if no core had accelerated by then
+         // and this stock has another observation in the slot.
+         const prior=k+1<launchSlot||first&&after<r.bucket[k+1]&&!anchors.some(other=>{
+           const q=Three.observedAt(other,k+1,after),p=other.p[k];
+           return q&&p>0&&q.price-p>=minImpulse-eps&&Three.pct(q.price,p)>=a.lead-eps
+         });
+         if(prior&&after-at<=Three.step)base=Math.max(base,first?.[1]??r.p[k+1])
        }
        const p=frame?frame[j].price:r.p[x.slot],rate=Three.pct(p,base);
        if(rate>=a.lead-eps&&p-base>=.03-eps)fast++;
        top=Math.max(top,rate)
      }
+     return {fast,top}
+   }
+   function verifyLeaders(a,launchSlot,frame){
+     if(!a.decisive)return;
+     const {fast,top}=leaderMoves(a,launchSlot,frame);
      if(fast<Math.min(2,c)||top<1-eps){a.decisive=false;a.skew=true}
    }
    // Explain the first unmet condition from the same comparison used
@@ -310,7 +322,10 @@ const PhaseScan=(()=>{
      const a=compare(i,wave.k,frame);
      if(a.down||supported(a,book,frame)>=0)return true;
      if(a.count!==known)return false; // Some comparison prices are absent too.
-     return a.fastUp+missingCore<Math.min(c,2)||!missingCore&&a.max<1-eps||
+     // Missing followers must not waive the staggered baseline check
+     // for leaders that *are* observable. Give missing cores full credit.
+     const {fast,top}=leaderMoves(a,wave.i,frame);
+     return fast+missingCore<Math.min(c,2)||!missingCore&&top<1-eps||
        a.cu+missingCore<Math.ceil(c/2)||a.up+missing<confirmed||
        a.up-a.cu+missing-missingCore<neededRear
    }
@@ -333,7 +348,7 @@ const PhaseScan=(()=>{
      const ordered=Relay.moments(rows,i,now);
      if(ordered.length===1)return;
      ordered.pop();
-     const book=rising?.peaks.map(b=>({...b}));
+     let book=rising?.peaks.map(b=>({...b}));
      for(const at of ordered){
        const sampled=snapshot(i,at,book);
        const {frame,green,positive,known,enough,spread}=sampled;
@@ -342,8 +357,12 @@ const PhaseScan=(()=>{
          if(wave.state.kind===strong)wave=null
        }
        if(!enough)continue;
-       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame)||offsetSplit(i,at,frame);
-       if(risk)return risk;
+       const peakRisk=fromPeak(i,at,frame);
+       if(peakRisk)return peakRisk;
+       const retreat=book&&rearSplit(i,book,frame);
+       if(retreat){rearRisk=book;return retreat}
+       const conflict=offsetSplit(i,at,frame);
+       if(conflict)return conflict;
        // The first split can precede any rising wave. Only use prices
        // known at this instant, never independent highs and lows.
        let signal=spread||!opened&&at<=34206?compare(i,-1,frame):null;
@@ -353,7 +372,14 @@ const PhaseScan=(()=>{
        // This is a lower bound for risk comparisons, never a buy signal.
        if(opening&&opening.at==null&&!spread&&known===n&&positive&&signal?.rise&&
           (weak||at-lastUp>=90)){
-         opening.at=at;opening.kind=weak?returning:launch
+         opening.at=at;opening.kind=weak?returning:launch;
+         // Start watching the actual participants now, even if a later
+         // pullback will prevent a positive label at the close. Never
+         // seed with the high or the closing price of the entire slot.
+         if(rear>=2)book=opening.book=frame.map((q,j)=>{
+           const r=tracks[j].r;
+           return {base:signal.k<0?r.base:r.p[signal.k],peak:q.price,slot:i,at:q.last}
+         })
        }
        if(spread||signal?.clash){
          // A shifted comparison baseline alone must not restart the
@@ -372,18 +398,24 @@ const PhaseScan=(()=>{
          }else if(wave.state.kind===returning)wave.ready??=at
        }
      }
+     if(opening?.book&&now>opening.at){
+       const close=snapshot(i,now,book);
+       const retreat=close.enough&&rearSplit(i,book,close.frame);
+       if(retreat){rearRisk=book;return retreat}
+     }
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
-   function reversal(i,track){
+   function reversal(i,track,until=Infinity,following=false){
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
+       if(following&&warning.hits.some(h=>h.r===x.r))continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
        const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        let hit;
        function check(peak,from,price,at){
-         if(from<track.at)return;
+         if(from<track.at||at>until)return;
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
@@ -419,7 +451,7 @@ const PhaseScan=(()=>{
        const b=track.peaks?.[idx];
        if(b&&now-b.at>15){
          for(const [at,price] of [...(extra?.points||[]),[close,r.p[i]]]){
-           if(price>=b.peak||hit&&hit.at<=at)break;
+           if(at>until||price>=b.peak||hit&&hit.at<=at)break;
            if(at-b.at<=15||b.peak-price<.03-eps||!Relay.gaveBack(price,b.base,b.peak))continue;
            const rate=Three.pct(price,b.peak);
            if(rate<=-Relay.threshold+eps){
@@ -471,7 +503,8 @@ const PhaseScan=(()=>{
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
-     if(rising&&t>rising.until)wave=rising=null;
+     const expires=rising&&t>rising.until;
+     if(expires){wave=null;if(Three.at(i)-2>rising.until)rising=null}
      // A floor at the close of this cell must not erase a preceding
      // split. Inspect the earlier prints with their peak book intact,
      // then retire the wave and its book together before confirmation.
@@ -480,14 +513,24 @@ const PhaseScan=(()=>{
      const inside=between(i,start,t,opening)||(f.enough&&(fromPeak(i,t)||offsetSplit(i,t)));
      if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
-     const turn=rising?reversal(i,rising):opening?.at!=null?reversal(i,opening):null;
+     // The first damaged core ends the positive wave immediately.
+     // Other cores can fail on the following samples. Keep the original
+     // baseline for them only, with a fixed 15 s expiry, no extension
+     // for duplicate lows and no transfer across lunch.
+     const monitor=rising||(opening?.at!=null?opening:null);
+     const tail=warning?.tail;
+     const watching=tail&&Three.at(i)-2<=tail.until;
+     const turn=monitor?reversal(i,monitor,monitor.until):watching?reversal(i,tail.track,tail.until,true):null;
+     if(expires)rising=null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
+       turn.tail=monitor?{track:monitor,until:Three.toSec(turn.state.since)+15}:tail;
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
          if(repeat)repeat.half=Math.max(repeat.half,old.half);
          else turn.hits.push(old)
        }
+       if(turn.hits.length>1)turn.state.reason+=' · 逐只核对修复 '+turn.hits.map(h=>h.r.name).join('、');
        warning=turn;rising=wave=calm=null;barrier=i;
        weak={i,at:t,why:'核心回落后修复'};
        if(!f.enough&&(!inside||divided||inside.since!==turn.state.since))emit(i,turn.state)
@@ -601,7 +644,9 @@ const PhaseScan=(()=>{
        states[i]=reversals[i];
        if(!warning.testing){
          if(wave)barrier=i;
-         wave=null;continue
+         // A hold on one anchor vetoes strength. Other risks still
+         // need a fresh quiet interval and their own repeat warnings.
+         wave=null
        }
      }
      if(signal?.fall){
@@ -615,9 +660,24 @@ const PhaseScan=(()=>{
        }
        calm??=t;
        if(f.earliest-calm>=15)divided=rearRisk=null;
-       else states[i]=divided
+       else if(!warning)states[i]=divided
      }
-     if(blocked){wave=null;continue}
+     if(blocked){
+       // A recovering group can make a fresh impulse before every
+       // injured core has repaired. Observe its peaks for downside
+       // only. Do not issue a launch, start a hold or lift the veto.
+       if(warning&&!gated&&!f.deep&&f.full&&f.corePositive&&!watching&&!turn){
+         if(!rising&&signal?.rise){
+           const book=peaks(i,signal.k);
+           if(supported(signal,book)<0&&signal.rise)
+             rising={i,at:t,kind:'组内反弹',until:t+15,k:signal.k,peaks:book}
+         }else if(rising?.kind==='组内反弹'&&t-rising.at<=90){
+           const again=compare(i,rising.k);
+           if(supported(again,rising.peaks)<0&&again.rise)rising.until=t+15
+         }
+       }
+       wave=null;continue
+     }
      if(!wave&&signal?.rise&&(weak||t-lastUp>=90)){
        verifyLeaders(signal,i);
        const kind=!f.corePositive?bounce:weak?returning:launch;

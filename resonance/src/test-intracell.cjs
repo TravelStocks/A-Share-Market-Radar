@@ -40,6 +40,66 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ for(const early of [10.05,10.12]){
+   const move=(j,t)=>!j&&t===12||j&&(t===11||t===13)?null:t<13?10:t<15?early:j===2?10.07:10.12;
+   const r=scan(move,{source,extra:[11,13]});
+   assert.equal(r.events.some(([k])=>k==='强回流'),source==='tape'||early===10.12,
+     source+' avoid using the actual leader impulse as its own baseline')
+ }
+ // Follow other anchors after the first failed impulse. Moving a
+ // second loss one sample later cannot remove its own recovery test.
+ for(const second of [18,21,30])for(const repair of [false,true]){
+   const move=(j,t)=>t<15?10:(j===0&&t===18?10.20:j===0&&t>18?10.25:
+      j===1&&t>=second?10.04:10.30)+(t>=33?(repair&&j===1 ? .13 : .12):0);
+   const r=scan(move,{source,until:60});
+   const losses=r.events.filter(([k])=>k==='核心回落');
+   assert.deepEqual(losses.map(e=>e[1]),[...new Set([18,second])].map(h),source+' secondary shock '+second);
+   if(second!==18)assert.match(r.reversals[second/3].reason,/拓维信息/);
+   assert(!r.events.some(([k,time])=>k==='强回流'&&time<h(48)),'each anchor must hold for 15 s');
+   assert.equal(!!r.reversals[16],!repair,source+' recovery at '+second);
+   if(second===30)assert(r.events.some(([k])=>k==='题材分歧'),'a separate 6 s clash blocks a fresh wave');
+   else assert.equal(r.events.some(([k])=>k==='强回流'),repair,source+' renewed rise '+second);
+   if(!repair)assert(r.reversals.at(-1))
+ }
+ for(const second of [33,34]){
+   const r=scan((j,t)=>t<15?10:j===0&&t>=18?10.20:j===1&&t>=second?10.04:10.30,
+     {source,extra:[34],until:45});
+   assert.equal(r.events.filter(([k])=>k==='核心回落').length,second===33?2:1,'15 s secondary watch '+second)
+ }
+ // An off-grid launch can lose its followers before the first close.
+ // A common quote at :16 qualifies. Do not hide a :17 split behind
+ // the rebound at :18, or let a grid boundary change the outcome.
+ for(const launch of [15,16])for(const drop of [17,18])for(const count of [1,2,4]){
+   const move=(j,t)=>t<launch?10:j>=3&&j<3+count&&t===drop?10.01:10.30;
+   const result=scan(move,{stocks:all,source,extra:[16,17],until:36});
+   const first=result.events.find(([k])=>k==='题材分歧');
+   if(count<2)assert(!first,'a single weak follower does not establish a split');
+   else{
+     assert.deepEqual(first,['题材分歧',h(drop)],[source,launch,drop,count].join('/'));
+     assert.match(result.states[6].reason,new RegExp('后排 '+count+'/4 只回吐过半'));
+     assert(!result.events.some(([k])=>k==='强回流'))
+   }
+ }
+ const staggeredRear=(j,t)=>t&&t%3!==(j===1?1:j===3||j===4?2:0)?null:
+   j===0?t<12?10:10.30:j===1?t<16?10:10.06:j===3||j===4?t<14?10:t===14?10.30:10.01:10;
+ const retreat=scan(staggeredRear,{stocks:all,source,extra:Array.from({length:36},(_,i)=>i+1)});
+ assert.deepEqual(retreat.events,[['题材分歧',h(17)]],source+' late follower');
+ assert.match(retreat.states.at(-1).reason,/后排 2\/4 只回吐过半/);
+ // Removing a non-core quote must never promote a failed leader hold.
+ for(const hole of [false,true]){
+   const move=(j,t)=>{
+     if(!j){
+       if(t===9||t===12)return null;
+       if(t===8)return 10;
+       if(t===11)return 10.05
+     }else if(t===8||t===11)return null;
+     if(hole&&j===6&&t===18)return null;
+     if(t===16&&j!==6||t===20&&j!==2)return null;
+     return t<=9?10:t<=12?10.05:t===20?10.07:10.12
+   };
+   const result=scan(move,{stocks:all,source,extra:[8,11,16,20]});
+   assert.deepEqual(result.events,[start,['强回流',h(source==='tape'?24:30)]],source+' partial leaders '+hole)
+ }
  // Same six-second comparison even when the last three seconds all
  // point down. The short fall must not mask the opposing core moves.
  const overlap=scan((j,t)=>t<15?10:t===15?[10.2,10,10.05][j]:[10.1,9.9,10][j],{source,until:90});
@@ -154,6 +214,13 @@ for(const source of ['live','repair','tape']){
    assert.deepEqual(edge.events,second===22?[['题材分歧',h(22)]]:[],source+' six-second limit')
  }
  if(source!=='tape'){
+   for(const stop of [31,32])for(const until of [stop,33,36,48]){
+     const expiry=(j,t)=>t<16?10:t===18||t===stop&&j||t===33&&!j?null:
+       j===2&&t>18?10.04:j===0&&t===stop?10.01:10.12;
+     const r=scan(expiry,{source,extra:[16,stop],until});
+     assert.deepEqual(r.events.filter(([k])=>k==='核心回落'),stop===31?[['核心回落',h(31)]]:[],
+       source+' at expiry '+stop+' replay '+until)
+   }
    const lostBase=scan((j,t)=>j===2&&t>12&&t<17?null:!j&&t===16?10.12:j===1&&t===17?10.12:10,input);
    assert.deepEqual(lostBase.events,[],'no complete baseline for the third anchor');
    const halted=last=>scan((j,t)=>j===2&&t>last?null:opposed(j,t),{source,extra:[13,16,17],until:21});

@@ -204,7 +204,13 @@ const RiskWatch=(()=>{
    return [...targets].sort((a,b)=>b[1]-a[1]).map(([code])=>code)
  }
  function phase(title,i){
-   const state=snapshot?.phases.groups.get(title)?.states[point(i)];
+   const group=snapshot?.phases.groups.get(title),at=point(i);
+   const state=group?.states[at],drop=group?.reversals?.[at];
+   // Keep both causes on the position pins. On the chart a new
+   // damaged anchor should not disappear behind an older split.
+   if(state?.kind==='题材分歧'&&drop?.since>state.since)
+     return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
+       ' · '+state.since+' 起题材分歧未解除'};
    if(!state||!positive.has(state.kind))return state;
    const missing=RiskReport.expired(title,state.kind==='强回流');
    if(!missing.length)return state;

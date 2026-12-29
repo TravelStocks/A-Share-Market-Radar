@@ -146,7 +146,9 @@ function startHistory(){
      if(fromUrl){
        const params=new URL(location.href).searchParams;
        const c=params.get('focus'),at=params.get('at');
-       if(focus.includes(c))record.focus=c;
+       // The four coverage columns are not a replay allowlist. Only
+       // focus an existing symbol, never add it to the archive or feed.
+       if(/^\d{6}$/.test(c)&&(focus.includes(c)||Object.hasOwn(record.session.lines,c)))record.focus=c;
        if(/^(?:09|1[01345]):[0-5]\d:[0-5]\d$/.test(at)&&at>='09:30:00'&&at<='15:00:00'&&(at<='11:30:00'||at>='13:00:00'))record.at=at
      }
      viewArchive(record);
