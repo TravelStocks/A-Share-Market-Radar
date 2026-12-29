@@ -660,11 +660,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // A successful detail page gets first use of the interval. Discard any
  // reply whose owner, stock list, reference price or live day changed.
  const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
- function checkFloorQuotes(day,candidates,outstanding){
+ function checkFloorQuotes(day,candidates,delay=500){
    const current=s,id=epoch;
+   // A settled HTTP request may contain only blanks or a replay of the
+   // very same tick. Only an actual change can retire its backup.
    const valid=(c,l,q)=>current===s&&id===epoch&&!paused&&s.day===day&&protectedDay===day&&
-     outstanding.has(c)&&watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
-     s.lines[c]===l&&l.tick===q&&Three.observedTick(l)===q;
+     watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
+     s.lines[c]===l&&l.tick?.time===q.time&&eq(l.tick.price,q.price)&&Three.observedTick(l)===l.tick;
    if(!Feeds.floorQuote||!candidates.length)return;
    setTimeout(()=>{
      const start=Date.now(),now=clock();
@@ -680,7 +682,28 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          if(id===epoch&&current===s&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
        }).finally(()=>floorChecks.delete(c))
      }
-   },500)
+   },delay)
+ }
+ // Missing, blank and repeated quotes can all arrive too quickly to
+ // trip the slow-request timer. Allow detail checks and the normal
+ // retry to finish first. Never spend the budget on a fresh snapshot.
+ function stalledFloors(day,codes){
+   const now=clock();
+   if(!codes.length||!now.active||s.day!==day||day!==now.day||protectedDay!==day||
+      Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorQuote)return;
+   const selected=new Set(codes),batches=new Map();
+   for(const c of new Set([...protectedCodes,...coreCodes])){
+     if(!selected.has(c)||!watched.has(c))continue;
+     const l=s.lines[c],q=l?.tick;
+     if(!q||q!==Three.observedTick(l)||q.time!==l.time||q.time<'09:30:00'||
+        q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if(age<Three.step||age>12)continue;
+     const delay=500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
+     if(!batches.has(delay))batches.set(delay,[]);
+     batches.get(delay).push({c,l,q})
+   }
+   for(const [delay,batch] of batches)checkFloorQuotes(day,batch,delay)
  }
  // A 4.8s network timeout plus the 3s sampling interval can already
  // exceed the warning budget. Start independent checks while waiting.
@@ -704,7 +727,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      candidates.push({c,l,q,nearLimit,rank})
    }
    candidates.sort((a,b)=>b.rank-a.rank);
-   checkFloorQuotes(day,candidates.filter(x=>x.nearLimit),pending);
+   checkFloorQuotes(day,candidates.filter(x=>x.nearLimit));
    for(const {c,l,q,nearLimit} of candidates.slice(0,10))
      probe(day,c,l,q.time,now.time,{stalled:true,nearLimit,batch})
  }
@@ -750,6 +773,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A valid HTTP reply can repeat the same quote, move backwards or
    // explicitly omit the price. Consult actual trades for the protected
    // roster only. Use the shared probe budget, never retry that snapshot.
+   const stalled=[];
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
      const prev=before.get(c),l=current.lines[c],q=l?.tick;
      if(!prev||!q||q.time!==prev.time||q.price!==prev.price||!watched.has(c)||
@@ -757,8 +781,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const age=Three.toSec(now.time)-Three.toSec(q.time);
      if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
-     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit:q.price-l.down<=l.base*.01+1e-8})
+     const nearLimit=q.price-l.down<=l.base*.01+1e-8;
+     if(nearLimit)stalled.push(c);
+     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit})
    }
+   if(stalled.length)stalledFloors(day,stalled);
    // An almost flat stock one tick above its floor has no volatility
    // trigger. Reserve the risk slots for holdings, plans and then cores.
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
@@ -1322,7 +1349,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // running request. A repeated price still needs independent proof.
    const slotDelay=Math.max(1550,quoteInterval-phase+60);
    let nextBatch;
-   const denied=()=>{nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000)};
+   const denied=status=>{
+     nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000);
+     if(status===403||status===429)probePause=Math.max(probePause,nextBatchAfter)
+   };
+   const onMissing=fast&&automatic?codes=>{if(valid())stalledFloors(day,codes)}:null;
    const keepSlot=!prefetched&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
      const at=Date.now(),now=clock(),{c,l}=edge,q=Three.observedTick(l);
      if(!valid()||!outstanding.has(c)||at<nextBatchAfter||at<probePause||at>=group.adjustAfter||
@@ -1349,7 +1380,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    },Math.max(0,begin+slotDelay-Date.now()));
    const task=Promise.resolve().then(async()=>{
      if(!valid())return {};
-     if(!prefetched)return Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled,onDenied:denied});
+     if(!prefetched)return Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled,onDenied:denied,onMissing});
      const packet=await prefetched.result,part={};
      if(!valid()||!packet||day!==s.day||clock().day!==day)return part;
      const {quotes,blanks,until}=packet,empty=[];

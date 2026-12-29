@@ -210,6 +210,27 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await $('#cycleStage').selectOption('range');await click('#closeCycle');
   await move({'002467':9.01,'002583':10.2});
   await click('#marketView');await tick(3300);
+  // The first quote is one cent above its floor. Freeze only this
+  // leader. Two linked positions have healthy prices, and an unrelated
+  // position must not inherit the data warning.
+  await p.evaluate(()=>{freeze['002467']=true});await tick(5200);
+  for(const code of ['002583','002268']){
+    const selector='[data-guard-pin="'+code+'"]';
+    assert.match(await read(selector),/二六三待核/);
+    assert.doesNotMatch(await read(selector),/禁做|退潮预警/);
+  }
+  assert.equal(await $('[data-guard-pin="600519"]').filter({hasText:'二六三待核'}).count(),0);
+  await snap('#guard','linked-pins');
+  await click('#guardToggle');
+  for(const code of ['002583','002268']){
+    const selector='[data-guard-row="'+code+'"]';
+    assert.match(await read(selector),/关联核心待核 · 二六三.*距跌停 0\.01 元/);
+    assert.equal(await $(selector+' .guardQuote .lag').count(),0)
+  }
+  await snap('#guard','linked-gap');
+  await click('#guardToggle');
+  await p.evaluate(()=>{delete freeze['002467']});await tick(3500);
+  assert.doesNotMatch(await read('#guardPins'),/二六三待核/);
   await p.evaluate(()=>{
     const original=Feeds.quotes;
     window.checks=[];

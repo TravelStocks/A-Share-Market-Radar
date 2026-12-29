@@ -289,7 +289,7 @@ const PhaseScan=(()=>{
    // Two different lows in the same chart cell need not be simultaneous.
    // Observe each earlier instant before updating the peaks. A qualifying
    // instant may start the hold. Only a complete close can confirm it.
-   function between(i,start,now){
+   function between(i,start,now,opening){
      if(i===start||now<=Three.at(i)-2)return;
      const ordered=Relay.moments(rows,i,now);
      if(ordered.length===1)return;
@@ -309,6 +309,13 @@ const PhaseScan=(()=>{
        // known at this instant, never independent highs and lows.
        let signal=spread||!opened&&at<=34206?compare(i,-1,frame):null;
        if(!spread&&!signal?.rise&&!signal?.fall&&!signal?.clash)signal=rolling(i,start,frame);
+       // A group may first qualify and then reverse before this slot
+       // closes. Record only the earliest verified starting instant.
+       // This is a lower bound for risk comparisons, never a buy signal.
+       if(opening&&opening.at==null&&!spread&&known===n&&positive&&signal?.rise&&
+          (weak||at-lastUp>=90)){
+         opening.at=at;opening.kind=weak?returning:launch
+       }
        if(spread||signal?.clash){
          // A shifted comparison baseline alone must not restart the
          // calm clock when an unrelated symbol refreshes mid-cell.
@@ -329,7 +336,7 @@ const PhaseScan=(()=>{
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
-   function reversal(i){
+   function reversal(i,track){
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
@@ -337,6 +344,7 @@ const PhaseScan=(()=>{
        const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        let hit;
        function check(peak,from,price,at){
+         if(from<track.at)return;
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
@@ -350,14 +358,17 @@ const PhaseScan=(()=>{
        }
        // Process points in timestamp order. A higher closing price must
        // not erase an earlier peak followed by a sharp drop in this cell.
-       for(let k=i-1;k>=Math.max(rising.i,i-5);k--){
-         if(!r.history&&r.quality[k]!==2)continue;
-         const old=r.extra?.get(k);
-         const higher=old?.high>r.p[k]&&!old.unchangedQuote;
-         const price=higher?old.high:r.p[k];
-         const at=higher?old.highAt:r.history?Three.at(k):r.bucket[k];
+       function fromPrice(price,at){
          if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
          check(price,at,r.p[i],close)
+       }
+       for(let k=i-1;k>=Math.max(track.i,i-5);k--){
+         if(!r.history&&r.quality[k]!==2)continue;
+         const old=r.extra?.get(k);
+         // The highest print may have aged out of the rolling window
+         // while a later price in the same slot is still eligible.
+         fromPrice(r.p[k],r.history?Three.at(k):r.bucket[k]);
+         if(old&&!old.unchangedQuote)for(const [at,price] of old.points)fromPrice(price,at)
        }
        if(extra)for(const [from,peak] of extra.points){
          for(const [at,v] of extra.points)if(at>from)check(peak,from,v,at);
@@ -366,8 +377,8 @@ const PhaseScan=(()=>{
        // Use the peak as it stood before this cell. A later rebound
        // cannot erase an earlier loss or supply a peak for it. After
        // a new high, any further fall in this cell is a rapid one.
-       const b=rising.peaks[idx];
-       if(now-b.at>15){
+       const b=track.peaks?.[idx];
+       if(b&&now-b.at>15){
          for(const [at,price] of [...(extra?.points||[]),[close,r.p[i]]]){
            if(price>=b.peak||hit&&hit.at<=at)break;
            if(at-b.at<=15||b.peak-price<.03-eps||!Relay.gaveBack(price,b.base,b.peak))continue;
@@ -383,7 +394,7 @@ const PhaseScan=(()=>{
      if(!hits.length)return null;
      hits.sort((a,b)=>a.rate-b.rate);
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
-     const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
+     const reason=track.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
      // One anchor suffices. A second fall in the same cell cannot
      // move the first warning forward and shorten the reported delay.
@@ -425,10 +436,11 @@ const PhaseScan=(()=>{
      // A floor at the close of this cell must not erase a preceding
      // split. Inspect the earlier prints with their peak book intact,
      // then retire the wave and its book together before confirmation.
-     const inside=between(i,start,t)||(f.enough&&fromPeak(i,t));
+     const opening=!rising&&!wave&&!gated&&!warning&&!f.deep?{i}:null;
+     const inside=between(i,start,t,opening)||(f.enough&&fromPeak(i,t));
      if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
-     const turn=rising?reversal(i):null;
+     const turn=rising?reversal(i,rising):opening?.at!=null?reversal(i,opening):null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
        if(warning)for(const old of warning.hits){

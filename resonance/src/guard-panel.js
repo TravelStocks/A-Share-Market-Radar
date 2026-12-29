@@ -43,7 +43,8 @@ const GuardPanel=(()=>{
  }
  function chip(x){
    const a=x.causes[0],p=x.plan;
-   const status=x.quoteMissing?'行情待核':'题材待核';
+   const gap=x.coreGaps[0],pending=gap&&gap.name+(x.coreGaps.length>1?'等 '+x.coreGaps.length+' 只':'')+'待核';
+   const status=x.quoteMissing?'行情待核':pending||'题材待核';
    const rule=x.causes.find(c=>c.id.startsWith('cycle/'));
    const areas=[...new Set(x.causes.map(c=>c.area).filter(Boolean))];
    const title=[p.name,...areas,a?.reason||x.checks[0]||status].join(' · ');
@@ -51,7 +52,7 @@ const GuardPanel=(()=>{
      '<small>'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
      (rule&&rule!==a?'<em>'+esc(rule.label)+'</em>':'')+
      (areas.length>1?'<small class="guardAreas">'+areas.length+' 个题材</small>':'')+
-     (x.missing&&a?'<em>待核</em>':'')+'</button>'
+     (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em>待核</em>':'')+'</button>'
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;

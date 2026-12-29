@@ -75,7 +75,15 @@ const RiskReport=(()=>{
      const label=p?.planLabel?p.heldOnly?'持仓':'持仓＋计划':p?'交易计划':'核心';
      const role=p?.planLabel?0:p?1:related.length?2:3;
      const link=related.map(x=>(x.planLabel?'持仓 ':'计划 ')+x.name);
-     return {...r,label,role,link,detail:r.time+' 报 '+r.price.toFixed(2)+' 元 · '+r.risk+' · '+r.age+' 秒无新报价'}
+     const detail=r.time+' 报 '+r.price.toFixed(2)+' 元 · '+r.risk+' · '+r.age+' 秒无新报价';
+     // A healthy holding quote says nothing about a stalled leader.
+     // Carry the evidence to every linked pin, including off-chart
+     // themes. Rebuild on each heartbeat, without changing risk rank.
+     for(const plan of related){
+       const target=status.get(plan.code);
+       if(target)(target.coreGaps??=[]).push({code:r.code,name:r.name,detail})
+     }
+     return {...r,label,role,link,detail}
    }).sort((a,b)=>a.role-b.role||Number(b.near)-Number(a.near)||b.age-a.age);
    // A data gap is never a floor event. Use the lower urgency sound
    // only once on a sustained gap. Do not restart on each 3 s poll.

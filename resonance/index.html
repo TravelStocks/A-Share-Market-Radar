@@ -8837,7 +8837,7 @@ const REVIEW_SEED={
       !i||seq===page[i-1][0]+1&&time>=page[i-1][1]);
     return {code,day,count,complete,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled,onDenied,markOmitted=false}={}) {
+  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled,onDenied,onMissing,markOmitted=false}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
     async function fetchBatch(batch,timeout,replacement=false) {
       let body;
@@ -8862,6 +8862,7 @@ const REVIEW_SEED={
           up:pos(f[47]),down:pos(f[48]),time};
       }
       const missing=batch.filter(sym=>!seen.has(sym));
+      if(missing.length&&!replacement)onMissing?.(missing.map(sym=>sym.slice(2)));
       // A scheduled batch queued behind another one has no retry. Let
       // the trade checker know about blanks and genuinely absent rows,
       // but never promote a rejected date or a denied request to a blank.
@@ -11181,11 +11182,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // A successful detail page gets first use of the interval. Discard any
  // reply whose owner, stock list, reference price or live day changed.
  const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
- function checkFloorQuotes(day,candidates,outstanding){
+ function checkFloorQuotes(day,candidates,delay=500){
    const current=s,id=epoch;
+   // A settled HTTP request may contain only blanks or a replay of the
+   // very same tick. Only an actual change can retire its backup.
    const valid=(c,l,q)=>current===s&&id===epoch&&!paused&&s.day===day&&protectedDay===day&&
-     outstanding.has(c)&&watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
-     s.lines[c]===l&&l.tick===q&&Three.observedTick(l)===q;
+     watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
+     s.lines[c]===l&&l.tick?.time===q.time&&eq(l.tick.price,q.price)&&Three.observedTick(l)===l.tick;
    if(!Feeds.floorQuote||!candidates.length)return;
    setTimeout(()=>{
      const start=Date.now(),now=clock();
@@ -11201,7 +11204,28 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          if(id===epoch&&current===s&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
        }).finally(()=>floorChecks.delete(c))
      }
-   },500)
+   },delay)
+ }
+ // Missing, blank and repeated quotes can all arrive too quickly to
+ // trip the slow-request timer. Allow detail checks and the normal
+ // retry to finish first. Never spend the budget on a fresh snapshot.
+ function stalledFloors(day,codes){
+   const now=clock();
+   if(!codes.length||!now.active||s.day!==day||day!==now.day||protectedDay!==day||
+      Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorQuote)return;
+   const selected=new Set(codes),batches=new Map();
+   for(const c of new Set([...protectedCodes,...coreCodes])){
+     if(!selected.has(c)||!watched.has(c))continue;
+     const l=s.lines[c],q=l?.tick;
+     if(!q||q!==Three.observedTick(l)||q.time!==l.time||q.time<'09:30:00'||
+        q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if(age<Three.step||age>12)continue;
+     const delay=500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
+     if(!batches.has(delay))batches.set(delay,[]);
+     batches.get(delay).push({c,l,q})
+   }
+   for(const [delay,batch] of batches)checkFloorQuotes(day,batch,delay)
  }
  // A 4.8s network timeout plus the 3s sampling interval can already
  // exceed the warning budget. Start independent checks while waiting.
@@ -11225,7 +11249,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      candidates.push({c,l,q,nearLimit,rank})
    }
    candidates.sort((a,b)=>b.rank-a.rank);
-   checkFloorQuotes(day,candidates.filter(x=>x.nearLimit),pending);
+   checkFloorQuotes(day,candidates.filter(x=>x.nearLimit));
    for(const {c,l,q,nearLimit} of candidates.slice(0,10))
      probe(day,c,l,q.time,now.time,{stalled:true,nearLimit,batch})
  }
@@ -11271,6 +11295,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A valid HTTP reply can repeat the same quote, move backwards or
    // explicitly omit the price. Consult actual trades for the protected
    // roster only. Use the shared probe budget, never retry that snapshot.
+   const stalled=[];
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
      const prev=before.get(c),l=current.lines[c],q=l?.tick;
      if(!prev||!q||q.time!==prev.time||q.price!==prev.price||!watched.has(c)||
@@ -11278,8 +11303,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const age=Three.toSec(now.time)-Three.toSec(q.time);
      if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
-     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit:q.price-l.down<=l.base*.01+1e-8})
+     const nearLimit=q.price-l.down<=l.base*.01+1e-8;
+     if(nearLimit)stalled.push(c);
+     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit})
    }
+   if(stalled.length)stalledFloors(day,stalled);
    // An almost flat stock one tick above its floor has no volatility
    // trigger. Reserve the risk slots for holdings, plans and then cores.
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
@@ -11843,7 +11871,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // running request. A repeated price still needs independent proof.
    const slotDelay=Math.max(1550,quoteInterval-phase+60);
    let nextBatch;
-   const denied=()=>{nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000)};
+   const denied=status=>{
+     nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000);
+     if(status===403||status===429)probePause=Math.max(probePause,nextBatchAfter)
+   };
+   const onMissing=fast&&automatic?codes=>{if(valid())stalledFloors(day,codes)}:null;
    const keepSlot=!prefetched&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
      const at=Date.now(),now=clock(),{c,l}=edge,q=Three.observedTick(l);
      if(!valid()||!outstanding.has(c)||at<nextBatchAfter||at<probePause||at>=group.adjustAfter||
@@ -11870,7 +11902,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    },Math.max(0,begin+slotDelay-Date.now()));
    const task=Promise.resolve().then(async()=>{
      if(!valid())return {};
-     if(!prefetched)return Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled,onDenied:denied});
+     if(!prefetched)return Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled,onDenied:denied,onMissing});
      const packet=await prefetched.result,part={};
      if(!valid()||!packet||day!==s.day||clock().day!==day)return part;
      const {quotes,blanks,until}=packet,empty=[];
@@ -13907,7 +13939,7 @@ const PhaseScan=(()=>{
    // Two different lows in the same chart cell need not be simultaneous.
    // Observe each earlier instant before updating the peaks. A qualifying
    // instant may start the hold. Only a complete close can confirm it.
-   function between(i,start,now){
+   function between(i,start,now,opening){
      if(i===start||now<=Three.at(i)-2)return;
      const ordered=Relay.moments(rows,i,now);
      if(ordered.length===1)return;
@@ -13927,6 +13959,13 @@ const PhaseScan=(()=>{
        // known at this instant, never independent highs and lows.
        let signal=spread||!opened&&at<=34206?compare(i,-1,frame):null;
        if(!spread&&!signal?.rise&&!signal?.fall&&!signal?.clash)signal=rolling(i,start,frame);
+       // A group may first qualify and then reverse before this slot
+       // closes. Record only the earliest verified starting instant.
+       // This is a lower bound for risk comparisons, never a buy signal.
+       if(opening&&opening.at==null&&!spread&&known===n&&positive&&signal?.rise&&
+          (weak||at-lastUp>=90)){
+         opening.at=at;opening.kind=weak?returning:launch
+       }
        if(spread||signal?.clash){
          // A shifted comparison baseline alone must not restart the
          // calm clock when an unrelated symbol refreshes mid-cell.
@@ -13947,7 +13986,7 @@ const PhaseScan=(()=>{
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
-   function reversal(i){
+   function reversal(i,track){
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
@@ -13955,6 +13994,7 @@ const PhaseScan=(()=>{
        const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        let hit;
        function check(peak,from,price,at){
+         if(from<track.at)return;
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
@@ -13968,14 +14008,17 @@ const PhaseScan=(()=>{
        }
        // Process points in timestamp order. A higher closing price must
        // not erase an earlier peak followed by a sharp drop in this cell.
-       for(let k=i-1;k>=Math.max(rising.i,i-5);k--){
-         if(!r.history&&r.quality[k]!==2)continue;
-         const old=r.extra?.get(k);
-         const higher=old?.high>r.p[k]&&!old.unchangedQuote;
-         const price=higher?old.high:r.p[k];
-         const at=higher?old.highAt:r.history?Three.at(k):r.bucket[k];
+       function fromPrice(price,at){
          if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
          check(price,at,r.p[i],close)
+       }
+       for(let k=i-1;k>=Math.max(track.i,i-5);k--){
+         if(!r.history&&r.quality[k]!==2)continue;
+         const old=r.extra?.get(k);
+         // The highest print may have aged out of the rolling window
+         // while a later price in the same slot is still eligible.
+         fromPrice(r.p[k],r.history?Three.at(k):r.bucket[k]);
+         if(old&&!old.unchangedQuote)for(const [at,price] of old.points)fromPrice(price,at)
        }
        if(extra)for(const [from,peak] of extra.points){
          for(const [at,v] of extra.points)if(at>from)check(peak,from,v,at);
@@ -13984,8 +14027,8 @@ const PhaseScan=(()=>{
        // Use the peak as it stood before this cell. A later rebound
        // cannot erase an earlier loss or supply a peak for it. After
        // a new high, any further fall in this cell is a rapid one.
-       const b=rising.peaks[idx];
-       if(now-b.at>15){
+       const b=track.peaks?.[idx];
+       if(b&&now-b.at>15){
          for(const [at,price] of [...(extra?.points||[]),[close,r.p[i]]]){
            if(price>=b.peak||hit&&hit.at<=at)break;
            if(at-b.at<=15||b.peak-price<.03-eps||!Relay.gaveBack(price,b.base,b.peak))continue;
@@ -14001,7 +14044,7 @@ const PhaseScan=(()=>{
      if(!hits.length)return null;
      hits.sort((a,b)=>a.rate-b.rate);
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
-     const reason=rising.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
+     const reason=track.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
      // One anchor suffices. A second fall in the same cell cannot
      // move the first warning forward and shorten the reported delay.
@@ -14043,10 +14086,11 @@ const PhaseScan=(()=>{
      // A floor at the close of this cell must not erase a preceding
      // split. Inspect the earlier prints with their peak book intact,
      // then retire the wave and its book together before confirmation.
-     const inside=between(i,start,t)||(f.enough&&fromPeak(i,t));
+     const opening=!rising&&!wave&&!gated&&!warning&&!f.deep?{i}:null;
+     const inside=between(i,start,t,opening)||(f.enough&&fromPeak(i,t));
      if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
-     const turn=rising?reversal(i):null;
+     const turn=rising?reversal(i,rising):opening?.at!=null?reversal(i,opening):null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
        if(warning)for(const old of warning.hits){
@@ -14752,7 +14796,15 @@ const RiskReport=(()=>{
      const label=p?.planLabel?p.heldOnly?'持仓':'持仓＋计划':p?'交易计划':'核心';
      const role=p?.planLabel?0:p?1:related.length?2:3;
      const link=related.map(x=>(x.planLabel?'持仓 ':'计划 ')+x.name);
-     return {...r,label,role,link,detail:r.time+' 报 '+r.price.toFixed(2)+' 元 · '+r.risk+' · '+r.age+' 秒无新报价'}
+     const detail=r.time+' 报 '+r.price.toFixed(2)+' 元 · '+r.risk+' · '+r.age+' 秒无新报价';
+     // A healthy holding quote says nothing about a stalled leader.
+     // Carry the evidence to every linked pin, including off-chart
+     // themes. Rebuild on each heartbeat, without changing risk rank.
+     for(const plan of related){
+       const target=status.get(plan.code);
+       if(target)(target.coreGaps??=[]).push({code:r.code,name:r.name,detail})
+     }
+     return {...r,label,role,link,detail}
    }).sort((a,b)=>a.role-b.role||Number(b.near)-Number(a.near)||b.age-a.age);
    // A data gap is never a floor event. Use the lower urgency sound
    // only once on a sustained gap. Do not restart on each 3 s poll.
@@ -15390,8 +15442,10 @@ const Guard=(()=>{
      // The notification grace period is not permission to show a price
      // from before lunch (or a future timestamp) as a live observation.
      const quoteMissing=age===Infinity||stale||overdue||state.missing;
-     const missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
-     return {...state,causes,plan,held,stale,overdue,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
+     const coreGaps=observation.coreGaps||[];
+     const checks=coreGaps.length?coreGaps.map(g=>'关联核心待核 · '+g.name+'　'+g.detail).concat(state.checks):state.checks;
+     const missing=quoteMissing||checks.length>0||causes.some(c=>c.unknown);
+     return {...state,causes,checks,coreGaps,plan,held,stale,overdue,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }
@@ -15443,7 +15497,8 @@ const GuardPanel=(()=>{
  }
  function chip(x){
    const a=x.causes[0],p=x.plan;
-   const status=x.quoteMissing?'行情待核':'题材待核';
+   const gap=x.coreGaps[0],pending=gap&&gap.name+(x.coreGaps.length>1?'等 '+x.coreGaps.length+' 只':'')+'待核';
+   const status=x.quoteMissing?'行情待核':pending||'题材待核';
    const rule=x.causes.find(c=>c.id.startsWith('cycle/'));
    const areas=[...new Set(x.causes.map(c=>c.area).filter(Boolean))];
    const title=[p.name,...areas,a?.reason||x.checks[0]||status].join(' · ');
@@ -15451,7 +15506,7 @@ const GuardPanel=(()=>{
      '<small>'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
      (rule&&rule!==a?'<em>'+esc(rule.label)+'</em>':'')+
      (areas.length>1?'<small class="guardAreas">'+areas.length+' 个题材</small>':'')+
-     (x.missing&&a?'<em>待核</em>':'')+'</button>'
+     (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em>待核</em>':'')+'</button>'
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
@@ -16550,7 +16605,11 @@ const FastRisk=(()=>{
        continue
      }
      rendered.add(id);
-     const belongs=c=>e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
+     // A plan's symbol is the recipient, not necessarily the evidence.
+     // In a collective retreat the final same-time quote can be the
+     // leader's backup, even if the held stock was quoted much earlier.
+     const belongs=c=>e.triggerCode?c===e.triggerCode:e.c&&!e.groupRetreat?c===e.c:
+       members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
      const phase=['强回流','回流启动','题材启动','水下修复','核心回落','题材分歧'].includes(e.kind);
      // A later batch can finish a group with an earlier exchange stamp.
      // Attribute only observations in the original decision, never the

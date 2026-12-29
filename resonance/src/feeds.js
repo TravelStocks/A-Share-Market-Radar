@@ -123,7 +123,7 @@
       !i||seq===page[i-1][0]+1&&time>=page[i-1][1]);
     return {code,day,count,complete,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled,onDenied,markOmitted=false}={}) {
+  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled,onDenied,onMissing,markOmitted=false}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
     async function fetchBatch(batch,timeout,replacement=false) {
       let body;
@@ -148,6 +148,7 @@
           up:pos(f[47]),down:pos(f[48]),time};
       }
       const missing=batch.filter(sym=>!seen.has(sym));
+      if(missing.length&&!replacement)onMissing?.(missing.map(sym=>sym.slice(2)));
       // A scheduled batch queued behind another one has no retry. Let
       // the trade checker know about blanks and genuinely absent rows,
       // but never promote a rejected date or a denied request to a blank.

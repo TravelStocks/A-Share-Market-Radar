@@ -337,7 +337,11 @@ const FastRisk=(()=>{
        continue
      }
      rendered.add(id);
-     const belongs=c=>e.c?c===e.c:members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
+     // A plan's symbol is the recipient, not necessarily the evidence.
+     // In a collective retreat the final same-time quote can be the
+     // leader's backup, even if the held stock was quoted much earlier.
+     const belongs=c=>e.triggerCode?c===e.triggerCode:e.c&&!e.groupRetreat?c===e.c:
+       members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
      const phase=['强回流','回流启动','题材启动','水下修复','核心回落','题材分歧'].includes(e.kind);
      // A later batch can finish a group with an earlier exchange stamp.
      // Attribute only observations in the original decision, never the

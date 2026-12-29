@@ -40,6 +40,31 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // The high at :16 expires before the other price at :18. The drop
+ // from 10.26 remains in range through :33, even if the cell recovers.
+ for(const at of [32,33,34]){
+   const path=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.28:t<=18?10.26:
+     t===at?10.17:10.25;
+   const result=scan(path,{source,extra:[16,at],until:36});
+   const losses=result.events.filter(([k])=>k==='核心回落');
+   assert.deepEqual(losses,at<=33?[['核心回落',h(at)]]:[],source+' at '+at);
+   if(at<=33){
+     assert.match(result.states.at(-1).reason,new RegExp((at-18)+' 秒 -0\\.88%'));
+     assert.equal(result.states.at(-1).kind,'核心回落')
+   }
+ }
+ // At :16 all three stocks launch. A brief fall on the next second
+ // must interrupt even if the same 3 s cell closes back at the high.
+ for(const first of [true,false]){
+   const move=(j,t)=>t<16?10:t===16&&!first&&j?10:!j&&t===17?10.18:10.30;
+   const r=scan(move,{source,extra:[16,17],until:36});
+   if(first){
+     assert.equal(r.states[6]?.kind,'核心回落',source);
+     assert.deepEqual(r.events.filter(([k])=>k==='核心回落'),[failure]);
+     assert(!r.events.some(([k])=>k==='强回流'));
+     assert(r.reversals[10]&&!r.reversals[11])
+   }else assert(!r.events.some(([k])=>k==='核心回落'),'do not borrow a peak from before the launch')
+ }
  // At :20 (or :29) one member has no price newer than four seconds.
  // Missing prices alone prove nothing. Even with that member rising,
  // two weak anchors or three retracing followers break the quorum.

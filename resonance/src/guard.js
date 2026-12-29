@@ -125,8 +125,10 @@ const Guard=(()=>{
      // The notification grace period is not permission to show a price
      // from before lunch (or a future timestamp) as a live observation.
      const quoteMissing=age===Infinity||stale||overdue||state.missing;
-     const missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
-     return {...state,causes,plan,held,stale,overdue,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
+     const coreGaps=observation.coreGaps||[];
+     const checks=coreGaps.length?coreGaps.map(g=>'关联核心待核 · '+g.name+'　'+g.detail).concat(state.checks):state.checks;
+     const missing=quoteMissing||checks.length>0||causes.some(c=>c.unknown);
+     return {...state,causes,checks,coreGaps,plan,held,stale,overdue,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }

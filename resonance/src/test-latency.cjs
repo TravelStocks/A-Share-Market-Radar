@@ -199,6 +199,18 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    const first=(await stats()).rows.filter(r=>r.kind==='已在跌停');
    assert.deepEqual(first.map(r=>r.input),[5001,2001,8000]);
    assert(first.every(r=>r.observedOnly&&r.total==null));
+   // The plan's own price arrived first. A named trigger, the whole
+   // group and an independent stock-only event have distinct clocks.
+   await p.clock.setSystemTime(new Date('2026-12-31T01:31:12Z'));
+   await p.evaluate(()=>quote(0,72,10));await tick(250);
+   await p.evaluate(()=>quote(1,72,10));await tick(250);
+   await p.evaluate(()=>{
+     quote(2,72,10);
+     const entry={kind:'退潮预警',time:'09:31:12',theme:'甲',name:'甲一',c:'600000',planLabel:'交易计划'};
+     FastRisk.announced([{...entry,groupRetreat:true},{...entry,c:'600002',triggerCode:'600001'},
+       {...entry,c:'600001',boardKind:'跌停'}]);
+   });
+   assert.deepEqual((await stats()).rows.filter(r=>r.time==='09:31:12'&&r.kind==='退潮预警').map(r=>r.input),[500,250,250]);
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

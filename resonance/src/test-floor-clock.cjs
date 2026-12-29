@@ -207,6 +207,55 @@ async function ordering(mode){
  }
  x.stream.stop()
 }
+// A successful HTTP round-trip is not proof of a fresh price. The
+// alternative snapshot is dated :06 and the transaction page is empty.
+async function staleSnapshot(mode){
+ const rows=names.slice(0,mode==='many'?6:1),code=rows[0].code,requests=[];
+ const slow=['lateRepeat','lateBlank','fresh','revision','lateFresh'].includes(mode);
+ const x=rig({rows,wait:90000,delay:(_,t)=>t>=6000&&slow?2500:850,
+   stamp:t=>t<6000||mode==='fresh'||mode==='lateFresh'?t:mode==='backward'?2000:3000,
+   price:t=>mode==='far'?9.25:t>=6000&&mode==='revision'?9.06:9.01,
+   omit:(_,t)=>t>=6000&&mode==='omit',blank:(_,t)=>t>=6000&&['blank','lateBlank'].includes(mode),
+   exchange:t=>t>=6000&&mode==='wrongDay'?'2026-12-24':day,
+   status:(_,t)=>t<6000?200:mode==='denied'?403:mode==='limited'?429:200,
+   dayQuote:async(sym,at,sleep)=>{
+     requests.push([sym.slice(2),at]);
+     const key='20261225',q=Array(49).fill('');
+     Object.assign(q,{2:sym.slice(2),3:'9',4:'10',30:key+(mode==='future'?'100012':'100006'),33:'10',34:'9',47:'11',48:'9'});
+     if(mode==='fresh')q[3]=q[34]='9.01';
+     await sleep(500);
+     return {ok:true,json:async()=>({code:0,data:{[sym]:{qt:{[sym]:q},data:[{date:key,data:[]}]}}})}
+   }});
+ const held=rows.at(-1).code;
+ const plans=new Map(mode==='many'||mode==='holding'||mode==='plan'?[[held,{code:held,planLabel:mode==='plan'?'':'持仓'}]]:[]);
+ x.stream.guard(day,plans,['ordinary','holding','plan'].includes(mode)?[]:rows.map(x=>x.code));
+ x.useTrades(()=>mode==='trades'?['101/10:00:06/9','100/10:00:03/9.01']:[]);
+ await x.until(8750);
+ if(mode==='removed')x.stream.watch([]);
+ if(mode==='stop')x.stream.stop();
+ if(mode==='unprotected')x.stream.guard(day,new Map(),[]);
+ await x.until(14000);
+ const success=['repeat','blank','omit','backward','lateRepeat','lateBlank','holding','plan','many'].includes(mode);
+ const floors=x.observed.filter(q=>q.price===9);
+ if(success){
+   assert.equal(floors.length,mode==='many'?2:1,mode);
+   if(mode==='many'){
+     assert.equal(requests[0][0],held);
+     assert.equal(new Set(requests.map(([c])=>c)).size,requests.length);
+     for(const [,at] of requests)assert(requests.filter(([,t])=>t>=at&&t<at+3000).length<=2)
+   }else assert.equal(requests.length,1,mode);
+   for(const hit of floors){
+     assert.equal(hit.time,'10:00:06');
+     assert.equal(hit.at-6000,slow?2550:3000,mode)
+   }
+   assert.equal(x.scan().state(6000).lock.time,'10:00:06')
+ }else{
+   if(['ordinary','far','limited','denied','wrongDay','trades'].includes(mode))assert.deepEqual(requests,[],mode);
+   if(mode==='trades')assert.equal(floors.length,1);
+   else assert.equal(floors.length,0,mode)
+ }
+ assert.deepEqual(x.exceptions,[],mode);x.stream.stop()
+}
 async function snapshot(mode){
  const rows=names.slice(0,mode==='many'?8:1),code=rows[0].code,requests=[];
  const x=rig({rows,wait:90000,delay:(_,t)=>t<6000?1250:mode==='raced'?2300:4600,
@@ -269,6 +318,10 @@ async function snapshot(mode){
  const modes=['ok','other','prior','minute','noDate','future','frozen','invalid','origin','limit','upper','reopen',
    'low','nonprice','expired','error','limited','ordinary','stop','removed','unprotected','priorEvidence','conflictMain','raced','many'];
  for(const mode of modes)await snapshot(mode);
+ const staleModes=['repeat','blank','omit','backward','lateRepeat','lateBlank','holding','plan','many','trades',
+   'ordinary','far','fresh','lateFresh','revision','wrongDay','future','denied','limited','removed','stop','unprotected'];
+ for(const mode of staleModes)await staleSnapshot(mode);
+ console.log(staleModes.length+' settled stale quote and independent backup checks passed.');
  const races=['core','hold','plan','overtake','reopen','late','denied','removed','stop','yesterday','unprotected'];
  for(const mode of races)await overlap(mode);
  console.log(races.length+' consecutive-slot checks passed.');

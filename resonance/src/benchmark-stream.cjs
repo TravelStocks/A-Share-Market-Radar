@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow','pressure','window','blackout','switch','slow','slowphase','reserve'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow','pressure','window','blackout','switch','slow','slowphase','reserve','stuck'].includes(mode),'unknown benchmark mode');
 const largeView=mode==='pressure'||mode==='switch';
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
@@ -273,7 +273,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const x=prints[c]?.find(p=>p.t===target);
          // In the early case a background chart request already has
          // the fresh snapshot. In the other cases only a later call has it.
-         if(!line||!x||c!==focusCode||reserve!=='early'&&at<3500)return Response.json({code:0,data:{}});
+         if(!line||!x||c!==focusCode||reserve!=='early'&&at<(reserve==='stuck'?2000:3500))return Response.json({code:0,data:{}});
          const qt=Array(49).fill(''),key=day.replaceAll('-','');
          Object.assign(qt,{2:c,3:String(x.price),4:String(line.base),33:String(x.high),34:String(x.low),
            30:key+new RealDate(goal+28800000).toISOString().slice(11,19).replaceAll(':',''),47:String(line.up),48:String(line.down)});
@@ -426,9 +426,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          observer.observe(el,{childList:true,attributes:true,subtree:true})
        }
      })
-   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:mode==='reserve'&&scenario.variant,
+   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant,
      focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
-     phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='blackout'&&scenario.variant,
+     phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase'].includes(mode)&&scenario.variant});
    await p.goto(base);
    const chartButton=p.locator('[data-theme="'+(scenario?.chart||theme)+'"]');
@@ -498,6 +498,30 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    else{
      assert.equal(logged.length,1,'one delivery per verified signal');
      const [row]=logged;
+     if(mode==='stuck'){
+       const proof=result.reserve?.filter(r=>r.c===scenario.code&&r.received);
+       const packets=result.calls.filter(r=>r.slots>=0);
+       const alert=scenario.chart?result.background:result.phaseState;
+       assert.equal(proof?.length,1,'one dated backup');
+       const [qt]=proof;
+       assert(qt.at>=2000&&packets.length&&!result.strongShown&&!result.repairs.length);
+       assert(packets.every(r=>r.focus===(scenario.loss==='repeat')));
+       assert(packets[0].received<qt.received,'stale HTTP settlement cannot cancel independent proof');
+       assert.equal(packets[0].rows<packets[0].requested,scenario.loss==='omit');
+       for(const item of [result.fastLine,alert]){
+         assert(item.submitted>=qt.received&&item.paint<=8000);
+         assert(item.caption.includes(time)&&item.caption.includes(stock))
+       }
+       assert.match(result.fastLine.caption,/备用快照/);
+       assert(row.input>=qt.received&&row.total<=8000);
+       assert.equal(result.ledger.filter(x=>x.kind==='跌停'&&!x.verified&&x.total<=8000).length,1);
+       if(kind==='集体退潮')assert.equal(result.ledger.filter(x=>x.kind==='退潮预警'&&x.input>=qt.received&&x.total>0&&x.total<=8000).length,2);
+       const rail=p.locator('#riskList [data-kind="'+kind+'"]').filter({hasText:time}).filter({hasText:theme});
+       await rail.first().waitFor({state:'attached',timeout:4000});
+       assert.equal(await rail.count(),1);
+       if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'stuck-'+scenario.variant+'.png')});
+       return {day,time,kind,theme,chart:scenario.chart||theme,variant:scenario.variant,...result}
+     }
      if(mode==='reserve'){
        const quote=result.calls.find(r=>r.focus&&r.slots===0);
        const backup=result.reserve?.filter(r=>r.c===scenario.code&&r.received);
@@ -941,7 +965,14 @@ if(require.main===module)(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='reserve'){
+   if(mode==='stuck'){
+     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late']){
+       const variant=name+'-'+failure,quantum=name==='quantum',late=failure==='late';
+       if(selected&&selected!==variant)continue;
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,loss:late?'repeat':failure,
+         slowReply:late?2350:0,code:quantum?'002467':'000158',chart:late?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
+     }
+   }else if(mode==='reserve'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','early']){
        if(selected&&selected!==variant)continue;
        const quantum=variant.startsWith('quantum'),away=variant.endsWith('away');
