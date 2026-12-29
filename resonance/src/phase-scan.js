@@ -406,7 +406,7 @@ const PhaseScan=(()=>{
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
-   function reversal(i,track,until=Infinity,following=false){
+   function losses(i,track,until=Infinity,following=false){
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
@@ -462,16 +462,34 @@ const PhaseScan=(()=>{
        }
        if(hit)hits.push(hit)
      }
+     return hits
+   }
+   function reversal(i,monitor,tails){
+     // A provisional rebound can run inside an earlier 15 s watch.
+     // Check both baselines independently. A duplicate loss must keep
+     // its earliest time, worst same-second rate and higher repair line.
+     const hits=monitor?losses(i,monitor,monitor.until):[];
+     const current=hits.length?Math.min(...hits.map(h=>h.at)):null;
+     let first=current??Infinity,kind=monitor?.kind;
+     for(const {track,until} of tails)for(const h of losses(i,track,until,true)){
+       if(h.at<first){first=h.at;kind=track.kind}
+       const index=hits.findIndex(v=>v.r===h.r);
+       if(index<0){hits.push(h);continue}
+       const old=hits[index];
+       if(h.at<old.at||h.at===old.at&&h.rate<old.rate)hits[index]=h;
+       hits[index].half=Math.max(old.half,h.half)
+     }
      if(!hits.length)return null;
      hits.sort((a,b)=>a.rate-b.rate);
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
-     const reason=track.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
+     const reason=kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
      // One anchor suffices. A second fall in the same cell cannot
      // move the first warning forward and shorten the reported delay.
-     const state={kind:pullback,since:Three.hms(Math.min(...hits.map(h=>h.at))),reason,
+     const state={kind:pullback,since:Three.hms(first),reason,
        leaders:leaders.slice(0,3),focus:leaders[0].code,rate:leaders[0].rate,unknown:false};
-     return {hits,state}
+     if(monitor)tails.push({track:monitor,until:(current??first)+15});
+     return {hits,state,tails}
    }
    function stillWeak(i){
      let missing=false,ready=true;
@@ -518,13 +536,12 @@ const PhaseScan=(()=>{
      // baseline for them only, with a fixed 15 s expiry, no extension
      // for duplicate lows and no transfer across lunch.
      const monitor=rising||(opening?.at!=null?opening:null);
-     const tail=warning?.tail;
-     const watching=tail&&Three.at(i)-2<=tail.until;
-     const turn=monitor?reversal(i,monitor,monitor.until):watching?reversal(i,tail.track,tail.until,true):null;
+     const tails=warning?.tails.filter(w=>Three.at(i)-2<=w.until);
+     const watching=tails?.length;
+     const turn=monitor||watching?reversal(i,monitor,tails||[]):null;
      if(expires)rising=null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
-       turn.tail=monitor?{track:monitor,until:Three.toSec(turn.state.since)+15}:tail;
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
          if(repeat)repeat.half=Math.max(repeat.half,old.half);

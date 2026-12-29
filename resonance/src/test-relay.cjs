@@ -7,7 +7,10 @@ function build(prices,{offset=0,end=32,stocks=roster.slice(0,4),delay=0}={}){
  const lines={};
  for(const [j,r] of stocks.entries()){
    const frames3=[],delays3=[];
-   for(let i=0;i<=end;i++){frames3[offset+i]=prices(j,i);delays3[offset+i]=i+offset?delay:0}
+   for(let i=0;i<=end;i++){
+     frames3[offset+i]=prices(j,i);
+     delays3[offset+i]=i+offset?(typeof delay==='function'?delay(j,i):delay):0
+   }
    lines[r.code]={base:10,frames3,delays3}
  }
  const s={day,stamp:Three.times[offset+end].slice(0,5),asof:Three.times[offset+end],up:[],down:[],yest:[],lines};
@@ -70,6 +73,22 @@ const swing=(j,i)=>!j?i<5?10:9.92:j<3&&i>=5+j?9.96:10;
  assert(!Relay.isCore({role:'龙头',core:false},plans));
  assert(Relay.isCore({role:'手动添加',core:true},plans));
  assert(!Relay.isCore(roster[1],new Map([[roster[1].code,{heldOnly:true}]])));
+}
+{
+ // At :21 the other follower joins. A missing :21 quote on the first
+ // follower or the leader can stand in only up to three actual seconds.
+ for(const dir of [-1,1])for(const absent of [0,1])for(const lag of [0,1,2]){
+   const price=(j,i)=>j===absent&&i===7?null:i<5+j?10:10+dir*(j ? .05 : .12);
+   const delay=(j,i)=>j===absent&&i===6?lag:0;
+   const before=scan(build(price,{delay,end:7}));
+   assert.equal(!!before.state(title,7)?.spread,!lag);
+   assert.equal(before.events.length,lag?1:2);
+   const full=scan(build(price,{delay,end:10}));
+   assert.deepEqual(full.events.map(e=>e.kind),dir>0?['核心急涨','跟涨扩散']:['核心急跌','跟跌扩散']);
+   assert.equal(full.events[1].time,lag?'09:30:24':'09:30:21');
+   assert.equal(full.events[1].age,lag?9:6);
+   assert.deepEqual(before.events,full.events.filter(e=>e.i<=7))
+ }
 }
 {
  const stocks=roster.slice(0,3),lines=Object.fromEntries(stocks.map(r=>[r.code,{base:10,p:Array.from({length:11},(_,i)=>10-.02*i)}]));

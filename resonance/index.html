@@ -9014,12 +9014,39 @@ const REVIEW_SEED={
       if (expected!==+d.tc) throw Error('东财股池分页总数变化');
       for (const s of d.pool) {
         if (!validCode(s?.c) || !txt(s.n) || !pos(s.p)) throw Error('东财股池明细异常');
+        if (kind==='DT'&&rows.has(s.c))throw Error('东财跌停池重复记录');
         rows.set(s.c,s);
       }
       if (rows.size===expected) return rows;
       if (!d.pool.length) break;
     }
     throw Error('东财股池分页不全');
+  }
+  // One market-wide request, shared by the ordinary pool refresh and
+  // both priority lanes. No watchlist is sent. Never retry a denial.
+  let downRead,downPause=0;
+  function floorPool(day){
+    const start=Date.now();
+    if(day!==today()||start<downPause)return Promise.resolve(null);
+    if(downRead?.day===day&&(downRead.busy||start-downRead.start<3000))return downRead.task;
+    const task=east('DT',day).then(rows=>{
+      const seals=new Map();
+      for(const [code,r] of rows){
+        // lbt is the last seal only. Price units are thousandths of
+        // yuan. Never infer a timestamp or use the pool as a trade tape.
+        const time=Number.isSafeInteger(r.lbt)&&hms(r.lbt);
+        if(!time||!/^([03]|6)/.test(code)||r.m!==(code[0]==='6'?1:0)||
+           !Number.isSafeInteger(r.p)||!Number.isFinite(r.zdp)||!(r.zdp<0)||
+           !Number.isSafeInteger(r.oc)||r.oc<0||!Number.isFinite(r.fba)||r.fba<=0)continue;
+        seals.set(code,{time,price:r.p/1000,pct:r.zdp})
+      }
+      return {day,rows,seals,received:Date.now()}
+    }).catch(e=>{
+      if(e?.status===403||e?.status===429)downPause=Date.now()+100000;
+      return null
+    }).finally(()=>{if(downRead?.task===task)downRead.busy=false});
+    downRead={day,start,task,busy:true};
+    return task
   }
   // F10 returns current memberships, never the reason for a move. All batches share one deadline.
   const conceptCache=new Map();
@@ -9128,7 +9155,7 @@ const REVIEW_SEED={
           ((t>='0915' && t<='1130') || (t>='1300' && t<='1500'))) latest=t;
     return latest?latest.slice(0,2)+':'+latest.slice(2):'';
   }
-  async function pools() {
+  async function pools(onSeals) {
     const plates=soft(read('https://api.duanxianxia.com/vendor/stockdata/platelive_1.json',3800));
     const live=await soft(read('https://ds.duanxianxia.com/vendor/stockdata/ztlive_all.json'));
     const current=today(),weekday=new Date(current).getUTCDay()%6!==0;
@@ -9138,7 +9165,10 @@ const REVIEW_SEED={
     const day=ok?live.date:current, warnings=[];
     if(!ok)warnings.push('短线侠触板明细暂缺，暂用东财同日股池');
     dayKey(day);
-    const downReq=soft(east('DT',day));
+    const downReq=day===current?floorPool(day).then(packet=>{
+      if(packet)onSeals?.(packet);
+      return packet?.rows||null
+    }):soft(east('DT',day));
     const tagReq=downReq.then(dt=>dt?soft(labels([...dt.keys()],day)):null);
     const [zt,zb,dt,tags,plate]=await Promise.all([soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
@@ -9181,7 +9211,7 @@ const REVIEW_SEED={
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool};
 })();
 
 // Page-only clock. A delayed quote is never a time reference. Estimate
@@ -9925,7 +9955,9 @@ const Relay=(()=>{
      if(!watch)return;
      const {row,start,dir,base,price,peers,lead}=watch;
      const cur=sample(row,i,3,now);
-     if(!cur){
+     // The comparison baseline tolerates a neighbouring chart cell.
+     // Simultaneous participants must be within one real sampling step.
+     if(!cur||now-cur.t>Three.step){
        if(!sample(row,i,6,now)&&now===Three.at(i))watch=null;
        return
      }
@@ -9939,7 +9971,7 @@ const Relay=(()=>{
      for(const peer of peers){
        const {row:r,ref}=peer;
        const q=sample(r,i,3,now);
-       if(!q||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
+       if(!q||now-q.t>Three.step||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
        comparable++;latest=Math.max(latest,q.t);
        if(dir>0)peer.peak=Math.max(peer.peak,q.p);
        if(follows(q.p,ref.p,dir)&&!(dir>0&&gaveBack(q.p,ref.p,peer.peak)))
@@ -10964,13 +10996,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    publishClose(c,l,source,until,price,received);
    return true
  }
- function publishClose(c,l,source,to,price,received,firstTouch){
-   receipt(l,received,[to]);
+ function publishClose(c,l,source,to,price,received,firstTouch,poolSeal=false){
+   // Keep the independent seal visible to linked plans when a peer
+   // already advanced the chart. It is not a verified trade page.
+   if(poolSeal)l.repair={times:[to],received};
+   else receipt(l,received,[to]);
    Object.defineProperty(l,'confirmedPrint',{value:{source,time:to,price},configurable:true});
    if(!s.asof||s.asof<to)s.asof=to;
    if(eq(price,l.down)&&source.price>l.down){
      l.downSeenAt??=firstTouch||to;
      const q={time:to,price,prev:l.base,down:l.down,up:l.up,low:price};
+     if(poolSeal)q.poolSeal=true;
      const row=s.down.find(r=>r.code===c)||s.yest.find(r=>r.code===c)||watched.get(c);
      recordLimit(c,l,firstTouch?{...q,time:firstTouch}:q,row,2,new Map(s.down.map(r=>[r.code,r])),
        {isMarket:marketCodes().has(c),isRecent:true,prior:boardState(),active:true});
@@ -11293,7 +11329,45 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
    }
  }
- // At most two supplemental snapshots per interval across both lanes.
+ // The other provider can prove a recent seal while quotes and trades
+ // from the first one are frozen. Keep the last raw quote as owner.
+ // A missing stock proves nothing, in particular never a reopening.
+ function sealReceiver(day,stalled=false){
+   const current=s,id=epoch,start=Date.now(),now=clock(),owners=[];
+   if(paused||day!==now.day||day!==s.day||!now.active||day!==protectedDay)return;
+   for(const c of new Set([...protectedCodes,...coreCodes])){
+     const l=s.lines[c],q=l?.tick;
+     if(!q||!watched.has(c)||q.time!==l.time||q!==Three.observedTick(l)||
+        q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
+        !(l.up>l.base&&l.base>q.price&&q.price>l.down&&l.down>0))continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if(age>12||age<0||stalled&&(age<5||q.price-l.down>l.base*.01+1e-8))continue;
+     owners.push({c,l,q})
+   }
+   if(!owners.length)return;
+   return packet=>{
+     const n=clock();
+     if(!packet||packet.day!==day||packet.received<start||paused||current!==s||id!==epoch||
+        !n.active||s.day!==day||n.day!==day||protectedDay!==day||n.time>'14:57:00')return;
+     let changed=false;
+     for(const {c,l,q} of owners){
+       const seal=packet.seals.get(c),tick=l.tick;
+       if(!seal||s.lines[c]!==l||!watched.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
+          tick!==Three.observedTick(l)||tick?.time!==q.time||!eq(tick.price,q.price))continue;
+       const {time,price,pct}=seal;
+       if(time<=q.time||time>n.time||q.time<'13:00:00'&&time>'11:30:00'||
+          Three.toSec(time)-Three.toSec(q.time)>12||Three.toSec(n.time)-Three.toSec(time)>6||
+          !eq(price,l.down)||Math.abs(pct-Three.pct(price,l.base))>.001||conflicts(l,time,price))continue;
+       const edges=new Map(l.recentEdges||[]);
+       edges.set(time,price);
+       l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
+       publishClose(c,l,tick,time,price,packet.received,undefined,true);
+       changed=true
+     }
+     if(changed)setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
+   }
+ }
+ // At most two supplemental Tencent snapshots per interval across both lanes.
  // A successful detail page gets first use of the interval. Discard any
  // reply whose owner, stock list, reference price or live day changed.
  const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
@@ -11309,6 +11383,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    setTimeout(()=>{
      const start=Date.now(),now=clock();
      if(id!==epoch||current!==s||paused||now.day!==day||!now.active||start<probePause)return;
+     if(!secondary&&Feeds.floorPool){
+       const receive=sealReceiver(day,true);
+       if(receive)Feeds.floorPool(day).then(receive)
+     }
      while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
@@ -12136,7 +12214,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    try{
      let p;
      try{
-       p=await Feeds.pools();
+       p=await Feeds.pools(sealReceiver(n.day));
        if(!p||p.day<s.day||p.day>n.day||!Array.isArray(p.up))throw Error('交易日异常');
        if(!p.up.length&&s.day===p.day&&s.up.length)errors.push('触板池为空，保留此前记录');
      }catch{p=null;errors.push('股池更新失败，保留上次记录')}
@@ -14207,7 +14285,7 @@ const PhaseScan=(()=>{
    }
    // Compare each anchor with its own observations. Two flat winners
    // must not conceal a third anchor giving back its entire impulse.
-   function reversal(i,track,until=Infinity,following=false){
+   function losses(i,track,until=Infinity,following=false){
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
@@ -14263,16 +14341,34 @@ const PhaseScan=(()=>{
        }
        if(hit)hits.push(hit)
      }
+     return hits
+   }
+   function reversal(i,monitor,tails){
+     // A provisional rebound can run inside an earlier 15 s watch.
+     // Check both baselines independently. A duplicate loss must keep
+     // its earliest time, worst same-second rate and higher repair line.
+     const hits=monitor?losses(i,monitor,monitor.until):[];
+     const current=hits.length?Math.min(...hits.map(h=>h.at)):null;
+     let first=current??Infinity,kind=monitor?.kind;
+     for(const {track,until} of tails)for(const h of losses(i,track,until,true)){
+       if(h.at<first){first=h.at;kind=track.kind}
+       const index=hits.findIndex(v=>v.r===h.r);
+       if(index<0){hits.push(h);continue}
+       const old=hits[index];
+       if(h.at<old.at||h.at===old.at&&h.rate<old.rate)hits[index]=h;
+       hits[index].half=Math.max(old.half,h.half)
+     }
      if(!hits.length)return null;
      hits.sort((a,b)=>a.rate-b.rate);
      const leaders=hits.map(h=>({code:h.r.code,name:h.r.name,rate:h.rate,core:true}));
-     const reason=track.kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
+     const reason=kind+'中断 · '+hits.length+'/'+c+' 只核心回落 · '+(hits.some(h=>h.gradual)?'累计回吐过半 · ':'')+
        hits.slice(0,3).map(h=>h.r.name+' '+h.span+' 秒 '+h.rate.toFixed(2)+'%').join('、');
      // One anchor suffices. A second fall in the same cell cannot
      // move the first warning forward and shorten the reported delay.
-     const state={kind:pullback,since:Three.hms(Math.min(...hits.map(h=>h.at))),reason,
+     const state={kind:pullback,since:Three.hms(first),reason,
        leaders:leaders.slice(0,3),focus:leaders[0].code,rate:leaders[0].rate,unknown:false};
-     return {hits,state}
+     if(monitor)tails.push({track:monitor,until:(current??first)+15});
+     return {hits,state,tails}
    }
    function stillWeak(i){
      let missing=false,ready=true;
@@ -14319,13 +14415,12 @@ const PhaseScan=(()=>{
      // baseline for them only, with a fixed 15 s expiry, no extension
      // for duplicate lows and no transfer across lunch.
      const monitor=rising||(opening?.at!=null?opening:null);
-     const tail=warning?.tail;
-     const watching=tail&&Three.at(i)-2<=tail.until;
-     const turn=monitor?reversal(i,monitor,monitor.until):watching?reversal(i,tail.track,tail.until,true):null;
+     const tails=warning?.tails.filter(w=>Three.at(i)-2<=w.until);
+     const watching=tails?.length;
+     const turn=monitor||watching?reversal(i,monitor,tails||[]):null;
      if(expires)rising=null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
      if(turn){
-       turn.tail=monitor?{track:monitor,until:Three.toSec(turn.state.since)+15}:tail;
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
          if(repeat)repeat.half=Math.max(repeat.half,old.half);
@@ -16813,7 +16908,7 @@ const FastRisk=(()=>{
    if(signal.kind==='瞬时急杀')next.shock=signal;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
-   if(tradeAt){
+   if(tradeAt&&!q.poolSeal){
      if(signal.kind==='跌停')signal.confirmedSeal=true;
      else signal.verified=true
    }
@@ -16860,7 +16955,7 @@ const FastRisk=(()=>{
      const g=(cycle||GuardPanel.monitorCycle)?.groups.get(area);
      return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
    }):[];
-   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.snapshot?' · 报价核实 · 现 ':q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
+   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(q.poolSeal?' · 东财末封 ':signal.snapshot?' · 报价核实 · 现 ':q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received+QuoteClock.shift()-midnight-eventTime*1000;

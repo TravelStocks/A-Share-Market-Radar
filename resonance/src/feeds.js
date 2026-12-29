@@ -192,12 +192,39 @@
       if (expected!==+d.tc) throw Error('东财股池分页总数变化');
       for (const s of d.pool) {
         if (!validCode(s?.c) || !txt(s.n) || !pos(s.p)) throw Error('东财股池明细异常');
+        if (kind==='DT'&&rows.has(s.c))throw Error('东财跌停池重复记录');
         rows.set(s.c,s);
       }
       if (rows.size===expected) return rows;
       if (!d.pool.length) break;
     }
     throw Error('东财股池分页不全');
+  }
+  // One market-wide request, shared by the ordinary pool refresh and
+  // both priority lanes. No watchlist is sent. Never retry a denial.
+  let downRead,downPause=0;
+  function floorPool(day){
+    const start=Date.now();
+    if(day!==today()||start<downPause)return Promise.resolve(null);
+    if(downRead?.day===day&&(downRead.busy||start-downRead.start<3000))return downRead.task;
+    const task=east('DT',day).then(rows=>{
+      const seals=new Map();
+      for(const [code,r] of rows){
+        // lbt is the last seal only. Price units are thousandths of
+        // yuan. Never infer a timestamp or use the pool as a trade tape.
+        const time=Number.isSafeInteger(r.lbt)&&hms(r.lbt);
+        if(!time||!/^([03]|6)/.test(code)||r.m!==(code[0]==='6'?1:0)||
+           !Number.isSafeInteger(r.p)||!Number.isFinite(r.zdp)||!(r.zdp<0)||
+           !Number.isSafeInteger(r.oc)||r.oc<0||!Number.isFinite(r.fba)||r.fba<=0)continue;
+        seals.set(code,{time,price:r.p/1000,pct:r.zdp})
+      }
+      return {day,rows,seals,received:Date.now()}
+    }).catch(e=>{
+      if(e?.status===403||e?.status===429)downPause=Date.now()+100000;
+      return null
+    }).finally(()=>{if(downRead?.task===task)downRead.busy=false});
+    downRead={day,start,task,busy:true};
+    return task
   }
   // F10 returns current memberships, never the reason for a move. All batches share one deadline.
   const conceptCache=new Map();
@@ -306,7 +333,7 @@
           ((t>='0915' && t<='1130') || (t>='1300' && t<='1500'))) latest=t;
     return latest?latest.slice(0,2)+':'+latest.slice(2):'';
   }
-  async function pools() {
+  async function pools(onSeals) {
     const plates=soft(read('https://api.duanxianxia.com/vendor/stockdata/platelive_1.json',3800));
     const live=await soft(read('https://ds.duanxianxia.com/vendor/stockdata/ztlive_all.json'));
     const current=today(),weekday=new Date(current).getUTCDay()%6!==0;
@@ -316,7 +343,10 @@
     const day=ok?live.date:current, warnings=[];
     if(!ok)warnings.push('短线侠触板明细暂缺，暂用东财同日股池');
     dayKey(day);
-    const downReq=soft(east('DT',day));
+    const downReq=day===current?floorPool(day).then(packet=>{
+      if(packet)onSeals?.(packet);
+      return packet?.rows||null
+    }):soft(east('DT',day));
     const tagReq=downReq.then(dt=>dt?soft(labels([...dt.keys()],day)):null);
     const [zt,zb,dt,tags,plate]=await Promise.all([soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
@@ -359,5 +389,5 @@
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool};
 })();

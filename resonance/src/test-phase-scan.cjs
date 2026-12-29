@@ -282,6 +282,55 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  }
 }
 {
+ // A provisional rally can start while the first damaged anchor is
+ // testing recovery. The old peak of a different anchor still matters.
+ const run=({at=8,low=10.41,back=low,delay=0,stocks=group,third=Infinity,resume=false,end=18}={})=>
+   sample((j,i)=>{
+     if(i<5)return 10;
+     if(i===5)return 10.50;
+     if(i===6)return [10.30,10.43,10.50][j]??10.50;
+     if(resume&&i>=12)return j===1?10.63:10.86;
+     if(j===1)return i<at?10.48:i===at?low:back;
+     return j===2&&i>=third?10.53:10.65
+   },{stocks,delay,prior:true,end});
+ const loss=x=>x.events.filter(e=>e.kind==='核心回落');
+ for(const stocks of [trio,group])for(const lag of [0,1,2]){
+   const input={stocks,delay:j=>j===1?lag:0};
+   const x=run(input);
+   assert(x.states[7].recovering);
+   assert.deepEqual(loss(x).map(e=>[e.time,e.focus]),[['09:30:18','000158'],[Three.hms(34224-lag),'002261']]);
+   assert(!kinds(x).includes('强回流'),'the second anchor has not repaired');
+   assert.deepEqual(run({...input,end:8}).events,x.events.filter(e=>e.i<=8))
+ }
+ // Both watches catch this print. The pre-rebound high sets the higher
+ // recovery line (10.50 + 10.38) / 2, not the newer 10.48 high.
+ for(const back of [10.43,10.44]){
+   const x=run({low:10.38,back});
+   assert.equal(loss(x).length,2);
+   assert.deepEqual(loss(x)[1].leaders.map(v=>v.code),['002261']);
+   assert.match(loss(x)[1].reason,/拓维信息 9 秒 -1\.14%/);
+   assert.equal(x.states[13].kind,'核心回落');
+   assert.equal(x.states[14]?.kind==='核心回落',back<10.44);
+   const rally=run({low:10.38,back,resume:true});
+   assert.deepEqual(rally.events.filter(e=>e.kind==='强回流').map(e=>e.time),
+     [back<10.44?'09:30:51':'09:30:45'],'both the repair hold and the fresh rally must qualify')
+ }
+ const simultaneous=run({third:8});
+ assert.deepEqual(loss(simultaneous)[1].leaders.map(v=>v.code).sort(),['002261','600410']);
+ assert(!kinds(simultaneous).includes('强回流'));
+ assert.deepEqual(loss(run({third:13})).map(e=>e.focus),['000158','002261','600410']);
+ assert.equal(loss(run({third:14,delay:(j,i)=>j===2&&i===14?2:0})).length,2,
+   'a fresh peak is covered until :39, not :40');
+ // When the original high is outside the 15-second window it cannot
+ // cause a late warning by itself. A new rise does not extend that peak.
+ const boundary=run({at:10}).events.filter(e=>e.time==='09:30:30');
+ assert.equal(boundary.length,1,'one combined alert when the loss also proves a split');
+ assert.equal(boundary[0].kind,'题材分歧');
+ assert.equal(boundary[0].focus,'002261');
+ assert.match(boundary[0].reason,/核心回落.*拓维信息 15 秒 -0\.86%/);
+ assert.equal(loss(run({at:11})).length,1);
+}
+{
  const start=Three.mid-4;
  const lunch=sample((j,i)=>i<2?10:i<5?[10.12,9.88,10][j]:i<8?null:10,{start,end:15});
  assert.equal(lunch.states[start+4].kind,'题材分歧');

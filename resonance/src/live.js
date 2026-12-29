@@ -327,13 +327,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    publishClose(c,l,source,until,price,received);
    return true
  }
- function publishClose(c,l,source,to,price,received,firstTouch){
-   receipt(l,received,[to]);
+ function publishClose(c,l,source,to,price,received,firstTouch,poolSeal=false){
+   // Keep the independent seal visible to linked plans when a peer
+   // already advanced the chart. It is not a verified trade page.
+   if(poolSeal)l.repair={times:[to],received};
+   else receipt(l,received,[to]);
    Object.defineProperty(l,'confirmedPrint',{value:{source,time:to,price},configurable:true});
    if(!s.asof||s.asof<to)s.asof=to;
    if(eq(price,l.down)&&source.price>l.down){
      l.downSeenAt??=firstTouch||to;
      const q={time:to,price,prev:l.base,down:l.down,up:l.up,low:price};
+     if(poolSeal)q.poolSeal=true;
      const row=s.down.find(r=>r.code===c)||s.yest.find(r=>r.code===c)||watched.get(c);
      recordLimit(c,l,firstTouch?{...q,time:firstTouch}:q,row,2,new Map(s.down.map(r=>[r.code,r])),
        {isMarket:marketCodes().has(c),isRecent:true,prior:boardState(),active:true});
@@ -656,7 +660,45 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
    }
  }
- // At most two supplemental snapshots per interval across both lanes.
+ // The other provider can prove a recent seal while quotes and trades
+ // from the first one are frozen. Keep the last raw quote as owner.
+ // A missing stock proves nothing, in particular never a reopening.
+ function sealReceiver(day,stalled=false){
+   const current=s,id=epoch,start=Date.now(),now=clock(),owners=[];
+   if(paused||day!==now.day||day!==s.day||!now.active||day!==protectedDay)return;
+   for(const c of new Set([...protectedCodes,...coreCodes])){
+     const l=s.lines[c],q=l?.tick;
+     if(!q||!watched.has(c)||q.time!==l.time||q!==Three.observedTick(l)||
+        q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
+        !(l.up>l.base&&l.base>q.price&&q.price>l.down&&l.down>0))continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if(age>12||age<0||stalled&&(age<5||q.price-l.down>l.base*.01+1e-8))continue;
+     owners.push({c,l,q})
+   }
+   if(!owners.length)return;
+   return packet=>{
+     const n=clock();
+     if(!packet||packet.day!==day||packet.received<start||paused||current!==s||id!==epoch||
+        !n.active||s.day!==day||n.day!==day||protectedDay!==day||n.time>'14:57:00')return;
+     let changed=false;
+     for(const {c,l,q} of owners){
+       const seal=packet.seals.get(c),tick=l.tick;
+       if(!seal||s.lines[c]!==l||!watched.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
+          tick!==Three.observedTick(l)||tick?.time!==q.time||!eq(tick.price,q.price))continue;
+       const {time,price,pct}=seal;
+       if(time<=q.time||time>n.time||q.time<'13:00:00'&&time>'11:30:00'||
+          Three.toSec(time)-Three.toSec(q.time)>12||Three.toSec(n.time)-Three.toSec(time)>6||
+          !eq(price,l.down)||Math.abs(pct-Three.pct(price,l.base))>.001||conflicts(l,time,price))continue;
+       const edges=new Map(l.recentEdges||[]);
+       edges.set(time,price);
+       l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
+       publishClose(c,l,tick,time,price,packet.received,undefined,true);
+       changed=true
+     }
+     if(changed)setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
+   }
+ }
+ // At most two supplemental Tencent snapshots per interval across both lanes.
  // A successful detail page gets first use of the interval. Discard any
  // reply whose owner, stock list, reference price or live day changed.
  const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
@@ -672,6 +714,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    setTimeout(()=>{
      const start=Date.now(),now=clock();
      if(id!==epoch||current!==s||paused||now.day!==day||!now.active||start<probePause)return;
+     if(!secondary&&Feeds.floorPool){
+       const receive=sealReceiver(day,true);
+       if(receive)Feeds.floorPool(day).then(receive)
+     }
      while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
@@ -1499,7 +1545,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    try{
      let p;
      try{
-       p=await Feeds.pools();
+       p=await Feeds.pools(sealReceiver(n.day));
        if(!p||p.day<s.day||p.day>n.day||!Array.isArray(p.up))throw Error('交易日异常');
        if(!p.up.length&&s.day===p.day&&s.up.length)errors.push('触板池为空，保留此前记录');
      }catch{p=null;errors.push('股池更新失败，保留上次记录')}

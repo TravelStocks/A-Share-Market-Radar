@@ -98,7 +98,9 @@ const Relay=(()=>{
      if(!watch)return;
      const {row,start,dir,base,price,peers,lead}=watch;
      const cur=sample(row,i,3,now);
-     if(!cur){
+     // The comparison baseline tolerates a neighbouring chart cell.
+     // Simultaneous participants must be within one real sampling step.
+     if(!cur||now-cur.t>Three.step){
        if(!sample(row,i,6,now)&&now===Three.at(i))watch=null;
        return
      }
@@ -112,7 +114,7 @@ const Relay=(()=>{
      for(const peer of peers){
        const {row:r,ref}=peer;
        const q=sample(r,i,3,now);
-       if(!q||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
+       if(!q||now-q.t>Three.step||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
        comparable++;latest=Math.max(latest,q.t);
        if(dir>0)peer.peak=Math.max(peer.peak,q.p);
        if(follows(q.p,ref.p,dir)&&!(dir>0&&gaveBack(q.p,ref.p,peer.peak)))

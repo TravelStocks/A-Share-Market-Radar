@@ -225,7 +225,7 @@ const FastRisk=(()=>{
    if(signal.kind==='瞬时急杀')next.shock=signal;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
-   if(tradeAt){
+   if(tradeAt&&!q.poolSeal){
      if(signal.kind==='跌停')signal.confirmedSeal=true;
      else signal.verified=true
    }
@@ -272,7 +272,7 @@ const FastRisk=(()=>{
      const g=(cycle||GuardPanel.monitorCycle)?.groups.get(area);
      return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
    }):[];
-   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.snapshot?' · 报价核实 · 现 ':q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
+   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(q.poolSeal?' · 东财末封 ':signal.snapshot?' · 报价核实 · 现 ':q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received+QuoteClock.shift()-midnight-eventTime*1000;
