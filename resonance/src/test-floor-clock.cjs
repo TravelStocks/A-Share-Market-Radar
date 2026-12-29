@@ -148,6 +148,27 @@ async function thirdSlot(mode){
  }
  assert(x.peak<=2);assert.deepEqual(x.exceptions,[]);x.stream.stop()
 }
+// A very slow first response followed by a settled, still frozen batch
+// used to defer the first available floor until 8.1 s after its print.
+async function frozenResume(slots,lag){
+ const rows=names.slice(0,3),code=rows[0].code,offset=2600;
+ const trigger=400+(slots-2)*3000;
+ const stamp=t=>t<trigger+6000+lag?-offset:trigger;
+ const x=rig({rows,offset,wait:90000,stamp,
+   delay:(_,t)=>t===1250||slots===3&&t===3460?4600:t===3460?500:1250,
+   price:(t,c)=>c===code&&stamp(t)===trigger?9:9.01});
+ x.useTrades(()=>[]);
+ x.stream.guard(day,new Map(),[code]);
+ await x.until(trigger+13000);
+ const calls=x.calls.map(r=>r.at),hit=x.observed.filter(q=>q.c===code&&q.price===9);
+ assert.deepEqual(calls.slice(0,3),[0,1250,3460]);
+ assert.equal(hit.length,1);
+ assert(hit[0].at-trigger<=8000,JSON.stringify({slots,lag,calls,ms:hit[0].at-trigger}));
+ assert(calls[slots+1]-calls[slots]>=3000);
+ assert.equal(calls[slots+2],trigger+9850,'restore the normal phase after one adjustment');
+ assert.equal(x.scan().state(3000*(slots-1)).lock.time,slots===2?'10:00:03':'10:00:06');
+ assert(x.peak<=2);assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 // Move the browser's arrival phase without moving the exchange tick.
 // The stale response must not consume any of the second slot's budget.
 async function edgeWindow(offset,initial,transport){
@@ -297,9 +318,20 @@ async function spareSlot(mode){
  const rows=names.slice(0,mode==='budget'?3:1),code=rows[0].code,requests=[],key='20261225';
  const x=rig({rows,wait:90000,stamp:t=>t<6000||mode==='fresh'&&t>=9000?t:3000,
    delay:(_,t)=>t>6000&&mode==='fresh'?300:850,price:t=>mode==='revised'&&t>=9000?9.08:9.01,
-   dayQuote:async(sym,at)=>{
+   dayQuote:async(sym,at,sleep,signal)=>{
      requests.push(['day',at,sym]);
      if(mode==='limited'||mode==='denied')return {ok:false,status:mode==='limited'?429:403};
+     if(mode==='unavailable')return {ok:false,status:503};
+     if(mode==='timeout')return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+     if(mode==='network')throw new TypeError('offline');
+     if(mode==='badData')return {ok:true,json:async()=>{throw new SyntaxError('invalid response')}};
+     if(['expired','differentBase','accepted','dayWins','alternateWins'].includes(mode)){
+       if(mode==='dayWins'||mode==='alternateWins')await sleep(1800);
+       const qt=Array(49).fill('');
+       Object.assign(qt,{2:sym.slice(2),3:'9',4:mode==='differentBase'?'10.1':'10',
+         30:key+(mode==='expired'?'100003':'100006'),33:'10',34:'9',47:'11',48:'9'});
+       return {ok:true,json:async()=>({code:0,data:{[sym]:{qt:{[sym]:qt},data:[{date:key,data:[]}]}}})}
+     }
      return {ok:true,json:async()=>({code:0,data:{}})}
    },
    minuteQuote:async(sym,at,sleep)=>{
@@ -315,7 +347,7 @@ async function spareSlot(mode){
      if(mode==='future')q[30]=key+'100011';
      if(mode==='broken')q[3]='9.01';
      if(mode==='conflict')q[4]='10.02';
-     await sleep(mode==='late'?2050:500);
+     await sleep(mode==='late'?2050:mode==='alternateWins'?200:500);
      return {ok:true,json:async()=>({code:0,data:{[sym]:stock}})}
    }});
  x.stream.guard(day,new Map(),rows.map(r=>r.code));
@@ -328,16 +360,18 @@ async function spareSlot(mode){
  if(mode==='raced')x.stream.guard(day,new Map(),[]);
  await x.until(15000);
  for(const [,at] of requests)assert(requests.filter(([,t])=>t>=at&&t<at+3000).length<=2);
- const none=['revised','fresh','stop','removed','unprotected','denied','limited'].includes(mode);
+ const none=['revised','fresh','stop','removed','unprotected','denied','limited','accepted'].includes(mode);
  if(mode==='budget'){
    assert.deepEqual(requests.slice(0,2).map(q=>q[0]),['day','day']);
    assert(requests.filter(([k])=>k==='second').every(([,t,c])=>t>=11500&&c.endsWith(rows[2].code)))
  }
  assert.equal(requests.filter(([k])=>k==='second').length,none?0:1,mode);
  const hit=x.observed.filter(r=>r.price===9);
- assert.equal(hit.length,mode==='ok'?1:0,mode);
+ const positive=['ok','expired','differentBase','accepted','timeout','network','unavailable','badData','dayWins','alternateWins'].includes(mode);
+ assert.equal(hit.length,Number(positive),mode);
  if(hit.length){
-   assert.equal(hit[0].at-6000,4500);
+   const expected={accepted:2500,dayWins:4300,alternateWins:4200};
+   assert.equal(hit[0].at-6000,expected[mode]??4500,mode);
    assert.equal(x.scan().state(6000).lock.time,'10:00:06')
  }
  assert.deepEqual(x.exceptions,[]);x.stream.stop()
@@ -393,7 +427,8 @@ async function snapshot(mode){
 (async()=>{
  const elapsed=[];
  const checks=['ok','bar','wrongDay','wrongStock','wrongTick','old','future','broken','conflict','late',
-   'stop','removed','unprotected','fresh','revised','raced','limited','denied','budget'];
+   'stop','removed','unprotected','fresh','revised','raced','limited','denied','budget',
+   'accepted','expired','differentBase','timeout','network','unavailable','badData','dayWins','alternateWins'];
  for(const mode of checks)await spareSlot(mode);
  console.log(checks.length+' alternate qt vector and spare slot checks passed.');
  for(const mode of ['core','hold','plan','tail','far','ordinary','frozen','limited']){
@@ -417,6 +452,8 @@ async function snapshot(mode){
  console.log(races.length+' consecutive-slot checks passed.');
  for(const mode of ['delivered','frozen','stop','removed','unprotected','denied'])await thirdSlot(mode);
  console.log('6 third-slot publication and cancellation checks passed.');
+ for(const slots of [2,3])for(const lag of [60,400,500])await frozenResume(slots,lag);
+ console.log('6 frozen-clock recovery checks passed.');
  for(const offset of [2000,2299,2500,2600,2999])for(const initial of [1050,1250,1460])
    for(const transport of [3300,4600,4760])await edgeWindow(offset,initial,transport);
  await lateRelease();

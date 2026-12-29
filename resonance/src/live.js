@@ -675,26 +675,28 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
-       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(c))continue;
+       const key=secondary?'minute:'+c:c;
+       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(key))continue;
        if(secondary){
          const age=Three.toSec(now.time)-Three.toSec(q.time);
          if(age<7||age>12||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
             !(q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue
        }else if(start<(floorAfter.get(c)||0))continue;
-       floorChecks.add(c);floorStarts.push(start);
-       if(!secondary)floorAfter.set(c,start+12000);
+       floorChecks.add(key);floorStarts.push(start);
+       if(!secondary){
+         floorAfter.set(c,start+12000);
+         // A failed or outdated day response must not consume the
+         // remaining freshness window. Reserve at most one independent
+         // check. A new tick, cancellation or rate limit retires it.
+         const due=Date.parse(day+'T'+q.time+'+08:00')+7000;
+         checkFloorQuotes(day,[{c,l,q}],Math.max(550,due-QuoteClock.now()),true)
+       }
        read(c,day).then(r=>{
-         if(!valid(c,l,q)||Date.now()-start>2000)return;
-         if(r)acceptFloorQuote(c,l,r);
-         else if(!secondary&&Feeds.minuteFloor){
-           // A single spare slot for a stalled price. Keep both calls
-           // inside the original 12 s cooldown and the shared 2/3 s cap.
-           const due=Date.parse(day+'T'+q.time+'+08:00')+7000;
-           checkFloorQuotes(day,[{c,l,q}],Math.max(200,due-QuoteClock.now()),true)
-         }
+         if(r&&Date.now()-start<=2000&&valid(c,l,q))acceptFloorQuote(c,l,r)
        }).catch(e=>{
-         if(id===epoch&&current===s&&(e?.status===429||e?.status===403))probePause=Date.now()+100000
-       }).finally(()=>floorChecks.delete(c))
+         if(id===epoch&&current===s&&(e?.status===429||e?.status===403))
+           probePause=Math.max(probePause,Date.now()+100000)
+       }).finally(()=>floorChecks.delete(key))
      }
    },delay)
  }
@@ -1142,7 +1144,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    async function load(){
     while(!paused&&day===s.day&&todo.length){
       const k=todo.findIndex(c=>preferred.has(c)),c=todo.splice(k<0?0:k,1)[0];
-      if(!wanted(c)||pending.has(day+c)||floorChecks.has(c)||Date.now()-(lastFetch.get(day+c)||0)<65000)continue;
+      if(!wanted(c)||pending.has(day+c)||floorChecks.has(c)||floorChecks.has('minute:'+c)||
+         Date.now()-(lastFetch.get(day+c)||0)<65000)continue;
       pending.add(day+c);lastFetch.set(day+c,Date.now());
       try{
        const id=epoch,current=s,line=s.lines[c];
@@ -1258,7 +1261,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const tight=age<quoteInterval&&q.price-q.down<=.0100001&&elapsed>=600&&
          age+elapsed>=quoteInterval&&elapsed<quoteInterval;
        const shift=age%quoteInterval-(tight?800:budget);
-       if(tight&&shift>advance)group.edge={c,l,expected:begin+quoteInterval-age};
+       if(tight&&shift>advance)group.edge={c,l,time:q.time,expected:begin+quoteInterval-age};
        advance=Math.max(advance,shift)
      }
    }
@@ -1462,7 +1465,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        // A queued batch may itself precede publication. Let that batch
        // verify its own timestamp before retiring the one-off retry.
        if(edge&&(!validEdge||repeat&&!nextBatch))group.edge=null;
-       const next=repeat?begin+early:prefetched?.resume??(begin+quoteInterval-advance);
+       let next=repeat?begin+early:prefetched?.resume??(edge?.restore||begin+quoteInterval-advance);
+       if(edge?.restore)group.edge=null;
+       // A completed overlap still carries the original one-cent quote.
+       // Allow 0.5 s for publication, keep 3 s between starts, then
+       // restore the regular phase. Never open a fourth request in flight.
+       if(prefetched&&!nextBatch&&validEdge&&edge===hot&&q.time===hot.time&&
+          urgent.has(hot.c)&&!repeat&&Date.now()>=probePause&&now.time<='14:57:00'&&
+          !(q.time<'13:00:00'&&now.time>'11:30:00')){
+         hot.restore=next+quoteInterval;
+         next=Math.min(next,begin+quoteInterval+Math.max(0,500-phase))
+       }
        const delay=next-Date.now();
        // With the previous request settled, start the overdue poll
        // before history storage and chart work can occupy the UI thread.

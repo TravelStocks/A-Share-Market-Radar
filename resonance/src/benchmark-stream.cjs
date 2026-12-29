@@ -227,7 +227,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,cold,reserve})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,cold,reserve,dayFault})=>{
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -289,14 +289,24 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const x=prints[c]?.find(p=>p.t===target);
          // In the early case a background chart request already has
          // the fresh snapshot. In the other cases only a later call has it.
-         if(!line||!x||c!==focusCode||reserve==='secondary'&&!secondary||
-            reserve!=='early'&&at<(reserve==='stuck'?2000:3500))return Response.json({code:0,data:{}});
+         const failed=dayFault&&!secondary&&at>=2000;
+         if(!line||!x||c!==focusCode||!failed&&(reserve==='secondary'&&!secondary||
+            reserve!=='early'&&at<(reserve==='stuck'?2000:3500)))return Response.json({code:0,data:{}});
+         if(failed){
+           entry.failure=dayFault;
+           if(dayFault==='unavailable')return new Response('',{status:503});
+           if(dayFault==='timeout')return new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>{
+             entry.abort=now()-goal;reject(opts.signal.reason)
+           },{once:true}))
+         }
          const qt=Array(49).fill(''),key=day.replaceAll('-','');
          Object.assign(qt,{2:c,3:String(x.price),4:String(line.base),33:String(x.high),34:String(x.low),
            30:key+new RealDate(goal+28800000).toISOString().slice(11,19).replaceAll(':',''),47:String(line.up),48:String(line.down)});
          // A background request can predate the trigger. Release its
          // snapshot only after it exists and the previous tick has arrived.
-         await new Promise(resolve=>setTimeout(resolve,reserve==='early'?Math.max(500,1800-at):500));entry.received=now()-goal;
+         await new Promise(resolve=>setTimeout(resolve,reserve==='early'?Math.max(500,1800-at):500));
+         if(failed)qt[30]=key+new RealDate(goal+28800000-6000).toISOString().slice(11,19).replaceAll(':','');
+         else entry.received=now()-goal;
          const data=secondary?{date:key,data:[]}:[{date:key,data:[]}];
          return Response.json({code:0,data:{[sym]:{qt:{[sym]:qt},data}}})
        }
@@ -326,7 +336,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        // The outage control withholds the decisive price until the next
        // request, preserving its original exchange timestamp on release.
        const source=cold==='extended'&&slots>=0?(slots<3?-1:0):
-         cold==='unpublished'&&slots>=0?(slots<2?-1:0):
+         (cold==='unpublished'||cold==='settled')&&slots>=0?(slots<2?-1:0):
          ['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
        const stamp=lag=>new RealDate(goal+28800000+source*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
@@ -426,7 +436,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
            reserve==='secondary'?new RealDate(goal+28800000-3000).toISOString().slice(11,19)+' 报 ':
-           ['outage','withheld','nearDeadline','pastDeadline','unpublished','extended'].includes(cold)&&'14:16:39 报 16.60 元']]){
+           ['outage','withheld','nearDeadline','pastDeadline','unpublished','extended','settled'].includes(cold)&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
          const el=document.getElementById(id);
          const shown=()=>{
@@ -447,7 +457,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        }
      })
    },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:scenario?.secondary?'secondary':mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant,
-     focusCode:scenario?.code,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
+     focusCode:scenario?.code,dayFault:scenario?.dayFault,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase'].includes(mode)&&scenario.variant});
    await p.goto(base);
@@ -527,6 +537,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(scenario.secondary){
          assert(qt.secondary&&qt.at>=3500&&qt.received>=qt.at+495);
          assert(result.reserve.some(r=>r.c===scenario.code&&!r.secondary&&r.at>=2000&&r.at<qt.at));
+         if(scenario.dayFault){
+           const failed=result.reserve.find(r=>r.c===scenario.code&&r.failure===scenario.dayFault);
+           assert(failed&&failed.at<qt.at);
+           if(scenario.dayFault==='timeout')assert(qt.at-failed.at<2000&&(!failed.abort||failed.abort>qt.at))
+         }
          assert(result.quoteCaution?.paint>=2000&&result.quoteCaution.paint<qt.received&&result.quoteCaution.caption.includes(stock),
             'the last pre-trigger quote must be visible before proof')
        }
@@ -628,7 +643,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const quote=result.calls.find(r=>r.focus&&r.slots===0);
        const received=result.calls.find(r=>r.focus&&r.source===0)?.received;
        const late=scenario.cold==='extended',doubleSlow=scenario.cold==='pastDeadline';
-       const third=late||scenario.cold==='unpublished';
+       const settled=scenario.cold==='settled';
+       const third=late||scenario.cold==='unpublished'||settled;
        const repeat=third||doubleSlow||['withheld','outage','nearDeadline'].includes(scenario.cold);
        assert(quote.received-quote.poll>=scenario.slowReply-10);
        const tight=repeat||['lock','late','cold'].includes(scenario.key);
@@ -641,11 +657,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const second=result.calls.find(r=>r.focus&&r.slots===1);
          assert(second.poll>=3050&&second.poll>=quote.poll+1540&&second.poll<quote.received);
          assert.equal(second.source,third?-1:0);
-         if(third||doubleSlow)assert(second.received-second.poll>=4590);
+         if(settled)assert(second.received<quote.received);
+         else if(third||doubleSlow)assert(second.received-second.poll>=4590);
          if(third){
            const next=result.calls.filter(x=>x.focus&&x.slots===2);
            assert.equal(next.length,1);
-           assert(next[0].poll-second.poll>=2998&&next[0].poll<second.received&&next[0].poll>=quote.received);
+           assert(next[0].poll-second.poll>=2998&&next[0].poll>=quote.received);
+           if(settled)assert(next[0].poll>=6490&&next[0].poll<6750);
+           else assert(next[0].poll<second.received);
            assert.equal(next[0].source,late?-1:0);
            assert(result.fastLine.submitted>=second.received&&result.phaseState.submitted>=second.received)
          }
@@ -1002,11 +1021,12 @@ if(require.main===module)(async()=>{
  const results=[];
  try{
    if(mode==='stuck'){
-     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late','secondary']){
+     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late','secondary','expired','unavailable','timeout']){
        const variant=name+'-'+failure,quantum=name==='quantum',late=failure==='late';
        if(selected&&selected!==variant)continue;
-       const secondary=failure==='secondary';
-       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,secondary,loss:late||secondary?'repeat':failure,
+       const dayFault=['expired','unavailable','timeout'].includes(failure)?failure:null;
+       const secondary=failure==='secondary'||!!dayFault;
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,secondary,dayFault,loss:late||secondary?'repeat':failure,
          slowReply:late?2350:0,code:quantum?'002467':'000158',chart:late?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
    }else if(mode==='reserve'){
@@ -1033,8 +1053,9 @@ if(require.main===module)(async()=>{
      for(const [key,item,slowReply] of [['quantum',cases[0],3100],['lock',cases.at(-1),3350],['late',cases.at(-1),4600],
          ['quantum-long',cases[0],4600],['cold',cases.at(-1),4600],['stale',cases.at(-1),4600],['sparse',cases.at(-1),4600],
          ['outage',cases.at(-1),4600],['nearDeadline',cases.at(-1),4600],['withheld',cases.at(-1),4600],
-         ['pastDeadline',cases.at(-1),4600],['unpublished',cases.at(-1),4600],['extended',cases.at(-1),4600]]){
-       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline','pastDeadline','unpublished','extended'].includes(key)?key:key==='cold'}]))
+         ['pastDeadline',cases.at(-1),4600],['unpublished',cases.at(-1),4600],['extended',cases.at(-1),4600],
+         ['settled',cases.at(-1),4600]]){
+       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline','pastDeadline','unpublished','extended','settled'].includes(key)?key:key==='cold'}]))
      }
    }else if(mode==='blackout'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','last','repeat','blank','opened']){
