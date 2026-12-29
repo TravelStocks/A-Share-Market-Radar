@@ -1316,7 +1316,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A multi-stock batch can still be waiting for the previous publication
    // when the next 3 s slot opens. Preserve both slots, including a brief
    // floor that reopens before the second response. Only start the next
-   // scheduled batch once, never a chain of overlapping polls.
+   // scheduled batch once, never a chain of overlapping polls. Measure
+   // from the corroborated exchange slot, not from the previous HTTP
+   // start. Leave 60 ms for the boundary and at least 1.55 s for the
+   // running request. A repeated price still needs independent proof.
+   const slotDelay=Math.max(1550,quoteInterval-phase+60);
    let nextBatch;
    const denied=()=>{nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000)};
    const keepSlot=!prefetched&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
@@ -1339,8 +1343,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const n=clock();
        return n.active&&n.day===day?{quotes,blanks,until:n.time}:null
      }).catch(()=>null);
-     nextBatch={begin:at,codes:new Set(codes),sources,result}
-   },quoteInterval);
+     // Only this slot moves forward. Otherwise every subsequent poll
+     // can stay just ahead of publication and read the preceding quote.
+     nextBatch={begin:at,resume:begin+2*quoteInterval,codes:new Set(codes),sources,result}
+   },Math.max(0,begin+slotDelay-Date.now()));
    const task=Promise.resolve().then(async()=>{
      if(!valid())return {};
      if(!prefetched)return Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled,onDenied:denied});
@@ -1401,8 +1407,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const repeat=validEdge&&edge===hot&&early&&
          (begin+QuoteClock.shift()+28800000)%86400000-Three.toSec(q.time)*1000===quoteInterval+phase;
        const due=validEdge&&(advance||repeat);
-       if(edge&&(!validEdge||repeat))group.edge=null;
-       const delay=(repeat?early:quoteInterval-advance)-(Date.now()-begin);
+       // A queued batch may itself precede publication. Let that batch
+       // verify its own timestamp before retiring the one-off retry.
+       if(edge&&(!validEdge||repeat&&!nextBatch))group.edge=null;
+       const next=repeat?begin+early:prefetched?.resume??(begin+quoteInterval-advance);
+       const delay=next-Date.now();
        // With the previous request settled, start the overdue poll
        // before history storage and chart work can occupy the UI thread.
        if(nextBatch)pollQuotes(network?boardState():null,true,group,nextBatch);

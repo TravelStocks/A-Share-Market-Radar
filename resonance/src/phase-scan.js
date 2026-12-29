@@ -182,10 +182,10 @@ const PhaseScan=(()=>{
    }
    // A follower that gave back more than half its impulse no longer
    // contributes breadth, even if still green relative to the old base.
-   function supported(a,book){
+   function supported(a,book,frame){
      for(const [idx,x] of tracks.entries()){
        const b=book[idx];
-       if(!b.lost)continue;
+       if(!b.lost||frame&&!frame[idx].ok)continue;
        if(x.core)return b.slot;
        if(x.rate>0){a.up--;x.rate=null}
      }
@@ -260,7 +260,20 @@ const PhaseScan=(()=>{
        }
        return {ok:true,...q}
      });
-     return {frame,green,positive,known,enough:known>=confirmed&&coreCount===c,spread:dispersed(best,worst,lagging)}
+     return {frame,green,positive,known,coreCount,enough:known>=confirmed&&coreCount===c,spread:dispersed(best,worst,lagging)}
+   }
+   // A partial snapshot cannot start or confirm a hold. It can disprove
+   // one if even the best possible missing quotes cannot restore it.
+   // Check the same anchor, follower and give-back rules as a full frame.
+   function disprovesHold(i,{frame,green,positive,known,coreCount},book){
+     const missing=n-known,missingCore=c-coreCount;
+     if((green+missing)*2<=n||!missingCore&&!positive)return true;
+     const a=compare(i,wave.k,frame);
+     if(a.down||supported(a,book,frame)>=0)return true;
+     if(a.count!==known)return false; // Some comparison prices are absent too.
+     return a.fastUp+missingCore<Math.min(c,2)||!missingCore&&a.max<1-eps||
+       a.cu+missingCore<Math.ceil(c/2)||a.up+missing<confirmed||
+       a.up-a.cu+missing-missingCore<neededRear
    }
    // A lost leader can be observed one quote before a second follower.
    // Recheck the very same peak for one polling interval, using current
@@ -283,7 +296,12 @@ const PhaseScan=(()=>{
      ordered.pop();
      const book=rising?.peaks.map(b=>({...b}));
      for(const at of ordered){
-       const {frame,green,positive,known,enough,spread}=snapshot(i,at,book);
+       const sampled=snapshot(i,at,book);
+       const {frame,green,positive,known,enough,spread}=sampled;
+       if(known<n&&wave?.ready!=null&&disprovesHold(i,sampled,book)){
+         wave.ready=null;
+         if(wave.state.kind===strong)wave=null
+       }
        if(!enough)continue;
        const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame);
        if(risk)return risk;

@@ -70,23 +70,23 @@ async function publication(trigger,lag,role){
  x.stream.stop()
 }
 // Cold launch, three corroborating exchange clocks. Hold back the
-// publication at +0.85 s, let the next normal slot carry the floor.
+// publication at +0.85 s, let the next exchange slot carry the floor.
 // Both the late first response and the new response must survive.
 async function overlap(mode){
  const rows=names.slice(0,3),code=rows[0].code,offset=2600;
  const second=mode==='overtake'||mode==='reopen'?500:mode==='late'?4600:3300;
  const firstHit=mode==='reopen';
  const stamp=t=>t<1250||t===1250&&!firstHit?-offset:
-   t===1250||t===4250&&!firstHit?400:3400;
+   t===1250||t===3460&&!firstHit?400:3400;
  const x=rig({rows,offset,wait:90000,stamp,
-   delay:(_,t)=>t===1250?4600:t===4250?second:1250,
+   delay:(_,t)=>t===1250?4600:t===3460?second:1250,
    price:(t,c)=>c!==code?10:stamp(t)===400?9:9.01,
-   status:(_,t)=>mode==='denied'&&t===4250?429:200,
-   exchange:t=>mode==='yesterday'&&t===4250?'2026-12-24':day});
+   status:(_,t)=>mode==='denied'&&t===3460?429:200,
+   exchange:t=>mode==='yesterday'&&t===3460?'2026-12-24':day});
  x.useTrades(()=>[]);
  const plans=mode==='plan'||mode==='hold'?new Map([[code,{code,planLabel:mode==='hold'?'持仓':''}]]):new Map();
  x.stream.guard(day,plans,plans.size?[]:[code]);
- await x.until(3950);
+ await x.until(3300);
  if(mode==='unprotected')x.stream.guard(day,new Map(),[]);
  await x.until(4900);
  if(mode==='stop')x.stream.stop();
@@ -98,19 +98,73 @@ async function overlap(mode){
  }
  await x.until(9050);
  const hit=x.observed.filter(q=>q.c===code&&q.price===9);
- assert.deepEqual(x.calls.filter(x=>x.codes.includes(code)).slice(0,3).map(r=>r.at),[0,1250,4250],mode);
+ assert.deepEqual(x.calls.filter(x=>x.codes.includes(code)).slice(0,3).map(r=>r.at),[0,1250,3460],mode);
  assert.equal(x.peak,2,'at most two slots');
- assert.equal(x.calls.filter(r=>r.at>=4250&&r.at<7250&&r.codes.includes(code)).length,1);
+ assert.equal(x.calls.filter(r=>r.at>=3460&&r.at<6460&&r.codes.includes(code)).length,1);
  assert.deepEqual(x.exceptions,[]);
  if(['removed','denied','yesterday','stop'].includes(mode))assert.equal(hit.length,0,mode);
  else{
    assert.equal(hit.length,1,mode);
    assert.equal(hit[0].time,'10:00:03');
-   assert.equal(hit[0].at-400,Math.max(5450,3850+second));
-   assert.equal(hit[0].at-400>8000,mode==='late');
+   assert.equal(hit[0].at-400,Math.max(5450,3060+second));
+   assert(hit[0].at-400<=7660,mode);
    assert.equal(x.scan().state(3000).lock.time,'10:00:03');
    if(firstHit)assert.equal(x.stream.session.lines[code].tick.price,9.01)
  }
+ x.stream.stop()
+}
+// Move the browser's arrival phase without moving the exchange tick.
+// The stale response must not consume any of the second slot's budget.
+async function edgeWindow(offset,initial,transport){
+ const rows=names.slice(0,3),code=rows[0].code;
+ const stamp=t=>(t+offset<6000?0:3000)-offset;
+ const x=rig({rows,offset,wait:90000,stamp,
+   price:(t,c)=>c===code?(stamp(t)+offset===3000?9:9.01):10,
+   delay:(_,t)=>!t?initial:t+offset<6000?4600:transport});
+ x.useTrades(()=>[]);
+ x.stream.guard(day,new Map(),[code]);
+ await x.until(8000+3000-offset);
+ const calls=x.calls.map(q=>q.at+offset-3000);
+ assert.deepEqual(calls.slice(0,3),[offset-3000,Math.max(800,initial+offset-3000),3060]);
+ const hits=x.observed.filter(q=>q.c===code&&q.price===9);
+ assert.deepEqual(hits.map(q=>[q.time,q.at+offset-3000]),[['10:00:03',3060+transport]]);
+ assert.equal(x.peak,2);assert.deepEqual(x.exceptions,[]);
+ x.stream.stop()
+}
+// Both requests beat publication. At +3.06 s only the +0 s quote
+// exists. The next print hits the floor at +3 s then reopens at +6 s.
+// A single retry after the queued snapshot must preserve that brief hit.
+async function lateRelease(){
+ const rows=names.slice(0,3),code=rows[0].code;
+ const stamp=t=>t<2000?-2600:t<4000?400:t<6400?3400:6400;
+ const x=rig({rows,offset:2600,wait:90000,stamp,
+   price:(t,c)=>c!==code?10:stamp(t)===3400?9:9.01,
+   low:(t,c)=>c===code&&stamp(t)>=3400?9:9.01,
+   delay:(_,t)=>!t?1250:t===1250?4600:500});
+ x.stream.guard(day,new Map(),[code]);x.useTrades(()=>[]);
+ await x.until(10000);
+ assert.deepEqual(x.calls.map(q=>q.at),[0,1250,3460,5850,8850]);
+ assert.deepEqual(x.observed.filter(q=>q.c===code&&q.price===9).map(q=>q.time),['10:00:06']);
+ assert.equal(x.scan().state(9000).lock.time,'10:00:06');
+ assert.equal(x.stream.session.lines[code].tick.price,9.01);
+ assert.equal(x.peak,2);assert.deepEqual(x.exceptions,[]);
+ x.stream.stop()
+}
+// A publisher lagging by 0.5 s would return the previous tick forever
+// if the one-off +60 ms request permanently moved the cadence.
+async function resumePhase(lag){
+ const rows=names.slice(0,3),code=rows[0].code;
+ const stamp=t=>Math.floor((t+2600-lag)/3000)*3000-2600;
+ const x=rig({rows,offset:2600,wait:90000,stamp,delay:(_,t)=>t===1250?4600:1250,
+   price:(t,c)=>c!==code?10:stamp(t)===400?9:stamp(t)<400?9.01:9.30,
+   low:(t,c)=>c!==code?10:stamp(t)>=400?9:9.01});
+ x.stream.guard(day,new Map(),[code]);x.useTrades(()=>[]);
+ await x.until(30000);
+ assert.deepEqual(x.calls.slice(0,4).map(q=>q.at),[0,1250,3460,7250]);
+ for(const call of x.calls.slice(3))assert.equal(call.at-stamp(call.at),850);
+ assert.equal(x.scan().state(27000).lock.time,'10:00:03');
+ assert.equal(x.stream.session.lines[code].tick.price,9.30);
+ assert.equal(x.peak,2);assert.deepEqual(x.exceptions,[]);
  x.stream.stop()
 }
 async function ordering(mode){
@@ -119,14 +173,14 @@ async function ordering(mode){
  const missing=['blank','omitted','old','denied'].includes(mode);
  const page=mode==='inflight'||mode==='mismatch';
  const x=rig({rows,offset:2600,wait:90000,
-   delay:(_,t)=>!t?1250:t===1250?4600:t===4250?mode==='later'?1800:500:4600,
-   stamp:t=>!t?-2600:t===1250?reverse?3400:page?-2600:400:t===4250?reverse?400:future?5400:3400:6400,
+   delay:(_,t)=>!t?1250:t===1250?4600:t===3460?mode==='later'?2600:500:4600,
+   stamp:t=>!t?-2600:t===1250?reverse?3400:page?-2600:400:t===3460?reverse?400:future?5400:3400:6400,
    price:(t,c)=>c!==code?10:!t?9.01:t===1250?9.01:page?9.04:9,
    low:(t,c)=>c!==code?10:!t||t===1250&&(!reverse||mode==='conflict')?9.01:9,
-   blank:(c,t)=>mode==='blank'&&c===code&&t===4250,
-   omit:(c,t)=>mode==='omitted'&&c===code&&t===4250,
-   status:(_,t)=>mode==='denied'&&t===4250?429:200,
-   exchange:t=>mode==='old'&&t===4250?'2026-12-24':day});
+   blank:(c,t)=>mode==='blank'&&c===code&&t===3460,
+   omit:(c,t)=>mode==='omitted'&&c===code&&t===3460,
+   status:(_,t)=>mode==='denied'&&t===3460?429:200,
+   exchange:t=>mode==='old'&&t===3460?'2026-12-24':day});
  x.stream.guard(day,new Map(),[code]);
  x.useTrades((c,_,at)=>c!==code||at<4750?[]:missing?
    ['101/10:00:06/9','100/10:00:03/9.01']:page?
@@ -218,6 +272,12 @@ async function snapshot(mode){
  const races=['core','hold','plan','overtake','reopen','late','denied','removed','stop','yesterday','unprotected'];
  for(const mode of races)await overlap(mode);
  console.log(races.length+' consecutive-slot checks passed.');
+ for(const offset of [2000,2299,2500,2600,2999])for(const initial of [1050,1250,1460])
+   for(const transport of [3300,4600,4760])await edgeWindow(offset,initial,transport);
+ await lateRelease();
+ for(const lag of [0,60,61,500,800,850])await resumePhase(lag);
+ console.log('6 cadence recovery checks passed.');
+ console.log('45 slow-window checks and a delayed re-opening passed.');
  for(const mode of ['reverse','later','conflict','future','blank','omitted','old','denied','inflight','mismatch'])
    await ordering(mode);
  console.log('10 out-of-order quote and trade checks passed.');

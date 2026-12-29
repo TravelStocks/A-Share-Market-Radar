@@ -40,6 +40,26 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // At :20 (or :29) one member has no price newer than four seconds.
+ // Missing prices alone prove nothing. Even with that member rising,
+ // two weak anchors or three retracing followers break the quorum.
+ for(const stop of [21,30])for(const rear of [false,true]){
+   const stocks=rear?all:anchors,threshold=rear?3:2;
+   for(let losses=0;losses<=threshold;losses++){
+     const move=(j,t)=>{
+       if(j===stocks.length-1&&t>stop-5&&t<stop)return null;
+       if(t<15)return 10;
+       const index=rear?j-3:j;
+       return t===stop-1&&index>=0&&index<losses?(rear?10.05:10.07):10.12
+     };
+     const r=scan(move,{source,stocks,extra:[stop-5,stop-1]});
+     const broken=losses===threshold;
+     const note=[source,stop,rear,losses].join('/');
+     assert.deepEqual(r.events,[start,['强回流',h(stop===21&&broken?30:24)]],note);
+     assert.equal(r.states[8]?.kind==='强回流',stop===30||!broken,note);
+     assert.equal(r.states[10]?.kind==='强回流',stop===21||!broken,note)
+   }
+ }
  // The last tick in the cell vetoes a provisional or confirmed rebound.
  // Earlier prints must still be inspected before releasing its peak data.
  for(const stop of [18,27])for(const stage of ['rise','range','fall']){
