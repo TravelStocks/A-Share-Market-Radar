@@ -29,10 +29,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  const elapsed=()=>typeof performance!=='undefined'?performance.now():Date.now();
  let paintJob,paintAt=0,paintPending=0,probeUntil=0;
- function schedule(priorityQuote=false){
+ function schedule(priorityQuote=false,ready=false){
    // Pull a pending market redraw forward for the priority batch. Never
    // defer an already scheduled paint when more providers answer.
-   const now=elapsed(),delay=priorityQuote?48:160,target=now+delay;
+   const now=elapsed(),delay=ready?0:priorityQuote?48:160,target=now+delay;
    // A browser clock jump or suspended timer must not strand a pending
    // quote. Replace an overdue callback immediately, keeping paint guards.
    const overdue=paintJob&&now-paintAt>400;
@@ -651,6 +651,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        publishClose(x.c,x.l,x.source,last,x.path.get(last),x.received);
        x.l.confirmedPrint.group=true
      }
+     // All members are already in this synchronous commit. No more
+     // batching delay is needed before the five-second freshness check.
+     schedule(true,true);
      return true
    }
  }
@@ -809,31 +812,54 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!pending)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
    }
  }
+ // A repeated quote is often a new object. Track an actual lookup by
+ // line and last verified price/time, never by queue position. Cover
+ // skipped names before rechecking the same stale observation.
+ let checkedStalls=new WeakMap();
+ function stallOrder(day,c,l){
+   const q=Three.observedTick(l),last=checkedStalls.get(l);
+   const checked=last?.time===q.time&&eq(last.price,q.price)?last.at:0;
+   const nearLimit=q.price-l.down<=l.base*.01+1e-8;
+   const confirming=inspectDay===day&&inspectCodes.includes(c);
+   const rank=Number(protectedCodes.includes(c))*16+
+     Number(confirming)*8+Number(priorityCores.has(c))*4+
+     Number(q.price<=l.base*.95)*2+Number(preferred.has(c));
+   return {nearLimit,checked,rank,confirming}
+ }
+ const firstStall=(a,b)=>a.checked-b.checked||Number(b.nearLimit)-Number(a.nearLimit)||b.rank-a.rank;
  // A 4.8s network timeout plus the 3s sampling interval can already
  // exceed the warning budget. Start independent checks while waiting.
  // Pending includes later batches that have not yet reached the wire.
- function checkDelayed(day,pending){
+ function checkDelayed(day,pending,overflow=false){
    const now=clock();
    if(!pending?.size||!now.active||now.day!==day||s.day!==day||protectedDay!==day||
       !Feeds.recent||Date.now()<probePause)return;
    const candidates=[],batch={pending};
    for(const c of new Set([...protectedCodes,...coreCodes])){
-     if(!pending.has(c)||!watched.has(c)||repairing.has(c)||probing.has(c)||waiting.has(c))continue;
+     if(!pending.has(c)||!watched.has(c)||repairing.has(c)||probing.has(c)||waiting.has(c)||
+        Date.now()<(probeAfter.get(c)||0))continue;
      const l=s.lines[c],q=l?.tick,observed=Three.observedTick(l);
      if(!q||q.time!==l.time||!(l.down>0&&observed.price>l.down&&q.price>l.down)||
         q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
      if(age<Three.step||age>12)continue;
-     const nearLimit=observed.price-l.down<=l.base*.01+1e-8;
-     const rank=Number(nearLimit)*32+Number(protectedCodes.includes(c))*16+
-       Number(inspectDay===day&&inspectCodes.includes(c))*8+Number(priorityCores.has(c))*4+
-       Number(observed.price<=l.base*.95)*2+Number(preferred.has(c));
-     candidates.push({c,l,q,nearLimit,rank})
+     candidates.push({c,l,q,...stallOrder(day,c,l)})
    }
-   candidates.sort((a,b)=>b.rank-a.rank);
-   checkFloorQuotes(day,candidates.filter(x=>x.nearLimit));
-   for(const {c,l,q,nearLimit} of candidates.slice(0,10))
-     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit,batch})
+   candidates.sort(firstStall);
+   if(!overflow){
+     checkFloorQuotes(day,candidates.filter(x=>x.nearLimit));
+     // On a stalled 4.8s batch the first 2.5s budget expires before
+     // the quote arrives. Reuse it once for skipped names only. Leave
+     // one of five slots open for fresh quotes and continuity checks.
+     if(candidates.length>10&&!candidates[10].checked){
+       const id=epoch;
+       setTimeout(()=>{if(id===epoch&&!paused)checkDelayed(day,pending,true)},2510)
+     }
+   }
+   for(const {c,l,q,...order} of candidates.slice(0,overflow?4:10)){
+     if(overflow&&order.checked)break;
+     probe(day,c,l,q.time,now.time,{stalled:true,...order,batch})
+   }
  }
  function checkIntervals(before,day){
    const now=clock(),current=s;
@@ -885,9 +911,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const age=Three.toSec(now.time)-Three.toSec(q.time);
      if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
-     const nearLimit=q.price-l.down<=l.base*.01+1e-8;
      stalled.push(c);
-     probe(day,c,l,q.time,now.time,{stalled:true,nearLimit})
+     probe(day,c,l,q.time,now.time,{stalled:true,...stallOrder(day,c,l)})
    }
    if(stalled.length)stalledFloors(day,stalled);
    // An almost flat stock one tick above its floor has no volatility
@@ -930,7 +955,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  // A fresh extreme on a rallying core is a risk check too. Use a risk
  // slot, but keep the wave flag for full continuity verification.
- const ordinaryCheck=options=>!options.turn&&(options.wave||options.split);
+ // A stale packet during a pending confirmation still needs the same
+ // three continuity slots as a fresh packet. Keep near-floor checks
+ // on the risk queue and do not reserve slots for repeat lookups.
+ const ordinaryCheck=options=>!options.turn&&(options.wave||options.split||
+   options.stalled&&options.confirming&&!options.nearLimit&&!options.checked);
  function queueDrain(){
    if(drainScheduled||!waiting.size)return;
    drainScheduled=true;
@@ -953,13 +982,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // the extra slots. Only new evidence or a priority stock may borrow.
      const extra=job=>!job.options.floor||job.l.downSeenAt===job.to||
        protectedDay===job.day&&(protectedCodes.includes(job.c)||coreCodes.includes(job.c));
-     // When an entire batch repeats, give equally urgent leaders the
-     // same preference as the slow-request path. A near-floor stock
-     // or a protected position keeps its higher priority.
-     const priority=job=>Number(protectedCodes.includes(job.c))*8+Number(extra(job))*4+
-       (job.options.floor?3:job.options.nearLimit?2:1)+
-       (job.options.stalled&&priorityCores.has(job.c) ? .5:0);
-     risk.sort((a,b)=>priority(b)-priority(a));
+     // Use the same ordering after a fast, stale HTTP reply as while
+     // waiting on a slow one. New near-floor evidence gets priority.
+     const priority=job=>{
+       const {stalled,checked,nearLimit,floor}=job.options;
+       if(stalled&&checked)return 4;
+       const urgent=protectedCodes.includes(job.c)||stalled&&nearLimit;
+       return Number(!!urgent)*8+Number(extra(job))*4+(floor?3:nearLimit?2:1)
+     };
+     risk.sort((a,b)=>priority(b)-priority(a)||
+       Number(!!a.options.stalled)-Number(!!b.options.stalled)||
+       (a.options.stalled?firstStall(a.options,b.options):0));
      // Prefer three continuity checks and two risks. Either side may
      // borrow idle slots. At most two batches per sampling period.
      while(probing.size<5&&starts.length<10&&(waves.length||risk.length)){
@@ -977,6 +1010,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const close=Three.hms(Three.at(Three.index(to,true)));
      const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
      if(ordinaryCheck(options))waveProbes.add(c);
+     if(options.stalled){
+       const {time,price}=Three.observedTick(l);
+       checkedStalls.set(l,{time,price,at:start})
+     }
      probing.add(c);probeAfter.set(c,options.batch?start:start+2000);tradeFetch.set(day+c,start);
      // Leave a short gap for the floor proof before doing a full-day
      // chart rebuild. Immediate risk and the lock already paint directly.
@@ -1281,6 +1318,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  }
  function cancelQuotes(){
    clearDeferred();
+   checkedStalls=new WeakMap();
    receipts=new WeakMap();
    epoch++;lanes.forEach(resetLane);lastPoll=0;
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0

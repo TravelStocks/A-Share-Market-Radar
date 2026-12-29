@@ -79,7 +79,25 @@ const FastRisk=(()=>{
  }
  // Keep the three large notices. A simultaneous overflow must name the
  // stock/theme and the actual signal before it can count as delivered.
- function drawBurst(){
+ // Advance only the summary, once through any rows below the fold.
+ // A manual interaction leaves the reader in control for this burst.
+ const pendingChips=new WeakMap();
+ let turnPage,chipObserver,manualPage=false;
+ function recheckBurst(){
+   for(const item of burst)pendingChips.get(item.node)?.()
+ }
+ function nextPage(){
+   const list=$('burstItems');
+   if(!burst.size||manualPage||list.scrollTop+list.clientHeight>=list.scrollHeight-1)return;
+   const edge=list.getBoundingClientRect();
+   const next=[...list.children].find(el=>el.getBoundingClientRect().bottom>edge.bottom+.5);
+   if(!next)return;
+   const delta=next.getBoundingClientRect().top-edge.top;
+   if(delta<1)return;
+   list.scrollTop+=Math.ceil(delta);
+   turnPage=setTimeout(nextPage,1250)
+ }
+ function drawBurst(restart=false){
    const box=$('burstLine');
    if(!box)return;
    box.hidden=!burst.size;
@@ -93,13 +111,39 @@ const FastRisk=(()=>{
        else if(x.role==='持仓')chip.dataset.held='';
        const stamp=document.createElement('time');
        stamp.textContent=x.time;
-       chip.append((x.role?x.role+' · ':'')+x.name+' ',stamp);
+       const who=document.createElement('b');
+       who.textContent=x.name;
+       chip.append(x.role?x.role+' · ':'',who,' ',stamp);
        groups.set(key,chip)
      }else chip.lastChild.before(' / ');
      chip.lastChild.before(x.node)
    }
    $('burstCount').textContent=groups.size;
-   $('burstItems').replaceChildren(...groups.values())
+   const common=$('burstTime');
+   if(common){
+     const times=new Set([...burst].map(item=>item.time));
+     common.hidden=groups.size<2||times.size!==1;
+     common.textContent=common.hidden?'':times.values().next().value
+   }
+   const list=$('burstItems');
+   if(!list.dataset.paging){
+     list.dataset.paging='1';
+     list.addEventListener('scroll',recheckBurst);
+     if(typeof IntersectionObserver==='function')
+       chipObserver=new IntersectionObserver(recheckBurst,{threshold:[0,.98,1]});
+     else window.addEventListener('resize',recheckBurst);
+     for(const type of ['wheel','pointerdown','keydown'])list.addEventListener(type,()=>{manualPage=true},{passive:true})
+   }
+   list.replaceChildren(...groups.values());
+   // Scrolling and reflow are independent. A status bar can appear
+   // above a row, then leave without a second scroll event.
+   chipObserver?.disconnect();
+   for(const chip of groups.values())chipObserver?.observe(chip);
+   if(!groups.size){clearTimeout(turnPage);manualPage=false}
+   else if(restart&&!manualPage){
+     clearTimeout(turnPage);list.scrollTop=0;
+     turnPage=setTimeout(nextPage,1250)
+   }
  }
  function pruneBurst(discard){
    let changed=false;
@@ -122,7 +166,7 @@ const FastRisk=(()=>{
    // Update a repeated observation in place. Do not attribute its new
    // rendering to an older quote which disappeared before paint.
    pruneBurst(e=>e.kind===kind&&(c?e.c===c:!e.c&&e.theme===area));
-   burst.add(item);drawBurst();
+   burst.add(item);drawBurst(true);
    item.timer=setTimeout(()=>{burst.delete(item);drawBurst()},Math.max(ms,6000));
    return node
  }
@@ -134,6 +178,18 @@ const FastRisk=(()=>{
    if(chip){
      const clip=chip.parentElement.getBoundingClientRect();
      if(b.top<clip.top-.5||b.bottom>clip.bottom+.5||b.left<clip.left-.5||b.right>clip.right+.5)return false
+   }
+   const spot=$('spotlight'),target=chip||el;
+   if(spot?.contains(target))return true;
+   const overlay=spot?.getBoundingClientRect();
+   // Rectangles alone include content behind a sticky header or outside
+   // a scrolling parent. Probe each wrapped line separately.
+   for(const rect of target.getClientRects()){
+     const x=rect.left+rect.width/2;
+     for(const y of [rect.top+2,rect.bottom-2]){
+       if(!target.contains(document.elementFromPoint(x,y)))return false;
+       if(overlay&&x>=overlay.left&&x<=overlay.right&&y>=overlay.top&&y<=overlay.bottom)return false
+     }
    }
    return true
  }
@@ -148,7 +204,7 @@ const FastRisk=(()=>{
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
-   // or a clock mismatch must not count toward the five-second success rate.
+   // or a clock mismatch must not count toward the eight-second success rate.
    const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
    const decision=event?.decisionNode;
@@ -164,7 +220,7 @@ const FastRisk=(()=>{
    const phase=$('phaseState');
    const matches=()=>!line&&!event?.c&&theme===name&&phase?.querySelector('b')?.textContent===kind&&
      phase.querySelector('time')?.textContent===time;
-   let card,detail,started=false;
+   let card,detail,chip,started=false;
    function watch(node,extra){
      if(!eligible())return;
      if(node){card=node;detail=extra}
@@ -178,16 +234,23 @@ const FastRisk=(()=>{
      else if(decisionVisible()){target=decision;via='即时'}
      else if(matches()&&visible(phase)){target=phase;via='题材'}
      else if(card&&visible(card)&&(!detail||visible(detail))){target=card;via='卡片'}
+     else if(chip){target=chip;via='摘要'}
      else if(first&&enabled()&&event&&
        (line?active?.items.some(x=>x.node===line)&&!$('fastLine').hidden:
          event.type&&!event.recovering&&(signalStyle(kind).risk||!RiskWatch.discard(event)))){
-       target=compact(event,name,kind,time);via='摘要'
+       target=chip=compact(event,name,kind,time);via='摘要';
+       if(chip&&!observedOnly)pendingChips.set(chip,()=>probe(false))
      }
      if(observedOnly||!target||!visible(target))return;
      requestAnimationFrame(()=>{
-       if(!eligible()||!visible(target)||target===decision&&!decisionVisible()||
+       if(!eligible())return;
+       // A second quote packet can move the first line into overflow
+       // between frames. Give it the same fallback as a single packet.
+       if(target===line&&!visible(line)&&!chip)return probe(true);
+       if(!visible(target)||target===decision&&!decisionVisible()||
           via==='题材'&&!matches()||via==='卡片'&&detail&&!visible(detail))return;
        const elapsed=age+Math.max(0,Math.ceil(performance.now()-start));
+       if(chip)pendingChips.delete(chip);
        pending.delete(r);r.total=elapsed;r.via=via;r.missed=false;queueSave()
      })
    }
@@ -302,6 +365,7 @@ const FastRisk=(()=>{
      x.node.textContent=(i?'　':'')+title+x.reason;
      return x.node
    }));
+   bar.classList?.toggle('many',active.items.length>3);
    if(active.items.length>3)bar.append(' 等 '+active.items.length+' 只');
    bar.hidden=false;
    if(locked.includes(theme)&&reviewMode)CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind,received);

@@ -17,6 +17,7 @@ const intra=['intra','interval'].includes(mode);
 const linked=mode==='linked',reopen=linked||mode==='reopen';
 const simultaneous=['600519','600036','601398','601288','000001','600030','600000'];
 const selected=process.argv.slice(2).find(s=>!s.startsWith('--'));
+const smallBurst=mode==='burst'&&selected;
 const cases=[
  ['2026-12-22','09:32:03','量子科技','集体退潮','二六三'],
  ['2026-12-25','09:34:51','华为算力','核心回落'],
@@ -243,7 +244,7 @@ function fixture(day,time,scenario){
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const fault=scenario?.fault??batchFault;
- const p=await browser.newPage({viewport:{width:1560,height:1080}});
+ const p=await browser.newPage({viewport:scenario?.viewport||{width:1560,height:1080}});
  const errors=[];p.on('pageerror',e=>errors.push(String(e)));
  try{
    await p.route('**/*',route=>route.request().url()===base?
@@ -468,8 +469,20 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const visible=el=>{
            if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
            const rect=el.getBoundingClientRect(),clip=document.getElementById('burstItems').getBoundingClientRect();
-           return rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&
-             (!el.closest('#burstItems')||rect.top>=clip.top&&rect.bottom<=clip.bottom)
+           if(!el.getClientRects().length||!rect.width||!rect.height||rect.top<0||rect.bottom>innerHeight||
+              rect.left<0||rect.right>innerWidth)return false;
+           if(el.closest('#burstItems')&&(rect.top<clip.top||rect.bottom>clip.bottom))return false;
+           // A clipped guard inside the viewport is not visible. The floating
+           // overlay itself ignores pointer events, so check its bounds too.
+           const spot=document.getElementById('spotlight');
+           if(spot.contains(el))return true;
+           const overlay=spot.getBoundingClientRect();
+           for(const box of el.getClientRects())for(const y of [box.top+3,box.bottom-3]){
+             const x=box.left+box.width/2;
+             if(!el.contains(document.elementFromPoint(x,y))||x>=overlay.left&&x<=overlay.right&&
+                y>=overlay.top&&y<=overlay.bottom)return false
+           }
+           return true
          };
          const get=(c,kind)=>{
            const match=document.querySelector('#burstItems [data-stock="'+c+'"][data-kind="'+kind+'"]')?.parentElement;
@@ -485,7 +498,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
                if(!seen[key]&&el.isConnected&&visible(el))seen[key]={paint:now()-goal,via:el.parentElement.id,text:el.innerText}
              })
            }
-           if(now()-goal<5400&&Object.keys(seen).length<(reopen?2:15))requestAnimationFrame(check)
+           if(now()-goal<8000&&Object.keys(seen).length<(reopen?2:15))requestAnimationFrame(check)
          }
          setTimeout(check,5500)
        }
@@ -518,7 +531,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      stalePhase:mode==='stalephase'||mode==='brief',brief:mode==='brief'});
    await p.goto(base);
    const chartButton=p.locator('[data-theme="'+(scenario?.chart||theme)+'"]');
-   if(mode==='pressure'){
+   if(mode==='pressure'||smallBurst){
      // A constantly rebuilding 78-row chart can defer an automated mouse
      // click until after the alarm. Select the view as soon as it exists
      // and fail if the tested quote already arrived. No clock is reset.
@@ -539,6 +552,31 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await chartButton.click()
    }
    const incomplete=(mode==='confirm'||mode==='skew')&&kind==='强回流'||scenario?.path==='unproven'||scenario?.variant==='no-proof';
+   if(smallBurst){
+     if(scenario.zoom)await p.locator('#expand').click();
+     await p.waitForFunction(()=>window.bench.calls.some(q=>q.slots>=0&&q.received),null,{timeout:10500});
+     await p.waitForTimeout(850);
+     const dir=process.env.RADAR_SHOTS,key=scenario.id;
+     if(dir)await p.screenshot({path:path.join(dir,'burst-'+key+'.png')});
+     await p.waitForFunction(()=>Object.keys(window.bench.simultaneous).length===15,null,{timeout:4600}).catch(()=>{});
+     // Storage is debounced and a scroll can trigger a later frame. Read
+     // the ledger after it flushes. Neither clock nor deadline changes.
+     await p.waitForFunction(()=>JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows
+       ?.filter(r=>r.time==='09:32:03'&&['退潮预警','跌停'].includes(r.kind)&&r.total>0).length>=15,
+       null,{timeout:1800}).catch(()=>{});
+     const outcome=await p.evaluate(()=>({
+       entries:window.bench.simultaneous,
+       records:(JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows||[])
+         .filter(r=>r.time==='09:32:03'&&['退潮预警','跌停'].includes(r.kind)),
+       guard:document.getElementById('guard').getBoundingClientRect().toJSON(),
+       width:document.documentElement.scrollWidth
+     }));
+     const rows=Object.values(outcome.entries);
+     console.log(key,rows.length,'visible',Math.max(...rows.map(x=>x.paint)),
+       'ledger',outcome.records.filter(r=>r.total).length,'of',outcome.records.length);
+     assert.deepEqual(errors,[]);
+     return {key,...outcome}
+   }
    if(mode==='brief'){
      // A second batch cannot replay the signal or manufacture a floor.
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received),null,{timeout:13500});
@@ -1304,6 +1342,21 @@ if(require.main===module)(async()=>{
        {lags:{'002467':2},code:'002467',expected:/当日禁做/}]))
    }else if(reopen){
      results.push(await run(browser,['2026-12-22','09:32:02','量子科技','集体退潮']))
+   }else if(smallBurst){
+     for(const id of (selected==='screens'?['390x844','320x568','844x390','390x844-big','1024x768','1366x768']:selected.split(','))){
+       const [width,height]=id.split('-')[0].split('x').map(Number);
+       const row=await run(browser,[...cases[0].slice(0,4),null,{id,viewport:{width,height},zoom:id.endsWith('-big')}]);
+       results.push(row);
+       if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'burst-'+id+'.json'),JSON.stringify(row,null,2))
+     }
+     for(const row of results){
+       assert.equal(Object.keys(row.entries).length,15,row.key+' named alerts');
+       for(const [key,item] of Object.entries(row.entries)){
+         const [c,k]=key.split('/');
+         assert(item.paint>=2500&&item.paint<=8000&&item.text.includes(names[c])&&item.text.includes(k),row.key+'/'+key)
+       }
+       assert(row.records.length>=15&&row.records.every(x=>x.total>0&&x.total<=8000),row.key+' ledger')
+     }
    }else if(mode==='burst'){
      results.push(await run(browser,cases[0].slice(0,4)))
    }else if(mode==='touch'){

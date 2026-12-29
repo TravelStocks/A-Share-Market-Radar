@@ -230,6 +230,27 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    assert.deepEqual(await p.evaluate(()=>sounds),['深水']);
    await p.evaluate(()=>quote(0,86,9));
    assert.match(await p.locator('#fastLine').innerText(),/09:31:26.*甲一 跌停/);
+   // An outside scroll container can hide the summary while leaving
+   // every DOM rectangle inside the viewport. Opening it later must
+   // count from the original quote, once, after two visible frames.
+   await p.evaluate(()=>{
+     cards.clear();
+     const bar=document.getElementById('burstLine');
+     bar.style.cssText='height:1px;overflow:hidden';
+     document.getElementById('burstItems').style.cssText='';
+     fire(['甲组','乙组','丙组','丁组'].map(theme=>({type:'watch',kind:'题材退潮',theme,name:theme,
+       time:'09:31:30',repairedAt:Date.now()})));
+   });
+   await tick(200);
+   const clipped=await stats();
+   assert.equal(clipped.rows.at(-1).total,null,'clipped by outer scroll container');
+   await p.evaluate(()=>document.getElementById('burstLine').style.height='auto');
+   await tick(100);
+   await p.waitForTimeout(60);
+   await tick(100);
+   const revealed=await stats();
+   assert.equal(revealed.rows.at(-1).via,'摘要');
+   assert(revealed.rows.at(-1).total>=200&&revealed.rows.length===clipped.rows.length);
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

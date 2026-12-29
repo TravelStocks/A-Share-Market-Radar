@@ -723,18 +723,42 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 @container guard (max-width:490px){#quoteCaution{padding:5px 7px;gap:1px 8px;font-size:12px}#quoteCaution b{font-size:13px}}
 #burstLine{display:flex;align-items:baseline;gap:10px;padding:6px 10px;background:#171f2a;color:#ffcb92;border-bottom:1px solid var(--rim);border-radius:6px 6px 0 0}
 #burstLine>b{flex:none;font-size:13px}
+#burstTime{display:block;color:#b9c7d4;font:12px var(--mono);margin-top:2px}
+@media(max-width:960px){#burstLine:has(#burstTime:not([hidden])) #burstItems time{display:none}}
+@media(min-width:961px){#burstTime{display:none}}
+#burstItems>span b{font-weight:700;color:#fff5e6;margin-right:2px}
 #burstItems{min-width:0;display:flex;gap:4px;flex-wrap:wrap;max-height:min(112px,19dvh);overflow:auto;overflow-anchor:none}
-#burstItems>span{max-width:100%;padding:3px 7px;line-height:20px;font-size:13px;font-weight:650;color:#ffe1bf;background:#402b20;border-left:3px solid #ffad63;border-radius:3px;overflow-wrap:anywhere}
+#burstItems>span{max-width:100%;padding:3px 7px;line-height:20px;font-size:13px;font-weight:500;color:#ffd2a5;background:#322823;border-left:2px solid #ed9a57;border-radius:3px;overflow-wrap:anywhere}
 #burstItems>span[data-held]{background:#54301c;color:#fff5e4;border-color:#ff8534}
 #burstItems>span[data-rebound]{color:#ffb1b6;background:#40232e;border-color:#ff7584}
 #burstItems time{margin-left:7px;font:11px var(--mono);opacity:.82}
 @container guard (max-width:490px){
  #burstLine{gap:5px;padding:4px 6px}
- #burstLine>b{width:32px;text-align:center}
- #burstItems>span{font-size:12px;padding:2px 5px}
+ #burstLine>b{width:50px;font-size:12px;text-align:center}
+ #burstCount{display:block;font:700 16px var(--mono)}
+ #burstTime{font-size:10px}
+ #burstItems>span{font-size:12px;padding:2px 5px;width:100%}
+ #burstItems time{float:right}
+ #burstItems>span b{margin:0}
+}
+@container guard (max-width:345px){
+ #burstLine{padding-inline:4px;gap:4px}
+ #burstLine>b{width:46px;font-size:11px}
+ #burstLine #burstItems>span{padding-inline:3px;word-spacing:-1px;text-wrap:balance}
+}
+@media(max-width:960px){
+ #fastLine.many{font-size:13px;padding:5px 9px}
+ #fastLine.many>span:not(:first-child){display:none}
+ #burstItems{flex:1;overscroll-behavior:contain;scrollbar-width:thin}
+}
+@media(max-width:960px) and (max-height:650px){
+ #burstLine{padding-block:4px}
+ #burstItems{gap:2px;max-height:clamp(70px,18dvh,94px)}
+ #burstItems>span{font-size:12px;line-height:18px;padding:2px 4px}
+ #burstItems time{font-size:10px;margin-left:4px}
 }
 #guard[data-band="warn"]{--accent:#ffd580;--wash:#1e2024;--rim:#5b4730}
-#guard[data-band="severe"]{--accent:#ffb47f;--wash:#251f21;--rim:#7d4a32}
+#guard[data-band="severe"]{--accent:#ffb47f;--wash:#211e20;--rim:#734630}
 .guardHead,#guardToggle,#guardPins,#guardPins button,.guardWho,.guardWhy>div{display:flex;align-items:center;gap:7px}
 .guardHead{padding:5px 12px;min-height:38px;gap:10px}
 @container guard (min-width:881px) and (max-width:1110px){
@@ -1110,12 +1134,14 @@ body.big .chartWorkspace{flex:1 0 auto}
 }
 #riskList [data-risk="limit"]{--flag:#65efbe;background:linear-gradient(100deg,#12352f,#10232a)}
 #riskList [data-risk="break"]{--flag:#ffc669}
-#riskList [data-risk="critical"]{--flag:#ffa663;background:linear-gradient(100deg,#3c271f,#271f20)}
+#riskList [data-risk="critical"]{--flag:#ffa663;background:linear-gradient(100deg,#36241e,#211d20)}
 #riskList [data-risk="slide"]{--flag:#7bdad6}
 #riskList button:is(:hover,:focus-visible){background-color:#233348;filter:brightness(1.17)}
 .riskRow,.riskMeta{display:flex;align-items:center;gap:9px}
 .riskRow strong{font-size:13px;line-height:23px;min-width:46px;text-align:center;color:var(--flag);background:color-mix(in srgb,var(--flag) 12%,#0b1420);border-radius:4px;padding:0 6px;font-weight:700}
 #riskList :is([data-risk="critical"],[data-risk="limit"]) strong{background:var(--flag);color:#0b171c}
+#riskList button:not(:first-child)[data-risk="critical"] strong{color:#ffbb80;background:#513121}
+#riskList button[data-risk="critical"] .riskMeta time{color:#c6bcb8}
 .riskRow b,.riskMeta span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .riskRow b{font-size:17px;font-weight:600;color:#f2f6fc}
 .riskRow .num{margin-left:auto;font-size:18px;font-weight:700;flex:none}
@@ -1290,6 +1316,12 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  .flashMeta{font-size:11px}
 }
 #flashes:has(.flash:nth-child(2)) .flashBody small{display:none}
+@media(min-width:961px){
+ #flashes .flash[data-risk="critical"]:not(:first-child){background:#291f1c;border-color:#8c5834}
+ #flashes .flash[data-risk="critical"]:not(:first-child) .flashMeta strong{background:#513121;color:#ffc18a}
+ #flashes .flash:not(:first-child) .flashTop b{font-weight:500}
+ #flashes .flash:not(:first-child) .flashQuote :is(b,.flashValue){font-size:clamp(18px,8cqw,24px)}
+}
 #flashes:has(.flash:nth-child(3)) .flash{padding-block:6px 9px}
 #flashes:has(.flash:nth-child(3)) :is(.flashQuote,.flashReason,.flashMeta){margin-top:3px}
 @media(max-width:960px),(max-height:700px){
@@ -1403,4 +1435,32 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
 @media(max-height:600px),(max-width:960px){
  #flashes:has(.flash:nth-child(2)) .flash:not(:first-child) .rateDetail{display:none}
  #flashes:has(.flash:nth-child(2)) .flash:not(:first-child):has(.rateDetail) .flashMeta span{display:block;font-size:11px}
+}
+
+/* On a short screen keep the name, signal and move together. Additional
+   rates remain in the named summary and the event history. */
+@media(max-width:960px) and (max-height:650px){
+ #flashes:has(.flash:nth-child(2)) .flash{padding:4px 8px 7px}
+ #flashes:has(.flash:nth-child(2)) .flashBody{display:flex;gap:6px;align-items:center}
+ #flashes:has(.flash:nth-child(2)) .flashQuote{flex:1;min-width:0}
+ #flashes:has(.flash:nth-child(2)) .flash :is(.flashMeta span,.flashReason,.rateDetail){display:none}
+ #flashes:has(.flash:nth-child(2)) .flash:not(:first-child):has(.rateDetail) .flashMeta span{display:none}
+ #flashes:has(.flash:nth-child(2)) .flashQuote .flashValue{font-size:15px}
+}
+
+@media(min-width:540px) and (max-width:720px) and (max-height:450px){
+ header{min-height:43px;padding-block:4px;gap:6px!important}
+ .identity :is(svg,i,b),#historyButton .historyLabel{display:none}
+ .status{width:auto;order:0}
+ #historyButton{padding-inline:4px}
+ #asof{font-size:11px}
+ #warning{padding:4px 10px}
+}
+@media(min-width:540px) and (max-width:960px) and (max-height:370px){
+ .identity{display:none}
+ #historyButton i{display:none}
+ .status{gap:4px!important}
+ #flashCount{position:absolute;left:calc(100% + 8px);bottom:0;white-space:nowrap}
+ #flashes:has(.flash:nth-child(2)) .flash{padding-block:1px 5px}
+ #flashes{gap:2px}
 }

@@ -145,7 +145,71 @@ async function brief(mode){
  assert(!l.downSeenAt&&!l.confirmedPrint&&!l.repair);
  assert.deepEqual(x.exceptions,[]);x.stream.stop()
 }
+// A simultaneous stall exceeds the ten starts available per period.
+// An unchanged first ten must not consume every later check as well.
+async function rotate(mode,scenario,count=15,detailMs=450){
+ const rows=stocks.slice(0,count),code=rows.at(-1).code,requests=[];
+ const last=['near','allNear'].includes(scenario)?9.04:10;
+ const others=['crowded','allNear'].includes(scenario)?9.04:10;
+ const protectedCount=scenario==='allNear'?count:12;
+ const x=rig({rows,wait:90000,price:(_,c)=>c===code?last:others,
+   stamp:t=>t>=6000?3000:t,blank:(_,t)=>mode==='blank'&&t>=6000,
+   delay:(_,t)=>mode==='slow'&&t>=6000?4600:1250});
+ await x.until(5500);
+ x.stream.guard(day,new Map(rows.slice(0,protectedCount).map((r,i)=>[r.code,
+   {code:r.code,planLabel:i<6?'持仓':''}])),rows.slice(protectedCount).map(r=>r.code));
+ x.useTrades((c,q,at)=>{
+   requests.push({at,c});
+   return c===code&&at>=6000?['101/'+h(6)+'/9','100/'+h(3)+'/'+last]:[]
+ });
+ const read=x.feeds.recent;
+ let active=0,peak=0;
+ x.feeds.recent=async(c,d)=>{
+   peak=Math.max(peak,++active);
+   try{const result=await read(c,d);await x.sleep(detailMs);return result}
+   finally{active--}
+ };
+ await x.until(17000);
+ const label=mode+' '+scenario+' '+count,events=x.observed.filter(r=>r.c===code&&r.price===9);
+ assert.equal(events.length,1,label);
+ assert(events[0].at>=6000&&events[0].at-6000<=8000,label);
+ if(scenario==='near')assert.equal(requests[0].c,code,label);
+ else assert.deepEqual(requests.slice(0,5).map(r=>r.c),rows.slice(0,5).map(r=>r.code),label);
+ assert.equal(new Set(requests.slice(0,count).map(r=>r.c)).size,count,label);
+ assert(peak<=5,label);
+ for(let i=10;i<requests.length;i++)assert(requests[i].at-requests[i-10].at>=2500,label);
+ assert.deepEqual(x.exceptions,[]);x.stream.stop();
+ return events[0].at-6000
+}
+// A pending three-core signal should not lose its final print behind
+// four flat plans. Two risk slots remain available in the first wave.
+async function concurrentTeam(){
+ const rows=stocks.slice(0,7),team=rows.slice(4),requests=[];
+ const x=rig({rows,wait:90000,price:()=>10,stamp:t=>t>=6000?3000:t,delay:()=>1250});
+ await x.until(5500);
+ x.stream.guard(day,new Map(rows.slice(0,4).map((r,i)=>[r.code,{code:r.code,planLabel:i<2?'持仓':''}])),
+   team.map(r=>r.code),[team]);
+ x.stream.inspect(day,team.map(r=>r.code));
+ x.feeds.recent=async(c,d)=>{
+   requests.push(c);
+   await x.sleep(450);
+   return {day:d,code:c,points:[],count:0,complete:true}
+ };
+ await x.until(7500);
+ assert.deepEqual(requests.sort(),[rows[0],rows[1],...team].map(r=>r.code).sort());
+ await x.until(8300);
+ assert.equal(new Set(requests).size,7);
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 (async()=>{
+ await concurrentTeam();
+ const rotations=[];
+ for(const mode of ['repeat','blank','slow'])
+   for(const scenario of ['near','allNear','flat','crowded']){
+     rotations.push(await rotate(mode,scenario));
+     rotations.push(await rotate(mode,scenario,18,700))
+   }
+ console.log('Stalled priority rotation',rotations.length,'passed, worst ms',Math.max(...rotations));
  for(const mode of ['repeat','deep','slow','conflict','damaged','future','noStart'])await brief(mode);
  const cases=['floor','open','plan','hold','drop','deep','normal','ordinary','empty','conflict','future','damaged','rise','day','symbol','limited','stop','removed','race'];
  const timing=[];
