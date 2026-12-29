@@ -114,13 +114,45 @@ async function escalating(mode){
  assert.deepEqual(x.observed.filter(q=>q.time>h(3)).map(q=>q.price),[9.43,9]);
  x.stream.stop()
 }
+// No snapshot has advanced. A verified dip and recovery must reach
+// the urgent line, but cannot prove a group or rewrite the raw close.
+async function brief(mode){
+ const rows=stocks.slice(0,1),code=rows[0].code,turns=[];
+ const x=rig({rows,wait:90000,delay:(_,t)=>mode==='slow'&&t>=6000?4600:1250,
+   stamp:t=>t>=6000?3000:t,
+   onTurn(s,c,from,to,price,path,received,end){
+     turns.push({c,from,to,price,path:Array.from(path,p=>Array.from(p)),end,received});return true
+   }});
+ await x.until(5500);
+ x.stream.guard(day,new Map([[code,{code,planLabel:'持仓'}]]),[]);
+ x.useTrades(()=>{
+   const points=[[3,10],[4,10.04],[5,mode==='deep'?9.44:9.94],[6,10]];
+   if(mode==='conflict')points.splice(3,0,[5,10.01]);
+   if(mode==='noStart')points.shift();
+   if(mode==='future')points.push([9,10]);
+   return points.map(([sec,p],i)=>[100+i+Number(mode==='damaged'&&i>0),h(sec),p].join('/')).reverse()
+ });
+ await x.until(8500);
+ const ok=['repeat','deep','slow'].includes(mode),l=x.stream.session.lines[code];
+ assert.equal(turns.length,Number(ok),mode);
+ if(ok){
+   const turn=turns[0];
+   assert.deepEqual([turn.c,turn.from,turn.to,turn.price,turn.end],[code,h(3),h(6),10,10]);
+   assert.deepEqual(turn.path,[[h(4),10.04],[h(5),mode==='deep'?9.44:9.94],[h(6),10]]);
+   assert(turn.received-Date.parse(day+'T10:00:05+08:00')<8000)
+ }
+ assert.equal(l.time,h(3));assert.equal(x.Three.observedTick(l),l.tick);
+ assert(!l.downSeenAt&&!l.confirmedPrint&&!l.repair);
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 (async()=>{
+ for(const mode of ['repeat','deep','slow','conflict','damaged','future','noStart'])await brief(mode);
  const cases=['floor','open','plan','hold','drop','deep','normal','ordinary','empty','conflict','future','damaged','rise','day','symbol','limited','stop','removed','race'];
  const timing=[];
  for(const mode of cases)timing.push(await check(mode));
  for(const count of [80,81,160,161])timing.push(await check('floor',count));
  for(const mode of ['retouch','older','equal'])await repeated(mode);
  for(const mode of ['stale','slow'])await escalating(mode);
- console.log('Slow quotes, bounded detail and competing responses',timing.length+5,'passed, worst early ms',
+ console.log('Slow quotes, bounded detail and competing responses',timing.length+12,'passed, worst early ms',
    Math.max(...timing.filter(Number.isFinite)))
 })().catch(e=>{console.error(e);process.exitCode=1});

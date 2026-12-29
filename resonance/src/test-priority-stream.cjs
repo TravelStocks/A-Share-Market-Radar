@@ -6,7 +6,7 @@ const day='2026-12-25',priorDay='2026-12-24',base=Date.parse(day+'T10:00:00+08:0
 const watched=Array.from({length:82},(_,j)=>({code:String(600001+j),name:'样本'+j}));
 const leader=watched[0].code,tail=watched.at(-1).code,other='600999';
 const time=ms=>new Date(base+ms+28800000).toISOString().slice(11,19);
-function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,
+function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchange=()=>day,offset=0,onPaint,onTurn,
               low=price,high=()=>10,omit=()=>false,blank=()=>false,status=()=>200,replay,rows=watched,frameMs,dayQuote,minuteQuote,downPool}={}){
  const day=replay?.day||'2026-12-25';
  const base=Date.parse(day+'T10:00:00+08:00');
@@ -90,7 +90,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  },()=>{},()=>{},(s,c,q,seal)=>{
    observed.push({c,at:now,time:q.time,price:q.price,stored:s.lines[c]?.tick?.price,down:q.down,prev:q.prev,...(seal?{seal}:{})});
    return !!frameMs&&c===leader&&q.price===q.down
- },(s,c,time)=>recovered.push({day:s.day,c,time}));
+ },(s,c,time)=>recovered.push({day:s.day,c,time}),onTurn);
  stream.urgent(rows.map(r=>r.code));stream.watch(rows);stream.start();
  function scan(){
    const s=stream.session,stocks=[watched[0]],m=Three.compile(s,false,false,null,[{title:'组',stocks}]);

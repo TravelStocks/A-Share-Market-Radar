@@ -246,9 +246,17 @@ const FastRisk=(()=>{
    return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:!proof?.snapshot,
      snapshot:!!proof?.snapshot,quiet:previous!==-1},proof?.received??Date.now())
  }
- function turn(session,c,from,to,price,prints,received){
-   const latest=quotes.get(c);
-   if(historical||day!==session.day||!members.has(c)||latest?.time!==to)return;
+ function turn(session,c,from,to,price,prints,received,endPrice){
+   const known=quotes.get(c);
+   if(historical||day!==session.day||!members.has(c)||!known)return;
+   // For a complete trade page ahead of the frozen quote, show the
+   // actual rebound without updating the live quote or its risk state.
+   let latest=known;
+   if(endPrice!=null){
+     if(known.time!==from||!Three.eq(known.price,price)||from>=to||!(endPrice>0)||
+        prints.at(-1)?.[0]!==to||!Three.eq(prints.at(-1)[1],endPrice))return;
+     latest={...known,time:to,price:endPrice,received}
+   }else if(known.time!==to)return;
    let prior={...latest,time:from,price},best;
    for(const [time,value] of prints){
      const q={...latest,time,price:value};

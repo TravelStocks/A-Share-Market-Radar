@@ -437,7 +437,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const falling=prev<price&&(price>l.base*.95&&prev<=l.base*.95+1e-8||
      price-l.down>l.base*.01+1e-8&&prev-l.down<=l.base*.01+1e-8||
      span<=4&&price-prev>=.02-1e-8&&prev<=price*.992+1e-8);
-   if(!hit&&!falling)return;
+   if(!hit&&!falling){
+     // A brief sell-off can finish before the first fresh snapshot.
+     // Require the page to include the actual starting price. A single
+     // path can report a turn but cannot attest a bullish group close.
+     if(onTurn&&path.size>1&&trades.points.some(([t,p])=>t===from&&eq(p,price))&&
+        onTurn(s,c,from,last,price,[...path],received,prev)){
+       waitForPaint();schedule(true)
+     }
+     return
+   }
    const edges=new Map(l.recentEdges||[]);
    for(const [t,v] of path)edges.set(t,v);
    l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
@@ -600,7 +609,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // snapshot for direction checks. Require every actual close, including
  // unchanged trades, both ends of the interval and the same group clock.
  function delayedGroup(batch,c,l,source,reply,received){
-   if(!batch.pending.has(c)||l.tick!==source||source!==Three.observedTick(l)||
+   if(batch&&!batch.pending.has(c)||l.tick!==source||source!==Three.observedTick(l)||
+      !monitorSets.some(group=>group.includes(c))||
       reply.complete!==true||!Number.isInteger(reply.count)||reply.count>100||
       !reply.points.length||reply.points.length>reply.count)return;
    const from=source.time,start=Three.toSec(from),now=clock();
@@ -619,14 +629,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
       end%Three.step||Three.toSec(now.time)-end>=5)return;
    for(let t=start+Three.step;t<=end;t+=Three.step)if(!path.has(Three.hms(t)))return;
    path.delete(from);
-   // A roster can straddle two quote lanes. Join only still-pending
-   // members with the same actual boundaries and current quote owners.
-   slowPages.set(c,{c,l,source,path,reply,received,last,pending:batch.pending});
+   // A fast response with the old quote or a blank is still a gap.
+   // Join only verified executions, never the transport result. An in-flight
+   // page must also still belong to its request when the team completes.
+   slowPages.set(c,{c,l,source,path,reply,received,last,pending:batch?.pending});
    for(const members of monitorSets){
      if(!members.includes(c))continue;
      const pages=members.map(code=>slowPages.get(code));
      if(!pages.every(x=>x&&x.last===last&&x.source.time===from&&
-        x.pending.has(x.c)&&watched.has(x.c)&&s.lines[x.c]===x.l&&x.l.tick===x.source&&
+        (!x.pending||x.pending.has(x.c))&&watched.has(x.c)&&s.lines[x.c]===x.l&&x.l.tick===x.source&&
         Three.observedTick(x.l)===x.source&&![...x.path].some(([t,v])=>conflicts(x.l,t,v))))continue;
      // Synchronous commit. No chart can see a partial group. These
      // prints still go through normal breadth, wave and lock checks.
@@ -942,8 +953,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // the extra slots. Only new evidence or a priority stock may borrow.
      const extra=job=>!job.options.floor||job.l.downSeenAt===job.to||
        protectedDay===job.day&&(protectedCodes.includes(job.c)||coreCodes.includes(job.c));
+     // When an entire batch repeats, give equally urgent leaders the
+     // same preference as the slow-request path. A near-floor stock
+     // or a protected position keeps its higher priority.
      const priority=job=>Number(protectedCodes.includes(job.c))*8+Number(extra(job))*4+
-       (job.options.floor?3:job.options.nearLimit?2:1);
+       (job.options.floor?3:job.options.nearLimit?2:1)+
+       (job.options.stalled&&priorityCores.has(job.c) ? .5:0);
      risk.sort((a,b)=>priority(b)-priority(a));
      // Prefer three continuity checks and two risks. Either side may
      // borrow idle slots. At most two batches per sampling period.
@@ -982,7 +997,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            settleDelayed(c,l,source,reply,received);return
          }
          if(rescueRisk({c,l,from,price:source.price,trades:reply,received,until:clock().time})||
-           options.batch&&delayedGroup(options.batch,c,l,source,reply,received))
+           delayedGroup(options.batch,c,l,source,reply,received))
            setTimeout(()=>{if(valid())save()},100);
          return
        }
@@ -1273,7 +1288,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  function openDay(day){
    clearDeferred();
    receipts=new WeakMap();
-   probing.clear();waveProbes.clear();waiting.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
+   probing.clear();waveProbes.clear();waiting.clear();slowPages.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);
    for(const group of [priority,following])if(group.day!==day)resetLane(group);
    s={day,prevDay:'',up:[],yest:[],down:[],lines:{},stamp:'',log:[]};

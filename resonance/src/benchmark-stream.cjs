@@ -10,7 +10,7 @@ const names=JSON.parse(read('stock-names.json')),reviews=JSON.parse(read('review
 reviews['2026-12-21']=JSON.parse(read('review-seed.json'));
 const base='https://radar.test/resonance/';
 const mode=process.argv.find(x=>x.startsWith('--'))?.slice(2)||'';
-assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow','pressure','window','blackout','switch','slow','slowphase','reserve','stuck','seals'].includes(mode),'unknown benchmark mode');
+assert(['','stall','partial','confirm','touch','breadth','burst','intra','interval','hold','reopen','continuity','skew','align','critical','linked','background','phase','dated','overflow','pressure','window','blackout','switch','slow','slowphase','stalephase','brief','reserve','stuck','seals'].includes(mode),'unknown benchmark mode');
 const largeView=mode==='pressure'||mode==='switch';
 const batchFault=['confirm','intra'].includes(mode)?'stall':['stall','partial'].includes(mode)?mode:'';
 const intra=['intra','interval'].includes(mode);
@@ -229,6 +229,16 @@ function fixture(day,time,scenario){
    trades['000158'].push([t,Three.hms(t),16.82]);
    if(scenario.variant==='retouch')trades['000158'].push([t+1,Three.hms(t+1),16.59])
  }
+ if(mode==='brief'){
+   // Keep all snapshots flat. Only the trade page contains the
+   // transient sell-off and its rebound. No floor price is present.
+   const code=scenario.code,at=Three.toSec(time),frames3=Array(Three.index(asof)+1).fill(10);
+   lines[code]={base:10,open:10,down:9,up:11,frames3,delays3:frames3.map(()=>0),p:[10],
+     time:asof,highFrom:'09:30:00',tick:{time:asof,price:10}};
+   prints[code]=prints[code].map(({t})=>({t,price:10,low:10,high:10}));
+   trades[code]=[[-3,10],[0,scenario.dip],[1,10]].map(([d,v])=>[at+d,Three.hms(at+d),v]);
+   if(scenario.variant==='conflict')trades[code].splice(2,0,[at,time,9.55])
+ }
  return {saved,review,prints,trades,target:Three.toSec(time),day,intra,reopen,hold:mode==='hold',burst:mode==='burst'?simultaneous:null}
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
@@ -238,7 +248,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,cold,reserve,dayFault,seals})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,stalePhase,brief,cold,reserve,dayFault,seals})=>{
      // Conditional stress test. Change only the last pre-event tick in
      // this browser, leaving the archived tape and seal time untouched.
      if(seals&&/rapid|deep/.test(seals)){
@@ -355,7 +365,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // Stock 81's decisive trade becomes available with its second-batch
          // snapshot. Older prints can still be fetched by the history worker.
          const ready=!overflow||c!=='000158'||log.calls.some(p=>p.slots>=0&&p.focus&&p.received!=null);
-         const available=slow&&at<3500||(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>ready||t<target);
+         const available=slow&&at<(stalePhase?1750:3500)||(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>(ready||t<target)&&(!stalePhase||t<=target+Math.floor((at-(brief?1250:1750))/1000)));
          if(slow==='no-proof'&&c==='600410')available.length=0;
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
@@ -371,7 +381,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000);
        // The outage control withholds the decisive price until the next
        // request, preserving its original exchange timestamp on release.
-       const source=cold==='extended'&&slots>=0?(slots<3?-1:0):
+       const source=stalePhase&&slots>=0?-1:cold==='extended'&&slots>=0?(slots<3?-1:0):
          (cold==='unpublished'||cold==='settled')&&slots>=0?(slots<2?-1:0):
          ['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
@@ -384,7 +394,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(inject)log.failure=fault;
        for(const sym of syms){
          const c=sym.slice(2),line=saved.lines[c],lost=blackout&&slots>=0&&c===focus;
-         if(cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
+         if(stalePhase&&slow==='blank'&&slots>=0||cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
          const repeat=lost&&blackout==='repeat';
          const x=prints[c]?.find(q=>q.t===(repeat?target-3:t));
          if(lost&&blackout==='blank'){rows.push('v_'+sym+'="";');continue}
@@ -487,7 +497,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const shown=()=>{
            const b=el.getBoundingClientRect();
            return b.height&&b.top>=0&&b.bottom<=innerHeight&&!el.hidden&&el.innerText.includes(word)&&
-             (id!=='fastLine'||(touch?el.innerText.includes('成交核实')&&el.innerText.includes('14:16:42'):el.innerText.includes('跌停')))&&
+             (id!=='fastLine'||(brief?el.innerText.includes(kind)&&el.innerText.includes('补查'):touch?el.innerText.includes('成交核实')&&el.innerText.includes('14:16:42'):el.innerText.includes('跌停')))&&
              (id!=='phaseState'||el.querySelector('time')?.textContent===new RealDate(goal+28800000).toISOString().slice(11,19))
          };
          const observer=new MutationObserver(()=>{
@@ -504,7 +514,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:scenario?.secondary?'secondary':mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant,
      focusCode:scenario?.code,seals:mode==='seals'&&scenario.variant,dayFault:scenario?.dayFault,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='seals'&&scenario.code==='002467'?'repeat':mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
-     overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase'].includes(mode)&&scenario.variant});
+     overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase','stalephase','brief'].includes(mode)&&scenario.variant,
+     stalePhase:mode==='stalephase'||mode==='brief',brief:mode==='brief'});
    await p.goto(base);
    const chartButton=p.locator('[data-theme="'+(scenario?.chart||theme)+'"]');
    if(mode==='pressure'){
@@ -528,7 +539,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await chartButton.click()
    }
    const incomplete=(mode==='confirm'||mode==='skew')&&kind==='强回流'||scenario?.path==='unproven'||scenario?.variant==='no-proof';
-   if(scenario?.chart){
+   if(mode==='brief'){
+     // A second batch cannot replay the signal or manufacture a floor.
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received),null,{timeout:13500});
+     await p.waitForTimeout(1000)
+   }else if(scenario?.chart){
      await p.waitForFunction(()=>window.bench.background,null,{timeout:10800}).catch(()=>{})
    }else if(touch==='repeat'){
      await p.waitForFunction(()=>window.bench.fastLine,null,{timeout:10800}).catch(()=>{})
@@ -562,7 +577,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    const expected=touch==='repeat'?'触跌停已撬':kind;
    // Storage is debounced. Waiting for persistence never extends the
    // independent 5 s DOM deadline or changes the recorded paint time.
-   if(!incomplete)await p.waitForFunction(({time,expected,linked})=>{
+   if(!incomplete&&mode!=='brief')await p.waitForFunction(({time,expected,linked})=>{
      const rows=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows||[];
      const count=kind=>rows.filter(r=>r.time===time&&r.kind===kind&&r.total!=null).length;
      return count(expected)>0&&(!linked||count('退潮预警')>=2)
@@ -576,6 +591,23 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    assert.deepEqual(errors,[]);
    console.log(day,time,kind,touch,JSON.stringify(result));
    const logged=result.ledger.filter(r=>r.kind===expected&&!r.observedOnly);
+   if(mode==='brief'){
+     const proof=result.repairs.find(r=>r.c===scenario.code&&r.hasTarget);
+     assert(proof?.received&&result.calls.filter(q=>q.slots>=0).every(q=>q.source===-1));
+     assert(!result.strongShown&&!result.ledger.some(r=>r.kind==='跌停'));
+     assert.doesNotMatch(await p.locator('#cycleBar').innerText(),/当日锁定/);
+     const control=scenario.variant==='conflict';
+     assert.equal(logged.length,control?0:1);
+     if(control)assert(!result.fastLine);
+     else{
+       assert(result.fastLine.submitted>=proof.received&&result.fastLine.paint<=8000);
+       assert(logged[0].verified&&logged[0].total<=8000&&logged[0].input>=proof.received);
+       assert(result.fastLine.caption.includes('补查 '+scenario.dip.toFixed(2)+' → 14:16:43 报 10.00'));
+       assert(await p.locator('#riskList [data-kind="'+kind+'"]').filter({hasText:stock}).count()>0)
+     }
+     if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'brief-'+scenario.variant+'.png')});
+     return {day,time,theme,kind,variant:scenario.variant,...result}
+   }
    if(incomplete)assert.equal(logged.length,0,'unconfirmed signal must never count');
    else{
      assert.equal(logged.length,1,'one delivery per verified signal');
@@ -689,18 +721,26 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'reserve-'+scenario.variant+'.png')});
        return {day,time,kind,theme,variant:scenario.variant,...result}
      }
-     if(mode==='slowphase'){
+     if(mode==='slowphase'||mode==='stalephase'){
        const late=result.calls.find(c=>c.slots===0&&c.focus);
        const shown=scenario.chart?result.background:result.phaseState;
        const details=['000158','002261','600410'].map(c=>result.repairs.find(x=>x.c===c&&x.hasTarget));
-       assert(late.received-late.poll>=4590&&details.every(r=>r?.received<=shown.submitted));
-       assert(shown.paint<=7000&&shown.paint<late.received&&row.total<=7000);
+       assert(details.every(r=>r?.received<=shown.submitted));
+       if(mode==='stalephase'){
+         const stale=result.calls.filter(c=>c.slots>=0);
+         assert(stale.length&&stale.every(c=>c.source===-1));
+         assert(stale.some(c=>c.received<=shown.submitted));
+         assert(shown.paint<=8000&&row.total<=8000)
+       }else{
+         assert(late.received-late.poll>=4590);
+         assert(shown.paint<=7000&&shown.paint<late.received&&row.total<=7000)
+       }
        assert(shown.caption.includes(time));
        if(['回流启动','强回流'].includes(kind)){
          for(const c of ['000158','002261','600410'])assert(shown.caption.includes(names[c]));
          assert(row.verified&&row.input>=Math.max(...details.map(x=>x.received)))
        }
-       if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'slowphase-'+scenario.variant+'.png')});
+       if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,mode+'-'+scenario.variant+'.png')});
        return {day,time,kind,theme,variant:scenario.variant,...result}
      }
      if(mode==='slow'){
@@ -800,7 +840,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(touch==='repeat')assert(!result.ledger.some(r=>r.kind===kind),'a second touch cannot create another lock')
      }
    }
-   if(mode==='slowphase'&&incomplete){
+   if((mode==='slowphase'||mode==='stalephase')&&incomplete){
      assert(!result.strongShown&&!result.phaseState);
      assert(result.repairs.some(x=>x.c==='600410'&&x.at>=3500&&!x.rows));
      return {day,time,kind,theme,variant:scenario.variant,withheld:true,...result}
@@ -1115,7 +1155,12 @@ if(require.main===module)(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  const results=[];
  try{
-   if(mode==='seals'){
+   if(mode==='brief'){
+     for(const [variant,kind,dip] of [['rush','瞬时急杀',9.9],['deep','深水',9.44],['near','逼近跌停',9.08],['conflict','深水',9.44]]){
+       if(selected&&selected!==variant)continue;
+       results.push(await run(browser,[...cases.at(-1).slice(0,3),kind,'常山北明',{code:'000158',variant,dip}]))
+     }
+   }else if(mode==='seals'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','lagged','lock-rapid','quantum-rapid','lock-rapid-away','quantum-deep',
          'lock-reset','lock-server','lock-rapid-reset-away','quantum-later','quantum-later-away','quantum-rapid-later','quantum-rapid-later-away']){
        if(selected&&selected!==variant)continue;
@@ -1139,10 +1184,12 @@ if(require.main===module)(async()=>{
        results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,slowReply:4600,cold:'stale',
          code:quantum?'002467':'000158',chart:away?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
-   }else if(mode==='slowphase'){
-     for(const [variant,i] of [['split',4],['start',2],['strong',3],['fading',5],['split-away',4],['strong-away',3],['no-proof',3]]){
+   }else if(mode==='slowphase'||mode==='stalephase'){
+     const variants=[['split',4],['start',2],['strong',3],['fading',5],['split-away',4],['strong-away',3],['no-proof',3]];
+     if(mode==='stalephase')variants.push(['blank',3]);
+     for(const [variant,i] of variants){
        if(selected&&selected!==variant)continue;
-       results.push(await run(browser,[...cases[i],null,{variant,slowReply:4600,complete:true,
+       results.push(await run(browser,[...cases[i],null,{variant,slowReply:mode==='slowphase'?4600:0,complete:true,
          chart:variant.endsWith('away')?'量子科技与AI安全':undefined}]))
      }
    }else if(mode==='slow'){

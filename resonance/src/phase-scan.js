@@ -441,9 +441,18 @@ const PhaseScan=(()=>{
        if(following&&warning.hits.some(h=>h.r===x.r))continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
        const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
+       // Start with the price actually in force when the group rose.
+       // A different anchor may complete the move one second later.
+       // Ignore older prints already replaced in the launch cell.
+       let since=track.at;
+       if(r.bucket[track.i]<=since)since=r.bucket[track.i];
+       else for(const [at] of r.extra?.get(track.i)?.points||[]){
+         if(at>track.at)break;
+         since=at
+       }
        let hit;
        function check(peak,from,price,at){
-         if(from<track.at||at>until)return;
+         if(from<since||at>until)return;
          const minMove=at-from<=4 ? .02 : .03;
          if(!(peak>price)||at<=from||at-from>15||peak-price<minMove-eps)return;
          const rate=Three.pct(price,peak);
@@ -734,7 +743,7 @@ const PhaseScan=(()=>{
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready};
        if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
-       rising={i,kind,until:t+15,k:signal.k,peaks:initial};
+       rising={i,at:opening?.at??t,kind,until:t+15,k:signal.k,peaks:initial};
        divided=weak=calm=rearRisk=null;lastUp=t;
        states[i]=state;
        continue

@@ -211,6 +211,25 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
        {...entry,c:'600001',boardKind:'跌停'}]);
    });
    assert.deepEqual((await stats()).rows.filter(r=>r.time==='09:31:12'&&r.kind==='退潮预警').map(r=>r.input),[500,250,250]);
+   // Frozen snapshot, complete page with a transient deep dip. The
+   // rebound is labelled with its execution time and does not change
+   // the snapshot against which the next quote is checked.
+   await p.clock.setSystemTime(new Date('2026-12-31T01:31:30Z'));
+   await p.evaluate(()=>{
+     sounds.length=0;
+     quote(0,84,10);
+     const path=[['09:31:25',10.04],['09:31:26',9.44],['09:31:27',10]];
+     const offer=(price=10,end=10)=>FastRisk.turn(s,'600000','09:31:24','09:31:27',price,path,Date.now(),end);
+     offer(10,9.98);offer(9.96);if(sounds.length)throw Error('bad endpoint');
+     offer();offer();
+   });
+   await tick(60);
+   assert.match(await p.locator('#fastLine').innerText(),/09:31:26.*甲一 深水.*补查 9\.44 → 09:31:27 报 10\.00/);
+   const turn=(await stats()).rows.filter(r=>r.kind==='深水'&&r.time==='09:31:26');
+   assert.equal(turn.length,1);assert(turn[0].verified&&turn[0].total>=4000&&turn[0].total<4200);
+   assert.deepEqual(await p.evaluate(()=>sounds),['深水']);
+   await p.evaluate(()=>quote(0,86,9));
+   assert.match(await p.locator('#fastLine').innerText(),/09:31:26.*甲一 跌停/);
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

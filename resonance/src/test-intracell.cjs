@@ -40,6 +40,27 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // A high superseded before the group first rallied is not the
+ // starting price for a loss in the next cell. A staggered quote
+ // still active at launch, or a peak after launch, is valid.
+ for(const [mode,launch,prices,loss] of [
+   // Times of the first core's prices are :16, :17, :18 and :21.
+   ['before',18,[10.24,null,10.13,10.13]],
+   ['before17',17,[10.24,10.13,10.13,10.13]],
+   ['two',18,[10.24,10.23,10.13,10.13]],
+   ['drop',18,[10.24,null,10.13,10.04],/3 秒 -0\.89%/],
+   ['active',17,[10.24,null,10.20,10.13],/5 秒 -1\.07%/],
+   ['first',16,[10.24,10.20,10.20,10.13],/5 秒 -1\.07%/],
+   ['after',16,[10.20,10.24,10.20,10.13],/4 秒 -1\.07%/]
+ ]){
+   const move=(j,t)=>t<16?10:j?(t<launch?10.03:10.10):prices[Math.min(3,t-16)];
+   const expected=[['回流启动',h(18)],loss?['核心回落',h(21)]:['强回流',h(27)]];
+   for(const until of [18,21,27,36]){
+     const r=scan(move,{...input,until});
+     assert.deepEqual(r.events,expected.filter(e=>e[1]<=h(until)),[source,mode,until].join('/'));
+     if(loss&&until>=21)assert.match(r.reversals[7].reason,loss)
+   }
+ }
  for(const early of [10.05,10.12]){
    const move=(j,t)=>!j&&t===12||j&&(t===11||t===13)?null:t<13?10:t<15?early:j===2?10.07:10.12;
    const r=scan(move,{source,extra:[11,13]});
