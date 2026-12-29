@@ -1167,8 +1167,15 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
    }
    if(mode==='dated'){
-     if(day==='2026-12-29'){
-       if(kind==='核心回落'){
+     if(day==='2026-12-25'){
+       assert.match(result.phaseState.caption,/太极股份 9 秒 -1\.22%/);
+       assert(!result.strongShown);
+       assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
+     }else if(day==='2026-12-29'){
+       if(kind==='题材分歧'){
+         assert.match(result.phaseState.caption,/7\/12 只走强，3 只走弱 .*东信和平、神州信息、二六三/);
+         assert(await p.locator('#riskList [data-kind="题材分歧"]').filter({hasText:time}).count()>0)
+       }else if(kind==='核心回落'){
          assert.match(result.phaseState.caption,/常山北明 15 秒 -0\.82%/);
          assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
        }else{
@@ -1298,10 +1305,12 @@ if(require.main===module)(async()=>{
      }
    }else if(mode==='dated'){
      for(const item of [
+       ['2026-12-25','09:30:51','量子科技与AI安全','核心回落',null,{code:'002368'}],
        ['2026-12-28','09:35:39','量子科技与网络安全','集体退潮','二六三'],
        ['2026-12-28','10:27:15','华为算力','回流启动'],
        ['2026-12-29','09:30:30','华为算力','题材启动'],
        ['2026-12-29','09:30:48','华为算力','核心回落'],
+       ['2026-12-29','09:34:09','量子与网络安全','题材分歧'],
        ['2026-12-29','10:18:18','华为算力','题材启动'],
        ['2026-12-29','10:29:42','华为算力','回流启动']
      ])if(!selected||selected===item[1])results.push(await run(browser,item))

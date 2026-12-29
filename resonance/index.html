@@ -89,7 +89,7 @@ h2{gap:8px;font-size:15px;white-space:nowrap}#primary{color:var(--muted);font-si
 #themes{overflow-y:auto;flex:1;scrollbar-gutter:stable;margin-right:-6px}
 .theme{height:40px;border-left:3px solid transparent;padding-left:12px;color:#dbe6f2;font-size:13px;position:relative}
 .theme:hover,.evt:hover,tbody tr:hover{background:#182939}
-.theme.active{background:linear-gradient(100deg,#133535,#122a31);color:#67e4d7;border-left-color:var(--teal);font-weight:600}
+.theme.active{background:linear-gradient(100deg,#153936,#112931);color:#7de9dc;border-left-color:var(--teal);font-weight:600}
 .theme .num{font-size:14px}.theme .num:nth-child(2){color:#ff927a}.theme .num:nth-child(3){color:#8cafff}.theme .num:nth-child(4){color:var(--green)}.theme .num.zero{color:#53677c}
 .theme small{display:block;color:var(--muted);font-size:11px;font-weight:400}
 .railfoot{border-top:1px solid var(--line);padding:13px 14px;color:var(--muted);font-size:12px;justify-content:space-between;gap:5px}
@@ -107,9 +107,9 @@ h2{gap:8px;font-size:15px;white-space:nowrap}#primary{color:var(--muted);font-si
 .noSamples .metric,.noSamples .spark{display:none}
 .noSamples .detail{margin-top:6px}
 @container chartPane (min-width:591px){
- .chartPane .cards{gap:0;padding:0;margin:0 16px;border-radius:6px;background:#15212e}
+ .chartPane .cards{gap:0;padding:0;margin:0 16px;border-radius:6px;background:#15212e;box-shadow:inset 0 0 0 1px #203040}
  .cards .card:not(:hover){background:transparent}
- .cards .card+.card:not(:hover){box-shadow:inset 1px 0 #29394a}
+ .cards .card+.card:not(:hover){border-radius:0;border-left-color:#2b3c4d}
  .cards .card{padding-block:6px}
  .watching .cards:has(.noSamples:nth-child(2) + .noSamples + .noSamples){grid-template-columns:1.5fr repeat(3,1fr)}
  .watching .card:first-child:not(.off):not(:hover){background:#1b2835}
@@ -335,11 +335,12 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 #reviewLink:hover,#mobileReview:hover,#syncReview:hover{color:var(--teal)}
 #syncReview{gap:4px}#syncReview svg{width:13px;height:13px}
 #syncReview.failed{color:#ffc476}
-.ladderRow{display:block;width:100%;height:auto;padding:13px 13px;border-top:1px solid var(--faint);text-align:left}
+.ladderRow{display:block;width:100%;height:auto;padding:14px 13px;border-top:1px solid var(--faint);text-align:left}
 .ladderRow:last-child{border-bottom:1px solid var(--line)}
 .ladderRow strong,.watchStock strong,#watchTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ladderRow strong{font-size:15px;font-weight:600;white-space:normal;text-wrap:pretty}
-.ladderRow>span:first-child{align-items:baseline;gap:7px}.ladderRow:not(.active) .ratio{opacity:.72}
+.ladderRow>span:first-child{align-items:baseline;gap:7px}.ladderRow:not(.active) .ratio{opacity:.52}
+.ladderRow.active .ratio{height:3px;margin-bottom:6px}
 .ladderRow small{border-right:1px solid #3b4b5c;padding-right:7px;font-size:12px}
 .ladderRow .num{flex:none}
 .ladderRow>span b.num{margin-left:auto;font-size:15px;color:var(--sub)}
@@ -658,12 +659,13 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 .planStock.alarm:is(:hover,.pinned,:focus-within){border-color:#ffad73;background:#372620}
 /* Align the two plan lists when both have positions to compare. */
 @media(min-width:1280px){
- #mainchart:has(#heldList) :is(.heldRow,#plans){
+ #mainchart :is(.heldRow,#plans){
   display:grid;grid-template-columns:124px minmax(0,1fr) 78px;gap:12px;padding-inline:16px
  }
- #mainchart:has(#heldList) .planHeading{justify-self:start}
- #mainchart:has(#heldList) :is(#heldList,.planList){width:min(100%,940px);justify-self:center}
- #mainchart:has(#heldList) .heldRow a{justify-self:end}
+ #mainchart .planHeading{justify-self:start}
+ #mainchart .heldRow:has(.heldEmpty){grid-template-columns:auto minmax(0,1fr) 78px}
+ #mainchart :is(#heldList,.planList){width:min(100%,940px);justify-self:center}
+ #mainchart .heldRow a{justify-self:end}
 }
 .monitor .evt[data-risk="critical"]{--flag:#ffa465;background:#472820;border-bottom-color:#a75d37;box-shadow:inset 5px 0 var(--flag)}
 .monitor .evt[data-risk="critical"] .badge{padding-inline:2px;background:var(--flag);color:#2c140c}
@@ -947,7 +949,7 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 #riskEdited{color:var(--muted);font-size:12px}
 #saveRiskSettings{background:var(--teal);color:#082222;font-weight:600;border-radius:6px;padding:7px 15px;margin-left:auto}
 #feedAlert,#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
-#riskList .riskEvidence{color:#a6bbcf;display:block;font-size:12px;line-height:1.55;white-space:normal;margin-top:5px;overflow-wrap:anywhere}
+#riskList .riskEvidence{color:#b4c5d6;display:block;font-size:12px;line-height:1.65;white-space:normal;margin-top:5px;overflow-wrap:anywhere;text-wrap:pretty}
 @media(hover:hover){
  #riskList button:not(:first-child,:focus-visible,[data-risk="critical"],[data-risk="limit"]) .riskEvidence{
    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden
@@ -974,7 +976,7 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 .guardQuote b{font-size:13px}
 #guardRows .tool{border:1px solid #34475c;border-radius:5px}
 body.big #guard{margin:0;border-radius:0;max-height:42dvh;overflow:auto;overscroll-behavior:contain}
-#graph{scroll-margin-top:var(--guard-height,0px)}
+#graph,body:not(.big) .graphhead,body:not(.big) #phaseState,body:not(.big) #cycleBar{scroll-margin-top:var(--guard-height,0px)}
 body.big .graphhead{position:sticky;top:var(--guard-height,0px);z-index:3;background:var(--panel);box-shadow:0 1px var(--faint)}
 body.big #graph{scroll-margin-top:calc(var(--guard-height,0px) + 84px)}
 @media(max-height:540px){
@@ -1025,19 +1027,23 @@ body.big #graph{scroll-margin-top:calc(var(--guard-height,0px) + 84px)}
 #cycleBar:not([hidden]){display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap;background:var(--wash);border:1px solid transparent;border-radius:5px;padding:5px 10px;margin:0 16px 6px;font-size:12px;color:var(--sub);line-height:1.45;text-align:left;white-space:normal}
 #cycleBar:hover{border-color:var(--edge)}
 #phaseState:not([hidden]){display:flex;align-items:center;gap:3px 9px;flex-wrap:wrap;margin:0 16px 8px;padding:5px 9px;border-left:2px solid #43778b;color:#abc0d0;font-size:12px;background:#11212d;line-height:1.45}
-#phaseState[data-tone="risk"]{background:#34241b;border-color:#ffa765;color:#ffd0a0}
-#phaseState[data-tone="rise"]{background:#301e25;border-color:#ff7780;color:#ffafb1}
-#phaseState button{padding:2px 5px;border-radius:3px;color:var(--fg);background:#ffffff0c}
+#phaseState[data-tone="risk"]{background:#2c221e;border-color:#ffa765;color:#f2cba9}
+#phaseState[data-tone="rise"]{background:#281e26;border-color:#ff7780;color:#efb2b9}
+#phaseState button{padding:2px 5px;border-radius:3px;color:var(--fg);background:#ffffff0e}
 #phaseState button:hover,#phaseState button[aria-pressed=true]{color:var(--teal);background:#194340}
 #phaseState span{min-width:0;overflow-wrap:anywhere}
-#phaseState time{font:12px var(--mono)}
+#phaseState time{font:13px var(--mono);color:var(--sub)}
+#phaseState time:empty{display:none}
 #cycleBar:has(+ #phaseState:not([hidden])){border-radius:5px 5px 0 0;margin-bottom:0}
 #cycleBar:not([hidden]) + #phaseState:not([hidden]){border-radius:0 0 5px 5px;border-left:0;box-shadow:inset 0 1px #ffffff0a;padding-left:11px}
 #phaseState b{font-size:13px}
 #phaseState[data-tone="risk"] b{color:#ffb578}
-#phaseState span{line-height:1.55}
+#phaseState[data-tone="rise"] b{color:#ff929b}
+#phaseState span{line-height:1.6;text-wrap:pretty}
 @container chartPane (max-width:850px){
  #cycleBar:not([hidden]),#phaseState:not([hidden]){margin-inline:10px;gap:3px 8px}
+ #cycleBar:not([hidden]){column-gap:6px}
+ #cycleBar .followCheck{white-space:normal}
 }
 #newCycle{color:var(--teal);border:1px solid #366866;padding:6px 10px}
 .priorSplit{display:flex;gap:6px;margin:12px 0 0;align-items:center}
@@ -1157,7 +1163,7 @@ body.big .chartWorkspace{flex:1 0 auto}
 }
 #riskList [data-risk="limit"]{--flag:#65efbe;background:linear-gradient(100deg,#12352f,#10232a)}
 #riskList [data-risk="break"]{--flag:#ffc669}
-#riskList [data-risk="critical"]{--flag:#ffa663;background:linear-gradient(100deg,#36241e,#211d20)}
+#riskList [data-risk="critical"]{--flag:#ffa663;background:linear-gradient(100deg,#30231f,#1b1c21)}
 #riskList [data-risk="slide"]{--flag:#7bdad6}
 #riskList button:is(:hover,:focus-visible){background-color:#233348;filter:brightness(1.17)}
 .riskRow,.riskMeta{display:flex;align-items:center;gap:9px}
@@ -1170,7 +1176,7 @@ body.big .chartWorkspace{flex:1 0 auto}
 .riskRow .num{margin-left:auto;font-size:18px;font-weight:700;flex:none}
 #riskList [data-risk="slide"] .num{font-size:13px}
 #riskList [data-risk="limit"] .num{color:var(--flag)!important}
-.riskMeta{font-size:12px;margin-top:4px;color:#9fb0c5}
+.riskMeta{font-size:12px;margin-top:5px;color:#a8bacf}
 .riskMeta time{font:13px var(--mono);color:#abbbcf}
 .riskMeta span{border-left:1px solid #405265;padding-left:9px;line-height:1.12}
 .riskMeta svg{margin-left:auto;color:#8ba1b6}
@@ -14210,7 +14216,7 @@ const PhaseScan=(()=>{
    const prior=options.priorSplit?.(title);
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
    let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
-   let barrier=-1,warning=null,rising=null,rearRisk=null,recheck=null;
+   let barrier=-1,warning=null,rising=null,rearRisk=null,recheck=null,afterSplit=null;
    const dispersed=(best,worst,lagging)=>best>=3-eps&&best-worst>=6-eps&&lagging>=Math.ceil(c/3);
    // A complete trade tape stores changes only. A minute bar or a price
    // extended for drawing must never fill in for a missing observation.
@@ -14366,6 +14372,20 @@ const PhaseScan=(()=>{
    }
    function emit(i,state){
      events.push({...state,theme:title,time:state.since,i})
+   }
+   // Short windows stop at launch, so flat leaders can look neutral
+   // when the rear suddenly turns against the original group move.
+   // Check that same baseline before retiring the positive signal.
+   function waveSplit(i,at,frame){
+     if(!wave||at-wave.at>90)return;
+     const a=compare(i,wave.k,frame);
+     // A single leader plunging against flat peers keeps the named
+     // core warning. Require a group of actual decliners for this path.
+     if(!a.clash||!a.fastUp||a.down<Math.max(2,Math.ceil(n/4)))return;
+     const state=describe(split,a,Three.hms(at),'本轮核心与同组个股分化',null,null,frame);
+     const down=tracks.filter(x=>x.rate<0&&!state.leaders.some(v=>v.code===x.r.code));
+     if(down.length)state.reason+=' · 走弱股 '+down.sort((x,y)=>x.rate-y.rate).slice(0,3).map(x=>x.r.name).join('、');
+     return state
    }
    // A late follower cannot substitute for the leader that already
    // retraced. Seed each peak from the *same* comparison interval,
@@ -14576,6 +14596,7 @@ const PhaseScan=(()=>{
        }
        const sampled=snapshot(i,at,book);
        const {frame,green,positive,known,enough,spread}=sampled;
+       const opposition=enough&&waveSplit(i,at,frame);
        if(known<n&&wave?.ready!=null&&disprovesHold(i,sampled,book)){
          wave.ready=null;
          if(wave.state.kind===strong)wave=null
@@ -14587,6 +14608,7 @@ const PhaseScan=(()=>{
        if(retreat){rearRisk=book;return retreat}
        const conflict=offsetSplit(i,at,frame);
        if(conflict)return conflict;
+       if(opposition)return opposition;
        // The first split can precede any rising wave. Only use prices
        // known at this instant, never independent highs and lows.
        let signal=spread||!opened&&at<=34206?compare(i,-1,frame):null;
@@ -14635,7 +14657,7 @@ const PhaseScan=(()=>{
      const hits=[];
      for(const [idx,x] of tracks.entries()){
        if(!x.core||!x.ok||x.held)continue;
-       if(following&&warning.hits.some(h=>h.r===x.r))continue;
+       if(following&&warning.hits.some(h=>h.r===x.r&&h.at>=track.at))continue;
        const r=x.r,now=x.last,extra=r.extra?.get(i);
        const close=r.bucket[i]>=Three.at(i)-2?r.bucket[i]:now;
        // Start with the price actually in force when the group rose.
@@ -14757,7 +14779,7 @@ const PhaseScan=(()=>{
    for(let i=0;i<=market.end;i++){
      // Lunch resets positive holds and comparison baselines, never an
      // unresolved split. The afternoon must supply its own recovery quotes.
-     if(i===Three.mid+1){calm=wave=weak=rising=rearRisk=null;barrier=i}
+     if(i===Three.mid+1){calm=wave=weak=rising=rearRisk=afterSplit=null;barrier=i}
      const start=i<=Three.mid?0:Three.mid+1;
      const f=observe(i,Three.at(start)),t=f.latest;
      const a=cycle.native.state(title,i),q=a?.quality;
@@ -14773,18 +14795,24 @@ const PhaseScan=(()=>{
      const opening=!rising&&!wave&&!gated&&!warning&&!f.deep?{i}:null;
      retainOffsets(i,start);
      const inside=between(i,start,t,opening)||(f.enough&&(fromPeak(i,t)||offsetSplit(i,t)));
-     if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
+     if(a?.lock||a?.retreat||a?.level===2)wave=rising=afterSplit=null;
      recheck=null;
      // The first damaged core ends the positive wave immediately.
      // Other cores can fail on the following samples. Keep the original
      // baseline for them only, with a fixed 15 s expiry, no extension
      // for duplicate lows and no transfer across lunch.
-     const monitor=rising||(opening?.at!=null?opening:null);
+     if(afterSplit&&(rising||Three.at(i)-2>afterSplit.until))afterSplit=null;
+     const monitor=rising||(opening?.at!=null?opening:afterSplit);
      const tails=warning?.tails.filter(w=>Three.at(i)-2<=w.until);
      const watching=tails?.length;
      const turn=monitor||watching?reversal(i,monitor,tails||[]):null;
      if(expires)rising=null;
-     if(rising&&!turn)peaks(i,rising.k,rising.peaks);
+     if(rising)peaks(i,rising.k,rising.peaks);
+     // A core reversal may coincide with a collective give-back at
+     // the close. Save both pieces of evidence before clearing rising.
+     const simultaneous=turn&&rising&&f.enough&&rearSplit(i,rising.peaks);
+     if(simultaneous)rearRisk=rising.peaks;
+     const opposition=!inside&&!simultaneous&&f.enough&&waveSplit(i,t);
      if(turn){
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
@@ -14792,7 +14820,7 @@ const PhaseScan=(()=>{
          else turn.hits.push(old)
        }
        if(turn.hits.length>1)turn.state.reason+=' · 逐只核对修复 '+turn.hits.map(h=>h.r.name).join('、');
-       warning=turn;rising=wave=calm=null;barrier=i;
+       warning=turn;rising=wave=calm=afterSplit=null;barrier=i;
        weak={i,at:t,why:'核心回落后修复'};
        if(!f.enough&&(!inside||divided||inside.since!==turn.state.since))emit(i,turn.state)
      }
@@ -14867,13 +14895,14 @@ const PhaseScan=(()=>{
      // Flat prices after a collapse do not establish breadth again.
      // A split already on screen may still be present while participants
      // update in sequence. A complete new rise at the close can end it.
-     let fading=divided&&signal?.rise&&!blocked?null:inside;
+     let fading=divided&&signal?.rise&&!blocked?null:inside||simultaneous;
      if(!fading&&!signal?.clash&&!turn&&rear>=2){
        const book=rising?.peaks||initial;
        if(book)fading=rearSplit(i,book);
        if(fading)rearRisk=book;
        else if(rearRisk&&!signal?.rise)fading=rearSplit(i,peaks(i,null,rearRisk))
      }
+     if(!signal?.clash)fading||=opposition;
      if(signal?.clash||fading){
        // The slowest quote may still be short of clearing the old risk
        // after six complete quiet cells. A new opposing move after the
@@ -14882,6 +14911,9 @@ const PhaseScan=(()=>{
        const at=fading?.since||Three.hms(t);
        const renewed=divided&&calm!=null&&f.full&&signal?.clash&&!f.spread&&
          Math.min(f.earliest,Three.toSec(at))-calm>=15&&i-Three.index(Three.hms(calm),true)>=6;
+       // Cancel strength immediately. A second core can still turn on
+       // the next sample. Retain only the original downside deadline.
+       if(rising)afterSplit=rising;
        wave=calm=rising=null;
        const fresh=!divided;
        if(fading&&fresh)barrier=i;
@@ -14994,7 +15026,7 @@ const PhaseScan=(()=>{
    const eligible=tracks.filter(x=>(x.core||x.monitor)&&x.ok&&!x.held&&!x.r.history);
    const moving=eligible.some(({r})=>windows.some(k=>end>=k&&r.quality[end-k]===2&&
      close-Three.at(end-k)<=60&&Math.abs(Three.pct(r.p[end],r.p[end-k]))>=.5-eps));
-   if(moving||wave||rising)for(const x of eligible){
+   if(moving||wave||rising||afterSplit)for(const x of eligible){
      if(close>x.last&&close-x.last<Three.step&&!lagging.some(r=>r.code===x.r.code))
        lagging.push({code:x.r.code,through:Three.hms(close),align:true})
    }
@@ -17045,7 +17077,11 @@ const RiskRail=(()=>{
  }
  function item(e,id){
    const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
-   const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
+   // Keep the complete record for replay. Print the source once, beside
+   // the timestamp, and keep the affected stock names with the evidence.
+   const source=area===e.name?'':area;
+   const evidence=source&&e.reason?.startsWith(source+' ')?e.reason.slice(source.length+1):e.reason;
+   const title=[source,e.c,evidence||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    // Keep every timestamp seekable. Only shorten adjacent repeats of
    // the same plan warning or limit, never a different source or price.
    const newer=shown[id-1];
@@ -17057,8 +17093,8 @@ const RiskRail=(()=>{
      '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':'')+'>'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
-     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
-     (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+(source?'<span>'+esc(source)+'</span>':'')+icon('right',13)+'</span>'+
+     (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(evidence)+'</span>':'')+
      (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){

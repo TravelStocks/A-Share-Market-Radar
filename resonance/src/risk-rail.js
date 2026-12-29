@@ -83,7 +83,11 @@ const RiskRail=(()=>{
  }
  function item(e,id){
    const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
-   const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
+   // Keep the complete record for replay. Print the source once, beside
+   // the timestamp, and keep the affected stock names with the evidence.
+   const source=area===e.name?'':area;
+   const evidence=source&&e.reason?.startsWith(source+' ')?e.reason.slice(source.length+1):e.reason;
+   const title=[source,e.c,evidence||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    // Keep every timestamp seekable. Only shorten adjacent repeats of
    // the same plan warning or limit, never a different source or price.
    const newer=shown[id-1];
@@ -95,8 +99,8 @@ const RiskRail=(()=>{
      '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':'')+'>'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
-     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+
-     (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(e.reason)+'</span>':'')+
+     '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+(source?'<span>'+esc(source)+'</span>':'')+icon('right',13)+'</span>'+
+     (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(evidence)+'</span>':'')+
      (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
  function draw(){

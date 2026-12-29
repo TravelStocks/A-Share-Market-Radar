@@ -74,8 +74,15 @@ for(const item of days){
    proofs.push({day,...entry})
  }
  const trio=phases.groups.get(hw).events;
+ if(day==='2026-12-25'){
+   const first=phases.groups.get('量子科技与AI安全').events;
+   assert(first.some(e=>e.kind==='题材分歧'&&e.time==='09:30:48'));
+   assert.match(first.find(e=>e.time==='09:30:51'&&e.kind==='核心回落')?.reason,/太极股份 9 秒 -1\.22%/)
+ }
  if(status.slice(0,3).some(x=>x!=='tape'))assert.equal(trio.length,0,'No reconstructed ticks '+day);
  if(day==='2026-12-29'){
+   const split=phases.groups.get('量子与网络安全').events.find(e=>e.time==='09:34:09'&&e.kind==='题材分歧');
+   assert.match(split?.reason,/较 09:33:06 .*7\/12 只走强，3 只走弱 .*东信和平、神州信息、二六三/);
    assert.deepEqual(status,['tape','tape','tape','tape']);
    assert.deepEqual(trio.map(e=>[e.kind,e.time,e.focus]),[
      ['题材启动','09:30:30','600410'],['核心回落','09:30:48','000158'],

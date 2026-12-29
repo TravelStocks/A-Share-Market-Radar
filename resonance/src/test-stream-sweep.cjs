@@ -184,6 +184,17 @@ function audit(entry){
        failures.push({day,offset,...hit})
    }
    result.phases=phases.events.map(e=>[e.theme,e.kind,e.time]);
+   if(day==='2026-12-28'&&offset===1){
+     // This alignment still has an outstanding reversal. A provisional
+     // bounce is eligible for fresh downside monitoring only.
+     const start=phases.groups.get('锂电池').events.filter(e=>e.time<'09:31:00');
+     assert.deepEqual(start.map(e=>[e.kind,e.time]),[
+       ['题材启动','09:30:05'],['题材分歧','09:30:08'],
+       ['核心回落','09:30:38'],['核心回落','09:30:47']
+     ]);
+     assert.match(start[2].reason,/金龙羽 6 秒 -1\.41%/);
+     assert.match(start[3].reason,/三峡新材 6 秒 -0\.87%/)
+   }
    if(['2026-12-22','2026-12-25','2026-12-28'].includes(day)){
      const expected=day==='2026-12-22'?[['集体退潮','09:32:03','量子科技']]:
        day==='2026-12-28'?[['集体退潮','09:35:39','量子科技与网络安全'],['回流启动','10:27:15','华为算力']]:

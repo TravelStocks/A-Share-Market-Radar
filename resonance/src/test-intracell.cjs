@@ -383,4 +383,50 @@ for(const shift of [1,2]){
  assert.equal(row.bucket[20],34260-shift);
  assert.equal(row.quality[20],2)
 }
-console.log('Intracell chronology, held-risk continuity, non-overlap, archive parity and minute backfill passed.');
+// The leaders held their original advance while the rest turned.
+// A lone dip or two dips at different instants are not a group split.
+let checks=0;
+for(const source of ['live','repair','tape'])for(const j of [0,1,2]){
+ for(const at of [16,17,18,19,20,21,23,24,25,26,27,30]){
+   for(const kind of ['clash','paired','solo','weak','staged','exit']){
+     function price(k,t){
+       if(t<15)return 10;
+       if(kind==='paired'||kind==='exit'){
+         if(t<at)return 10.30;
+         if(k===j)return kind==='paired'?10.21:10.09;
+         return k===3||k===4?10.05:10.30
+       }
+       if(k<3)return 10.12;
+       const dip=k===3&&t===at||k===4&&kind!=='solo'&&t===at+Number(kind==='staged');
+       return dip?(kind==='weak'?9.97:9.90):10.05
+     }
+     const {events,states}=scan(price,{source,stocks:all,extra:[at,at+1]});
+     const split=events.find(x=>x[0]==='题材分歧');
+     const tag=[source,j,at,kind].join('/');
+     if(kind==='paired'||kind==='clash'){
+       assert.equal(split?.[1],h(at),tag);
+       assert(!events.some(([event,time])=>event==='强回流'&&time>=h(at)),tag);
+       if(kind==='paired')assert.match(states[Math.ceil(at/3)].reason,/核心回落/,tag)
+     }else assert(!split,tag);
+     checks++
+   }
+ }
+}
+// Retiring a split neither discards the remaining downside watch nor
+// extends its original deadline. A later core can turn in its own right.
+for(const source of ['live','repair','tape'])for(const at of [23,31]){
+ const price=(k,t)=>{
+   if(t<15)return 10;
+   if(k===0&&t>=at||k===1&&at===23&&t>=29)return 9.67;
+   if(k<3)return 10.12;
+   return (k===3||k===4)&&t===18?9.90:10.05
+ };
+ const {events,reversals}=scan(price,{stocks:all,source,until:39,extra:[18,19,23,29,31]});
+ const expected=[start,['题材分歧',h(18)]];
+ if(at===23){
+   expected.push(['核心回落',h(23)],['核心回落',h(29)]);
+   assert.match(reversals[10].reason,/拓维信息、常山北明/)
+ }
+ assert.deepEqual(events,expected)
+}
+console.log('Intracell chronology, held-risk continuity, non-overlap, archive parity and minute backfill passed.',checks,'split checks');
