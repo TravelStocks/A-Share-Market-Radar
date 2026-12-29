@@ -128,7 +128,18 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
      es.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.id||e.className,e.scrollWidth,e.clientWidth]));
    assert.deepEqual(bad,[],width+'px '+JSON.stringify(bad));
    await p.evaluate(()=>window.scrollTo(0,450));assert((await $('#guard').boundingBox()).y>=-1,'stays visible on scroll');
-   if(width===390)await snap('#guard','mobile')
+   if(width===390){
+     await snap('#guard','mobile');
+     await click('#expand');
+     assert.equal(await $('#expand').getAttribute('aria-label'),'退出放大');
+     const boxes=await p.evaluate(()=>['#guard','.graphhead','#graph','.player','#mainchart'].map(k=>{
+       const {top,bottom}=document.querySelector(k).getBoundingClientRect();return {top,bottom}
+     }));
+     const [risk,head,chart,player,panel]=boxes;
+     assert(head.top>=risk.bottom-1&&chart.top>=head.bottom-1&&player.bottom<=panel.bottom+1,JSON.stringify(boxes));
+     await click('#expand');
+     assert.equal(await $('#expand').getAttribute('aria-label'),'放大图表')
+   }
   }
   await p.setViewportSize({width:1610,height:930});
   await click('#largeAlerts');

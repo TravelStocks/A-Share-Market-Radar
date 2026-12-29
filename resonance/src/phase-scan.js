@@ -329,6 +329,26 @@ const PhaseScan=(()=>{
        a.cu+missingCore<Math.ceil(c/2)||a.up+missing<confirmed||
        a.up-a.cu+missing-missingCore<neededRear
    }
+   // A new wave has no wave.ready yet. Recheck its earlier prints
+   // against the closing signal's own baseline and the peaks known
+   // at each instant. The close still decides whether to emit a signal.
+   function firstHold(i,k,start,close){
+     const book=peaks(i-1,k);
+     let ready=null;
+     for(const at of Relay.moments(rows,i,close)){
+       if(at===close)break;
+       const {frame,green,positive,known,spread}=snapshot(i,at,book);
+       if(at<start||known<n||spread||!positive||green*2<=n||frame.some(q=>q.last<=Three.at(i)-Three.step)){
+         ready=null;continue
+       }
+       const a=compare(i,k,frame),lost=supported(a,book,frame);
+       verifyLeaders(a,i,frame);
+       if(lost<0&&a.decisive)ready??=at;
+       else ready=null
+     }
+     compare(i,k); // restore closing rates for the alert and its leader list
+     return ready??close
+   }
    // A lost leader can be observed one quote before a second follower.
    // Recheck the very same peak for one polling interval, using current
    // prices for everyone. Do not combine non-overlapping extremes.
@@ -601,8 +621,9 @@ const PhaseScan=(()=>{
          if(candidate.rise)signal=candidate
        }
      }
-     let initial;
+     let initial,qualifiedAt=t;
      if(signal?.rise&&!blocked){
+       if(weak&&signal.decisive&&opening?.at!=null)qualifiedAt=firstHold(i,signal.k,opening.at,t);
        initial=peaks(i,signal.k);
        const lost=supported(signal,initial);
        if(lost>=0){
@@ -700,9 +721,10 @@ const PhaseScan=(()=>{
        const kind=!f.corePositive?bounce:weak?returning:launch;
        const why=(weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
          (follow?' · '+lead.time+' '+lead.name+'先动，'+chain.firstAge+' 秒后跟涨扩散':'');
-       const state=describe(kind,signal,Three.hms(t),why,f);
+       const ready=signal.decisive&&f.corePositive&&f.green*2>n?qualifiedAt:null;
+       const state=describe(kind,signal,Three.hms(t),why,f,ready);
        emit(i,state);
-       wave={i,at:t,k:signal.k,state,why,ready:signal.decisive&&f.corePositive&&f.green*2>n?t:null};
+       wave={i,at:t,k:signal.k,state,why,ready};
        if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
        rising={i,kind,until:t+15,k:signal.k,peaks:initial};
        divided=weak=calm=rearRisk=null;lastUp=t;

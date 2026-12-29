@@ -144,9 +144,9 @@ const Watch = (()=>{
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
-       '<span><strong>'+esc(title)+'</strong><small>'+stocks.length+' 只</small>'+value+'</span>'+
+       '<span><strong>'+esc(title)+'</strong>'+value+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
+       '<span class="ladderDetail"><small>'+stocks.length+' 只</small><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
    set('quickThemes',quick.join(''));set('market','');
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');

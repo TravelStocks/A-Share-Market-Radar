@@ -49,7 +49,7 @@ const GuardPanel=(()=>{
    const areas=[...new Set(x.causes.map(c=>c.area).filter(Boolean))];
    const title=[p.name,...areas,a?.reason||x.checks[0]||status].join(' · ');
    return '<button data-guard-pin="'+p.code+'" data-rank="'+x.rank+'" title="'+esc(title)+'">'+
-     '<small>'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
+     '<small class="guardSource">'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
      (rule&&rule!==a?'<em>'+esc(rule.label)+'</em>':'')+
      (areas.length>1?'<small class="guardAreas">'+areas.length+' 个题材</small>':'')+
      (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em>待核</em>':'')+'</button>'
@@ -104,7 +104,9 @@ const GuardPanel=(()=>{
    $('guardMode').textContent=late.length?(late.length===items.length?'全部报价停更':'部分报价停更')+(seek!=null?' · 图表回看':''):mode;
    el.dataset.band=items[0]?.rank>=3?'severe':pins.length||paused?'warn':'observe';
    $('guardCount').textContent=[items.length+' 只',unresolved.length?unresolved.length+' 未解除':'',unknown.length?unknown.length+' 待核':''].filter(Boolean).join(' · ');
-   set('guardPins',pins.map(chip).join('')||'<span>'+(paused?'行情待核':'未见持续风险信号')+'</span>');
+   const sources=new Set(pins.map(x=>source(x.plan)));
+   const common=sources.size===1&&pins.length>1?[...sources][0]:'';
+   set('guardPins',(common?'<span class="guardCommon" aria-hidden="true">'+common+'</span>':'')+pins.map(chip).join('')||'<span>'+(paused?'行情待核':'未见持续风险信号')+'</span>');
    if(open)set('guardRows',items.map(detail).join(''));
  }
  function init(){

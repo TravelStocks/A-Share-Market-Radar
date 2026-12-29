@@ -239,6 +239,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
    await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,cold,reserve,dayFault,seals})=>{
+     // Conditional stress test. Change only the last pre-event tick in
+     // this browser, leaving the archived tape and seal time untouched.
+     if(seals&&/rapid|deep/.test(seals)){
+       const prev=prints[focusCode].find(q=>q.t===target-3);
+       prev.price=+(saved.lines[focusCode].base*(seals.includes('deep')?.925:seals.startsWith('lock')?1.03:1)).toFixed(2);
+       prev.high=Math.max(prev.high,prev.price);
+       prev.low=Math.min(prev.low,prev.price)
+     }
      if(reopen){
        localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([{stock:'002583',theme}]));
        localStorage.setItem('a-share-operation-plan-2026-12-21-v2',JSON.stringify([{stock:'003029',theme,entryDay:'12/22'}]))
@@ -384,6 +392,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // Return an explicit unpriced entry for missing tapes. Never
          // represent a missing tape as either a quote or a network drop.
          if(!x||!line){rows.push('v_'+sym+'="";');continue}
+         if(seals&&c===focus&&x.t===target-3)log.previous={price:x.price,base:line.base,floor:line.down};
          const f=Array(49).fill('');
          Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(repeat?3+slots*3:lags?.[c]||0),33:x.high,34:x.low,47:line.up,48:line.down});
          rows.push('v_'+sym+'="'+f.join('~')+'";')
@@ -568,7 +577,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const alert=scenario.chart?result.background:result.phaseState;
        assert(proof&&proof.at>=2000&&proof.received<8000);
        assert(!result.repairs.length&&!result.strongShown);
-       assert(result.quoteCaution.paint<proof.received&&result.quoteCaution.caption.includes(stock));
+       if(/rapid|deep/.test(scenario.variant)){
+         const {price,base,floor}=result.previous;
+         assert(price-floor>base*.01);
+         assert(scenario.variant.includes('deep')?price<base*.95:price>=base)
+       }else assert(result.quoteCaution.paint<proof.received&&result.quoteCaution.caption.includes(stock));
        for(const item of [result.fastLine,alert]){
          assert(item.submitted>=proof.received&&item.paint<=8000);
          assert(item.caption.includes(time)&&item.caption.includes(stock))
@@ -1082,7 +1095,7 @@ if(require.main===module)(async()=>{
  const results=[];
  try{
    if(mode==='seals'){
-     for(const variant of ['lock','quantum','lock-away','quantum-away','lagged']){
+     for(const variant of ['lock','quantum','lock-away','quantum-away','lagged','lock-rapid','quantum-rapid','lock-rapid-away','quantum-deep']){
        if(selected&&selected!==variant)continue;
        const quantum=variant.startsWith('quantum'),away=variant.endsWith('away');
        results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,code:quantum?'002467':'000158',

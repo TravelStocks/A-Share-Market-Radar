@@ -663,19 +663,19 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // The other provider can prove a recent seal while quotes and trades
  // from the first one are frozen. Keep the last raw quote as owner.
  // A missing stock proves nothing, in particular never a reopening.
- function sealReceiver(day,stalled=false){
+ function sealReceiver(day,stalled){
    const current=s,id=epoch,start=Date.now(),now=clock(),owners=[];
    if(paused||day!==now.day||day!==s.day||!now.active||day!==protectedDay)return;
    for(const c of new Set([...protectedCodes,...coreCodes])){
      const l=s.lines[c],q=l?.tick;
      if(!q||!watched.has(c)||q.time!==l.time||q!==Three.observedTick(l)||
         q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
-        !(l.up>l.base&&l.base>q.price&&q.price>l.down&&l.down>0))continue;
+        !(l.up>l.base&&l.base>l.down&&q.price<=l.up&&q.price>l.down&&l.down>0))continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age>12||age<0||stalled&&(age<5||q.price-l.down>l.base*.01+1e-8))continue;
+     if(age>12||age<0||stalled&&age<5)continue;
      owners.push({c,l,q})
    }
-   if(!owners.length)return;
+   if(!owners.length||stalled&&!owners.some(({c,q})=>stalled.get(c)===q))return;
    return packet=>{
      const n=clock();
      if(!packet||packet.day!==day||packet.received<start||paused||current!==s||id!==epoch||
@@ -714,10 +714,6 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    setTimeout(()=>{
      const start=Date.now(),now=clock();
      if(id!==epoch||current!==s||paused||now.day!==day||!now.active||start<probePause)return;
-     if(!secondary&&Feeds.floorPool){
-       const receive=sealReceiver(day,true);
-       if(receive)Feeds.floorPool(day).then(receive)
-     }
      while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
@@ -749,23 +745,33 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // Missing, blank and repeated quotes can all arrive too quickly to
  // trip the slow-request timer. Allow detail checks and the normal
  // retry to finish first. Never spend the budget on a fresh snapshot.
- function stalledFloors(day,codes){
+ function stalledFloors(day,codes,poolOnly=false){
    const now=clock();
    if(!codes.length||!now.active||s.day!==day||day!==now.day||protectedDay!==day||
-      Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorQuote)return;
+      Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorPool&&!Feeds.floorQuote)return;
    const selected=new Set(codes),batches=new Map();
    for(const c of new Set([...protectedCodes,...coreCodes])){
      if(!selected.has(c)||!watched.has(c))continue;
      const l=s.lines[c],q=l?.tick;
      if(!q||q!==Three.observedTick(l)||q.time!==l.time||q.time<'09:30:00'||
-        q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue;
+        q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down))continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
      if(age<Three.step||age>12)continue;
      const delay=500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
      if(!batches.has(delay))batches.set(delay,[]);
      batches.get(delay).push({c,l,q})
    }
-   for(const [delay,batch] of batches)checkFloorQuotes(day,batch,delay)
+   // A sudden fall can start at any price. Share one market pool across
+   // both lanes, keeping the per-stock budget for near-floor names only.
+   const owner=s,id=epoch;
+   for(const [delay,batch] of batches){
+     if(Feeds.floorPool)setTimeout(()=>{
+       if(id!==epoch||s!==owner||paused||Date.now()<probePause)return;
+       const receive=sealReceiver(day,new Map(batch.map(({c,q})=>[c,q])));
+       if(receive)Feeds.floorPool(day).then(receive)
+     },delay);
+     if(!poolOnly)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
+   }
  }
  // A 4.8s network timeout plus the 3s sampling interval can already
  // exceed the warning budget. Start independent checks while waiting.
@@ -774,6 +780,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const now=clock();
    if(!pending?.size||!now.active||now.day!==day||s.day!==day||protectedDay!==day||
       !Feeds.recent||Date.now()<probePause)return;
+   stalledFloors(day,[...pending],true);
    const candidates=[],batch={pending};
    for(const c of new Set([...protectedCodes,...coreCodes])){
      if(!pending.has(c)||!watched.has(c)||repairing.has(c)||probing.has(c)||waiting.has(c))continue;
@@ -844,7 +851,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
      const nearLimit=q.price-l.down<=l.base*.01+1e-8;
-     if(nearLimit)stalled.push(c);
+     stalled.push(c);
      probe(day,c,l,q.time,now.time,{stalled:true,nearLimit})
    }
    if(stalled.length)stalledFloors(day,stalled);

@@ -697,10 +697,25 @@ function download(){
  const blob=new Blob(['\ufeff'+rows.map(a=>a.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=s.day+'-'+timeLabel(top).replaceAll(':','')+'-'+area+'-'+names[tab]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
 }
+// Keep jumps below the pinned risk inventory, even when a new alert
+// or an expanded plan changes its height during replay.
+const chartPanel=$('mainchart');
+new ResizeObserver(()=>{
+ chartPanel.style.setProperty('--guard-height',$('guard').offsetHeight+'px')
+}).observe($('guard'));
 function expand(){
- document.body.classList.toggle('big');const big=document.body.classList.contains('big');
+ const big=document.body.classList.toggle('big');
  GuardPanel.place(big);
- set('expand',icon(big?'close':'expand'));$('expand').title=big?'退出放大':'放大图表'
+ const label=big?'退出放大':'放大图表';
+ set('expand',icon(big?'close':'expand'));$('expand').title=label;
+ $('expand').setAttribute('aria-label',label);
+ if(big){
+   // On a phone the plans and metrics can take up the entire first
+   // screen. Scroll only the enlarged panel, never the underlying page.
+   const frame=chartPanel.getBoundingClientRect();
+   const bottom=chartPanel.querySelector('.player').getBoundingClientRect().bottom;
+   chartPanel.scrollTop+=Math.max(0,Math.ceil(bottom-frame.bottom)+1)
+ }else chartPanel.scrollTop=0
 }
 document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
@@ -731,7 +746,7 @@ document.addEventListener('click',e=>{
  if(d.tab!=null){tab=+d.tab;pin='';highFirst();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.sort){desc=sort===d.sort?!desc:!['name','first'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
- if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('mainchart').scrollIntoView({block:'start'});return}
+ if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('graph').scrollIntoView({block:'center'});return}
  if(d.event!=null){
    const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
    scope=oldScope;pin=r.c||r.focus||'';tab=ALL;

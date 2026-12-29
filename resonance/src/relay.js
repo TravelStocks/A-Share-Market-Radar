@@ -100,23 +100,26 @@ const Relay=(()=>{
      const cur=sample(row,i,3,now);
      // The comparison baseline tolerates a neighbouring chart cell.
      // Simultaneous participants must be within one real sampling step.
-     if(!cur||now-cur.t>Three.step){
-       if(!sample(row,i,6,now)&&now===Three.at(i))watch=null;
-       return
+     const stale=!cur||now-cur.t>Three.step;
+     if(stale){
+       if(now===Three.at(i)&&!sample(row,i,6,now)){watch=null;return}
+     }else{
+       if(dir>0)watch.peak=Math.max(watch.peak,cur.p);
+       if(cur.t-start>windowSec||(cur.p-base)*dir+epsilon<Math.abs(price-base)*.5){watch=null;return}
      }
-     if(dir>0)watch.peak=Math.max(watch.peak,cur.p);
-     if(cur.t-start>windowSec||(cur.p-base)*dir+epsilon<Math.abs(price-base)*.5){watch=null;return}
      // A later peak can lose support while the original launch still
      // holds. Keep observing, but only resume after regaining half.
-     const paused=dir>0&&gaveBack(cur.p,base,watch.peak);
+     const paused=stale||dir>0&&gaveBack(cur.p,base,watch.peak);
      const followers=[];
-     let comparable=0,latest=cur.t;
+     let comparable=0,latest=cur?.t;
      for(const peer of peers){
        const {row:r,ref}=peer;
        const q=sample(r,i,3,now);
        if(!q||now-q.t>Three.step||q.t<=start||q.t<=ref.t||q.t-start>windowSec)continue;
-       comparable++;latest=Math.max(latest,q.t);
+       // Leader gaps pause alerts, not the observation of peer highs.
        if(dir>0)peer.peak=Math.max(peer.peak,q.p);
+       if(paused)continue;
+       comparable++;latest=Math.max(latest,q.t);
        if(follows(q.p,ref.p,dir)&&!(dir>0&&gaveBack(q.p,ref.p,peer.peak)))
          followers.push({name:r.name,code:r.code,rate:Three.pct(q.p,ref.p),time:Three.hms(q.t)})
      }

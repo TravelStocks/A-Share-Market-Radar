@@ -98,11 +98,16 @@ h2{gap:8px;font-size:15px;white-space:nowrap}#primary{color:var(--muted);font-si
 .card{border:1px solid transparent;border-radius:5px;display:flex;text-align:left;align-items:center;justify-content:space-between;gap:6px;padding:8px 13px;min-width:0;background:#15212e}
 .card:hover{border-color:var(--tone);background:#192a39}.card.off{opacity:.65;filter:saturate(.35);background:#0d1620}
 .card.noSamples:not(.off):not(:hover){background:#111d29}
+.noSamples .metric,.noSamples .spark{display:none}
+.noSamples .detail{margin-top:6px}
 @container chartPane (min-width:591px){
  .chartPane .cards{gap:0;padding:0;margin:0 16px;border-radius:6px;background:#15212e}
  .cards .card:not(:hover){background:transparent}
  .cards .card+.card:not(:hover){box-shadow:inset 1px 0 #29394a}
  .cards .card{padding-block:6px}
+ .watching .cards:has(.noSamples:nth-child(2) + .noSamples + .noSamples){grid-template-columns:1.5fr repeat(3,1fr)}
+ .watching .card:first-child:not(.off):not(:hover){background:#1b2835}
+ .watching .cards .noSamples{justify-content:center}
 }
 @container chartPane (min-width:591px) and (max-width:850px){
  .chartPane .cards{margin-inline:10px}
@@ -327,13 +332,16 @@ body.big #mainchart{position:fixed;inset:8px;z-index:6;display:flex;flex-directi
 .ladderRow{display:block;width:100%;height:auto;padding:13px 13px;border-top:1px solid var(--faint);text-align:left}
 .ladderRow:last-child{border-bottom:1px solid var(--line)}
 .ladderRow strong,.watchStock strong,#watchTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ladderRow strong{font-size:15px;font-weight:600}.ladderRow:not(.active) .ratio{opacity:.72}
-.ladderRow small{margin:0 4px 0 7px}
+.ladderRow strong{font-size:15px;font-weight:600;white-space:normal;text-wrap:pretty}
+.ladderRow>span:first-child{align-items:baseline;gap:7px}.ladderRow:not(.active) .ratio{opacity:.72}
+.ladderRow small{border-right:1px solid #3b4b5c;padding-right:7px;font-size:12px}
+.ladderRow .num{flex:none}
 .ladderRow>span b.num{margin-left:auto;font-size:15px;color:var(--sub)}
-.ladderRow .ratio{margin:9px 0 7px;height:3px;border-radius:2px;overflow:hidden;background:#293a4a;justify-content:space-between}
+.ladderRow .ratio{margin:8px 0 7px;height:2px;border-radius:2px;overflow:hidden;background:#293a4a;justify-content:space-between}
 .ratio i{height:100%;background:var(--red)}.ratio i+i{background:var(--green)}
-.ladderDetail{gap:8px;font-size:12px;font-weight:400;color:var(--sub)}
-.ladderDetail span:last-child{margin-left:auto;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+.ladderDetail{gap:6px;font-size:12px;font-weight:400;color:var(--sub)}
+.ladderDetail span:last-child{margin-left:auto;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.ladderRow:not(.active) .ladderDetail .pos,.ladderRow:not(.active) .ladderDetail .neg{opacity:.87}
 .watching .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
 .watching .card{padding-inline:clamp(8px,1vw,15px)}
 .watching .card>div{flex-shrink:0}
@@ -529,6 +537,11 @@ body.big #hotDetails{max-height:28vh}
  .hotHeading strong{font-size:14px}
  #hotSummary{grid-column:1/-1;grid-row:2;justify-content:space-between;flex-wrap:wrap;gap:6px}
  #hotSummary:empty{display:none}
+ #hotToggle:not(:has(#hotSummary>*)){padding-block:5px;row-gap:2px}
+ #hotToggle:not(:has(#hotSummary>*)) .hotHeading{grid-row:1/3}
+ #hotToggle:not(:has(#hotSummary>*)) .hotEnd{display:flex;grid-row:1;grid-column:2;gap:5px;justify-content:flex-end}
+ #hotToggle:not(:has(#hotSummary>*)) #hotSummary{grid-column:2;justify-content:flex-end}
+ #hotToggle:not(:has(#hotSummary>*)) #hotAction{display:none}
  #hotSummary small{display:inline}
  #hotSummary span b{font-size:13px}
  #hotDetails{padding-inline:10px}
@@ -543,6 +556,9 @@ body.big #hotDetails{max-height:28vh}
 @container (max-width:355px){
  #hotSummary small{display:none}
  #hotStamp{font-size:11px}
+ #hotToggle:not(:has(#hotSummary>*)){column-gap:2px;padding-inline:6px}
+ #hotToggle:not(:has(#hotSummary>*)) .hotHeading strong{font-size:12px}
+ #hotToggle:not(:has(#hotSummary>*)) .hotHeading small{font-size:10px}
 }
 /* Position management and new trades have separate rows and a shared clock. */
 #holdings{flex:none;background:var(--panel);border-bottom:1px solid var(--faint);container:held / inline-size}
@@ -629,10 +645,11 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 .planMeta small{font:12px var(--mono)}
 .planMeta button{display:flex;gap:4px;align-items:center;font-size:12px;font-weight:600;color:#f3bb6c}
 .planMeta button:hover{text-decoration:underline}
-.planStock.alarm{border-color:#804932;background:#352522;box-shadow:inset 3px 0 #ff925b}
+.planStock.alarm{border-color:#5d3f32;background:#241f21;box-shadow:inset 3px 0 #ffa263}
 .planStock.alarm .planMeta{color:#ffdec6}
 .planStock.alarm .planMeta button{padding:1px 7px;color:#301507;background:#ffab67;border-radius:3px;font-weight:800}
-.planStock.alarm .planKey{background:#513123;border-color:#985839;color:#ffd5b3}
+.planStock.alarm .planKey{background:#382922;border-color:#805236;color:#ffd5b3}
+.planStock.alarm:is(:hover,.pinned,:focus-within){border-color:#ffad73;background:#372620}
 /* Align the two plan lists when both have positions to compare. */
 @media(min-width:1280px){
  #mainchart:has(#heldList) :is(.heldRow,#plans){
@@ -719,7 +736,11 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 #guard[data-band="warn"]{--accent:#ffd580;--wash:#1e2024;--rim:#5b4730}
 #guard[data-band="severe"]{--accent:#ffb47f;--wash:#251f21;--rim:#7d4a32}
 .guardHead,#guardToggle,#guardPins,#guardPins button,.guardWho,.guardWhy>div{display:flex;align-items:center;gap:7px}
-.guardHead{padding:5px 12px;min-height:38px;gap:12px}
+.guardHead{padding:5px 12px;min-height:38px;gap:10px}
+@container guard (min-width:881px) and (max-width:1110px){
+ .guardHead #guardPins button{font-size:12px;padding:4px 6px;column-gap:4px}
+ .guardHead .guardClock #guardMode{font-size:11px}
+}
 .guardClock{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #guard[data-band="severe"] .guardHead{box-shadow:inset 3px 0 #ff9051;border-radius:7px 7px 0 0}
 #guardToggle{color:var(--accent);font-size:14px;min-height:29px}
@@ -728,8 +749,10 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 #guardToggle:disabled svg:last-child{display:none}
 #guardCount{font-size:12px;font-weight:500}
 #guardPins{min-width:0;flex:1;flex-wrap:wrap;max-height:75px;overflow:auto;gap:4px}
+#guardPins .guardCommon{color:#c6d3e0;margin-right:3px}
+#guardPins .guardCommon~button .guardSource{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 #guardPins button{font-size:13px;color:#e8eff8;padding:3px 7px;border-radius:4px;background:#111922;max-width:100%;flex-wrap:wrap;gap:2px 5px}
-#guardPins [data-rank="5"],#guardPins [data-rank="4"]{background:#432a21}
+#guardPins [data-rank="5"],#guardPins [data-rank="4"]{background:#3b2922}
 #guardPins button:hover,#guardToggle:hover{color:white;filter:brightness(1.18)}
 #guardPins b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 #guardPins em,#guardPins strong,.guardWhy strong,.guardQuote .lag{font-style:normal;color:#ffda8e}
@@ -763,10 +786,14 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
  #guardPins:has(>span:only-child){flex-basis:auto;order:0}
 }
 @container guard (max-width:600px){
- .guardHead .guardClock{order:2;justify-content:space-between;flex:1 0 100%}
+ .guardHead .guardClock{order:2;justify-content:space-between}
  .guardHead #guardPins:has(>span:only-child){order:3;flex-basis:100%}
- .guardHead #guardPins{max-height:84px;gap:3px}
- .guardHead #guardPins button{padding:3px 6px}
+ .guardHead #guardPins{max-height:102px;gap:4px}
+ .guardHead #guardPins:has(.guardCommon){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch;gap:3px 6px}
+ .guardHead #guardPins .guardCommon{grid-row:1 / span 3;padding-top:3px;color:#c9b6ab;font-size:11px}
+ .guardHead #guardPins .guardCommon~button{grid-column:2;min-height:24px}
+ .guardHead #guardPins .guardAreas{border:0;padding:0;margin-left:auto}
+ .guardHead #guardPins button{padding:2px 6px}
  .guardHead .guardClock{flex-basis:auto}
  .guardHead:has(#guardLatest:not([hidden])) .guardClock{flex-basis:100%}
  .guardHead .guardClock #guardMode{font-size:11px}
@@ -874,6 +901,11 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 #saveRiskSettings{background:var(--teal);color:#082222;font-weight:600;border-radius:6px;padding:7px 15px;margin-left:auto}
 #feedAlert,#exposureAlert{background:#402b1b;color:#ffc47e;font-size:13px;line-height:1.5;white-space:normal;text-align:left;padding:7px 14px;border-bottom:1px solid #604328;overflow-wrap:anywhere}
 #riskList .riskEvidence{color:#a6bbcf;display:block;font-size:12px;line-height:1.55;white-space:normal;margin-top:5px;overflow-wrap:anywhere}
+@media(hover:hover){
+ #riskList button:not(:first-child,:focus-visible,[data-risk="critical"],[data-risk="limit"]) .riskEvidence{
+   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden
+ }
+}
 #riskList [data-kind="持仓回撤"] .num{color:#72efbf}
 #riskList :is([data-kind="疑似假修复"],[data-kind="疑似分流"]){--flag:#ffbf77;background:#29241f}
 #cycleBar.underReview[data-level="0"],#cyclePressure{background:#322619;border-color:#6f5231}
@@ -894,7 +926,15 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 .guardQuote{text-align:right;display:grid;gap:2px}
 .guardQuote b{font-size:13px}
 #guardRows .tool{border:1px solid #34475c;border-radius:5px}
-body.big #guard{margin:0;border-radius:0}
+body.big #guard{margin:0;border-radius:0;max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+#graph{scroll-margin-top:var(--guard-height,0px)}
+body.big .graphhead{position:sticky;top:var(--guard-height,0px);z-index:3;background:var(--panel);box-shadow:0 1px var(--faint)}
+body.big #graph{scroll-margin-top:calc(var(--guard-height,0px) + 84px)}
+@media(max-height:540px){
+ #guard{max-height:34dvh;overflow-y:auto}
+ body.big .graphhead{position:static}
+ body.big #graph{scroll-margin-top:var(--guard-height,0px)}
+}
 @container guard (max-width:880px){
  .guardHead{flex-wrap:wrap;gap:4px 9px;padding:5px 9px}
  #guardPins{order:3;flex-basis:100%;max-height:65px}
@@ -915,6 +955,12 @@ body.big #guard{margin:0;border-radius:0}
  .guardWho span{display:none}
  .guardWhy>div{flex-wrap:wrap;gap:3px 8px}
  .guardWhy span{width:100%}
+}
+@container guard (min-width:340px) and (max-width:520px){
+ #riskWatch{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #riskWatch button{flex-direction:column;justify-content:center;padding:4px 1px;gap:0}
+ #riskWatch button b{max-width:100%}
+ #riskWatch button:nth-child(n+3){border-top:0}
 }
 @media(max-width:510px){
  .riskConfig{padding:9px;font-size:12px}
@@ -1042,7 +1088,8 @@ body.big .chartWorkspace{flex:1 0 auto}
 #riskList{height:0;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 #riskList button{--flag:#65ddb7;display:block;text-align:left;width:100%;padding:10px 13px 9px;border-bottom:1px solid var(--line)}
 #riskList button:is([data-risk="limit"],[data-risk="critical"]){box-shadow:inset 3px 0 var(--flag)}
-#riskList button:first-child{border-bottom-color:#405263}
+#riskList button:first-child{border-bottom-color:#405263;box-shadow:inset 3px 0 var(--flag)}
+#riskList button:focus-visible{outline-offset:-3px}
 #riskList button:first-child time{color:var(--fg);font-weight:600}
 /* The most recent occurrence keeps its full-sized warning. */
 #riskList button.riskRepeat{
@@ -1070,7 +1117,7 @@ body.big .chartWorkspace{flex:1 0 auto}
 .riskRow strong{font-size:13px;line-height:23px;min-width:46px;text-align:center;color:var(--flag);background:color-mix(in srgb,var(--flag) 12%,#0b1420);border-radius:4px;padding:0 6px;font-weight:700}
 #riskList :is([data-risk="critical"],[data-risk="limit"]) strong{background:var(--flag);color:#0b171c}
 .riskRow b,.riskMeta span{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.riskRow b{font-size:17px;font-weight:700;color:#f2f6fc}
+.riskRow b{font-size:17px;font-weight:600;color:#f2f6fc}
 .riskRow .num{margin-left:auto;font-size:18px;font-weight:700;flex:none}
 #riskList [data-risk="slide"] .num{font-size:13px}
 #riskList [data-risk="limit"] .num{color:var(--flag)!important}
@@ -1140,6 +1187,51 @@ body.big .chartWorkspace{flex:1 0 auto}
  .watching .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
  .watching .card .spark{display:block;width:40%}
  #resolution{white-space:normal}
+}
+/* Let the price chart take priority on short screens and in the enlarged view. */
+@media(min-width:961px) and (max-height:960px){
+ header{min-height:46px}
+ #archiveBar{padding-block:2px}
+ main{padding-top:7px}
+ .heldRow:has(.heldEmpty){min-height:30px;padding-block:3px}
+ #hotToggle{padding-block:5px}
+ #plans{padding-block:4px}
+ .graphhead{min-height:44px}
+ .chartPane .cards .card{padding-block:4px}
+ .chartPane #relay:not([hidden]){min-height:25px;padding-block:2px;margin-top:4px}
+ .chartPane .subbar{min-height:26px;padding-block:3px}
+}
+@media(min-width:961px) and (max-height:850px){
+ .chartPane .card .detail{font-size:11px}
+ .chartPane .metric{margin:0}
+ .chartPane .player{min-height:36px;height:auto}
+ .chartPane .card .spark{height:36px}
+}
+@container chartPane (min-width:940px) or (365px <= width <= 590px){
+ body.big.watching .chartPane .card>div{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:9px}
+ body.big.watching .chartPane .card .metric{font-size:clamp(16px,4cqw,20px);grid-area:1/2/3/3}
+ body.big.watching .chartPane .card .spark{display:none}
+ body.big.watching .chartPane .card .detail{font-size:11px;margin:0}
+}
+@container chartPane (min-width:365px) and (max-width:590px){
+ body.big.watching .chartPane .card{padding-inline:4px;justify-content:center}
+ body.big.watching .chartPane .card>div{column-gap:5px}
+ body.big.watching .chartPane .caption{font-size:11px;gap:2px}
+ body.big.watching .chartPane .caption small{font-size:10px}
+ body.big.watching .chartPane .caption:before{width:6px}
+ body.big.watching .chartPane .card .metric{font-size:16px}
+}
+@media(max-width:720px){
+ .watching .card .spark{margin-top:0}
+ .watching .cards .card{padding-block:4px}
+ .watching .card .detail{font-size:11px}
+ .watching .card .metric{line-height:1.1}
+ #guard .guardStats #feedStatus{gap:2px 8px}
+ .watching #quickThemes{padding-bottom:6px}
+ .watching #quickThemes button{padding:3px 5px}
+ .watching .planHeading{margin-bottom:3px}
+ .watching #plans{padding-block:5px}
+ .watching .planStock{padding-block:4px}
 }
 /* The notification stack uses the same left-hand space as the theme column.
    It never intercepts chart clicks and only the dismiss button is interactive. */
@@ -1258,11 +1350,15 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  #speed{grid-column:7}
  #latest{grid-column:8}
 }
-@container chartPane (540px < width <= 760px){
+@container chartPane (365px <= width <= 760px){
  .player{grid-template-columns:28px 22px 66px 22px auto minmax(0,1fr) auto auto}
+ #resolution{grid-row:2}
 }
 @container chartPane (max-width:540px){
  #granularity button,#zoomTime{padding-inline:5px}
+ #resolution{line-height:1.3;text-align:center}
+}
+@container chartPane (width < 365px){
  #resolution{grid-row:3;grid-column:1 / -1;text-align:right}
  #speed{grid-column:6}
  #latest{grid-column:7}

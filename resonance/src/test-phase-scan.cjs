@@ -108,6 +108,32 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  assert.deepEqual(kinds(sample(gap,{prior:true,lock:true})),[]);
 }
 {
+ // All three traded at :16. A second quote at :18 must not postpone
+ // the start of a clean hold, but it can invalidate it.
+ const price=(j,i)=>i<6?10:10.12;
+ const run=(extra,opts={})=>sample(price,{prior:true,delay:(j,i)=>i===6?0:2,end:11,extra,...opts});
+ const early=trio.map(()=>[['09:30:16',10.12]]);
+ const x=run(early);
+ assert.equal(x.states[6].qualifyingAt,34216);
+ assert.match(x.states[6].reason,/广度守稳 2\/9 秒/);
+ assert.deepEqual(x.events.map(e=>[e.kind,e.time]),[['回流启动','09:30:18'],['强回流','09:30:25']]);
+ for(const clock of [Model,Ten])assert.deepEqual(run(early,{clock}).events,x.events);
+ for(const end of [6,7,8,9])assert.deepEqual(run(early,{end}).events,x.events.filter(e=>e.i<=end));
+ // Even with all three leaders present, a later follower sets the
+ // evidence time for the full group. Confirm on its first eligible tick.
+ const stagger=group.map((r,j)=>[[j===6?'09:30:17':'09:30:16',10.12]]);
+ const rear=run(stagger,{stocks:group,delay:(j,i)=>i<6?2:i===6?0:1});
+ assert.equal(rear.states[6].qualifyingAt,34217);
+ assert.equal(rear.events[1].time,'09:30:26');
+ for(const extra of [[],early.slice(0,2),early.map(list=>[...list,['09:30:17',10.09]])]){
+   const later=run(extra);
+   assert.equal(later.states[6].qualifyingAt,34218);
+   assert.equal(later.events[1].time,'09:30:28')
+ }
+ assert.deepEqual(kinds(run(early,{lock:i=>i===6})),[]);
+ assert.deepEqual(kinds(run(early,{lock:i=>i===9})),['回流启动']);
+}
+{
  const turnaround=(j,i)=>i<2?9.83:[10.15,10.12,10.08][j];
  const x=sample(turnaround);
  assert.deepEqual(kinds(x),['回流启动','强回流']);

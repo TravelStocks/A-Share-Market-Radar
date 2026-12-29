@@ -3,7 +3,7 @@ const {Three,Ten,Model,Relay}=new Function(['model','relay'].map(name=>
  fs.readFileSync(path.join(__dirname,name+'.js'),'utf8')).join('\n')+';return {Three,Ten,Model,Relay}')();
 const day='2026-12-22',title='测试',plans=new Map();
 const roster=Array.from({length:8},(_,i)=>({code:'60000'+i,name:'标的'+i,role:i?'跟随':'中军'}));
-function build(prices,{offset=0,end=32,stocks=roster.slice(0,4),delay=0}={}){
+function build(prices,{offset=0,end=32,stocks=roster.slice(0,4),delay=0,extra={}}={}){
  const lines={};
  for(const [j,r] of stocks.entries()){
    const frames3=[],delays3=[];
@@ -11,7 +11,7 @@ function build(prices,{offset=0,end=32,stocks=roster.slice(0,4),delay=0}={}){
      frames3[offset+i]=prices(j,i);
      delays3[offset+i]=i+offset?(typeof delay==='function'?delay(j,i):delay):0
    }
-   lines[r.code]={base:10,frames3,delays3}
+   lines[r.code]={base:10,frames3,delays3,extra3:extra[j]}
  }
  const s={day,stamp:Three.times[offset+end].slice(0,5),asof:Three.times[offset+end],up:[],down:[],yest:[],lines};
  return Three.compile(s,false,false,null,[{title,stocks}])
@@ -73,6 +73,22 @@ const swing=(j,i)=>!j?i<5?10:9.92:j<3&&i>=5+j?9.96:10;
  assert(!Relay.isCore({role:'龙头',core:false},plans));
  assert(Relay.isCore({role:'手动添加',core:true},plans));
  assert(!Relay.isCore(roster[1],new Map([[roster[1].code,{heldOnly:true}]])));
+}
+{
+ // Losing the leader's quote prevents a spread, but it cannot erase a
+ // follower's intervening high. A recovery to exactly half counts again.
+ for(const lag of [0,1,2]){
+   const delay=(j,i)=>!j&&i===6?lag:0;
+   const price=(j,i)=>i<5?10:!j?i===7?null:10.12:j===1?
+     i===7?10.30:i===8?10.05:i>8?10.15:10:j===2&&i>=8?10.06:10;
+   const full=scan(build(price,{delay,end:9}));
+   assert.equal(full.state(title,8).spread,false);
+   assert.equal(full.events[1].time,'09:30:27');
+   assert.deepEqual(scan(build(price,{delay,end:8})).events,full.events.slice(0,1));
+   const extra={1:[['09:30:20',10.30]]};
+   const fast=scan(build((j,i)=>j===1&&i===7?10.05:price(j,i),{delay,extra,end:9}));
+   assert.equal(fast.events[1].time,'09:30:27')
+ }
 }
 {
  // At :21 the other follower joins. A missing :21 quote on the first
