@@ -30,6 +30,36 @@ assert.equal(age('15:00:03','14:59:12'),null);
  assert(!Guard.quote(clock('10:00:23'),day,line,fall).risk);
  assert(!Guard.quote(clock('13:00:40'),day,line,fall).risk);
 }
+// Show a peer-stress caution only while a protected quote is frozen.
+// Never invent the missing stock's price or count it in breadth.
+{
+ const names=['焦点','甲','乙','丙','丁','戊','己'].map((name,k)=>({code:'60000'+k,name}));
+ function check({focus=10,age=5,prices=[9.5,9.4,9.9,10,11,null],times=[],duplicate=false,usable=true}={}){
+   const lines={},state=new Map();
+   for(const [i,{name,code}] of names.entries()){
+     const sec=i?(times[i-1]??1):age,price=i?prices[i-1]:focus;
+     const time=Three.hms(36010-sec);
+     const tick=price==null?null:{time,price};
+     const line=lines[code]={time,tick,base:10,down:9};
+     const q=Guard.quote(clock('10:00:10'),day,line);
+     state.set(code,{...q,code,name,overdue:q.age>=5,usable:usable&&q.age<5})
+   }
+   const all=duplicate?[...names,names[1]]:names;
+   const before=JSON.stringify([...state]);
+   const result=Guard.peerPressure(all,state,lines);
+   assert.equal(JSON.stringify([...state]),before);
+   return result
+ }
+ assert.deepEqual(check(),['甲','乙']);
+ assert.deepEqual(check({focus:10.7,duplicate:true}),['甲','乙']);
+ for(const options of [
+   {prices:[9.5,9.4,10,10,10,null]}, // no red majority
+   {prices:[9.5,9.4,9.9,10,null,null]}, // too few verified quotes
+   {prices:[9.5,9.51,9.9,9.99,10,null]}, // only one deep-water stock
+   {times:[4]},{times:[-1]},{usable:false},
+   {prices:[9.5,9.4,10,10.05,null,null],duplicate:true}
+ ])assert.equal(check(options),null);
+}
 const lead={code:'600001',name:'测试甲',role:'中军'},other={code:'600002',name:'测试乙',role:'后排'};
 const stock={code:'600003',name:'持仓',theme:'组一',heldOnly:true,planLabel:'持仓处理计划'};
 {

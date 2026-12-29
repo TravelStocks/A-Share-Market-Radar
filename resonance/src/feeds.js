@@ -137,8 +137,11 @@
       try {body=await read('https://qt.gtimg.cn/q='+batch.join(','),timeout,'gbk')}
       catch(error){
         // Never retry rate limits, access denials or other client errors.
-        if(error.status&&error.status<500)onDenied?.(error.status);
-        return error.status&&error.status<500?[]:batch
+        if(error.status&&error.status<500){onDenied?.(error.status);return []}
+        // A reset or early 5xx settles before the slow-request timer.
+        // The caller may still verify the last known quote independently.
+        if(!replacement)onMissing?.(batch.map(sym=>sym.slice(2)));
+        return batch
       }
       finally{if(!replacement&&onSettled)onSettled(batch.map(sym=>sym.slice(2)))}
       recovery?.arrived?.();
@@ -202,12 +205,15 @@
   }
   // One market-wide request, shared by the ordinary pool refresh and
   // both priority lanes. No watchlist is sent. Never retry a denial.
+  const poolInterval=3000;
   let downRead,downPause=0;
+  const floorRefreshAt=day=>downRead?.day===day?downRead.refreshAt:undefined;
   function floorPool(day){
     const start=Date.now();
     if(day!==today()||start<downPause)return Promise.resolve(null);
-    if(downRead?.day===day&&(downRead.busy||start-downRead.start<3000))return downRead.task;
-    const task=east('DT',day).then(rows=>{
+    if(downRead?.day===day&&(downRead.busy||start-downRead.start<poolInterval))return downRead.task;
+    const request={day,start,busy:true};
+    request.task=east('DT',day).then(rows=>{
       const seals=new Map();
       for(const [code,r] of rows){
         // lbt is the last seal only. Price units are thousandths of
@@ -218,13 +224,17 @@
            !Number.isSafeInteger(r.oc)||r.oc<0||!Number.isFinite(r.fba)||r.fba<=0)continue;
         seals.set(code,{time,price:r.p/1000,pct:r.zdp})
       }
+      request.refreshAt=start+poolInterval;
       return {day,rows,seals,received:Date.now()}
     }).catch(e=>{
       if(e?.status===403||e?.status===429)downPause=Date.now()+100000;
+      // Only a transport failure or a server error permits a scheduled
+      // recheck. Invalid data is not an empty pool or a permission to retry.
+      if(e?.status>=500||e?.name==='TypeError'||e?.name==='AbortError')request.refreshAt=start+poolInterval;
       return null
-    }).finally(()=>{if(downRead?.task===task)downRead.busy=false});
-    downRead={day,start,task,busy:true};
-    return task
+    }).finally(()=>{request.busy=false});
+    downRead=request;
+    return request.task
   }
   // F10 returns current memberships, never the reason for a move. All batches share one deadline.
   const conceptCache=new Map();
@@ -389,5 +399,5 @@
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool,floorRefreshAt};
 })();

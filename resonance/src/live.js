@@ -675,7 +675,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(age>12||age<0||stalled&&age<5)continue;
      owners.push({c,l,q})
    }
-   if(!owners.length||stalled&&!owners.some(({c,q})=>stalled.get(c)===q))return;
+   if(!owners.length||stalled&&!owners.some(({c,l,q})=>{
+     const saved=stalled.get(c);
+     return saved?.l===l&&saved.q.time===q.time&&eq(saved.q.price,q.price)
+   }))return;
    return packet=>{
      const n=clock();
      if(!packet||packet.day!==day||packet.received<start||paused||current!==s||id!==epoch||
@@ -742,10 +745,35 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
    },delay)
  }
+ // A successful but empty pool can predate publication. Recheck once
+ // at the provider's next shared slot, while a seal can still be fresh.
+ // In particular, a cached empty answer is not a new observation.
+ function checkSeals(day,batch,delay,pending){
+   const owner=s,id=epoch;
+   const valid=()=>id===epoch&&s===owner&&!paused&&Date.now()>=probePause;
+   function check(items,again){
+     if(!items.length||!valid())return;
+     const start=Date.now(),receive=sealReceiver(day,new Map(items.map(x=>[x.c,x])));
+     if(!receive)return;
+     Feeds.floorPool(day).then(packet=>{
+       if(!valid())return;
+       if(packet)receive(packet);
+       const refreshAt=Feeds.floorRefreshAt?.(day);
+       if(again||!Number.isFinite(refreshAt))return;
+       const wait=Math.max(0,refreshAt-Date.now()+5);
+       const due=QuoteClock.now()+wait;
+       const retry=items.filter(({c,q,l})=>Three.observedTick(l)===l.tick&&
+         (!packet||packet.received<start||!packet.seals.has(c))&&
+         due-Date.parse(day+'T'+q.time+'+08:00')<10000);
+       if(retry.length)setTimeout(()=>check(retry,true),wait)
+     })
+   }
+   setTimeout(()=>check(pending?batch.filter(x=>pending.has(x.c)):batch,false),delay)
+ }
  // Missing, blank and repeated quotes can all arrive too quickly to
  // trip the slow-request timer. Allow detail checks and the normal
  // retry to finish first. Never spend the budget on a fresh snapshot.
- function stalledFloors(day,codes,poolOnly=false){
+ function stalledFloors(day,codes,pending){
    const now=clock();
    if(!codes.length||!now.active||s.day!==day||day!==now.day||protectedDay!==day||
       Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorPool&&!Feeds.floorQuote)return;
@@ -756,21 +784,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!q||q!==Three.observedTick(l)||q.time!==l.time||q.time<'09:30:00'||
         q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down))continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age<Three.step||age>12)continue;
-     const delay=500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
+     if(age<(pending?0:Three.step)||age>12)continue;
+     // If already overdue at dispatch, allow the primary response to
+     // settle (including a rejection or a correction) before probing.
+     const delay=pending&&age>5?1550:500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
      if(!batches.has(delay))batches.set(delay,[]);
      batches.get(delay).push({c,l,q})
    }
    // A sudden fall can start at any price. Share one market pool across
    // both lanes, keeping the per-stock budget for near-floor names only.
-   const owner=s,id=epoch;
    for(const [delay,batch] of batches){
-     if(Feeds.floorPool)setTimeout(()=>{
-       if(id!==epoch||s!==owner||paused||Date.now()<probePause)return;
-       const receive=sealReceiver(day,new Map(batch.map(({c,q})=>[c,q])));
-       if(receive)Feeds.floorPool(day).then(receive)
-     },delay);
-     if(!poolOnly)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
+     if(Feeds.floorPool)checkSeals(day,batch,delay,pending);
+     if(!pending)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
    }
  }
  // A 4.8s network timeout plus the 3s sampling interval can already
@@ -780,7 +805,6 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const now=clock();
    if(!pending?.size||!now.active||now.day!==day||s.day!==day||protectedDay!==day||
       !Feeds.recent||Date.now()<probePause)return;
-   stalledFloors(day,[...pending],true);
    const candidates=[],batch={pending};
    for(const c of new Set([...protectedCodes,...coreCodes])){
      if(!pending.has(c)||!watched.has(c)||repairing.has(c)||probing.has(c)||waiting.has(c))continue;
@@ -1393,6 +1417,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
    }:null;
    const outstanding=fast&&automatic&&Feeds.recent?new Set(list):null;
+   // Anchor the pool window to the exchange quote, not the HTTP timeout.
+   // A normally completed request retires this reservation via onSettled.
+   if(outstanding&&Feeds.floorPool)stalledFloors(day,list,outstanding);
    const onSettled=outstanding?codes=>{
      for(const c of codes){
        outstanding.delete(c);

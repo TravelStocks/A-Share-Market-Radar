@@ -9055,8 +9055,11 @@ const REVIEW_SEED={
       try {body=await read('https://qt.gtimg.cn/q='+batch.join(','),timeout,'gbk')}
       catch(error){
         // Never retry rate limits, access denials or other client errors.
-        if(error.status&&error.status<500)onDenied?.(error.status);
-        return error.status&&error.status<500?[]:batch
+        if(error.status&&error.status<500){onDenied?.(error.status);return []}
+        // A reset or early 5xx settles before the slow-request timer.
+        // The caller may still verify the last known quote independently.
+        if(!replacement)onMissing?.(batch.map(sym=>sym.slice(2)));
+        return batch
       }
       finally{if(!replacement&&onSettled)onSettled(batch.map(sym=>sym.slice(2)))}
       recovery?.arrived?.();
@@ -9120,12 +9123,15 @@ const REVIEW_SEED={
   }
   // One market-wide request, shared by the ordinary pool refresh and
   // both priority lanes. No watchlist is sent. Never retry a denial.
+  const poolInterval=3000;
   let downRead,downPause=0;
+  const floorRefreshAt=day=>downRead?.day===day?downRead.refreshAt:undefined;
   function floorPool(day){
     const start=Date.now();
     if(day!==today()||start<downPause)return Promise.resolve(null);
-    if(downRead?.day===day&&(downRead.busy||start-downRead.start<3000))return downRead.task;
-    const task=east('DT',day).then(rows=>{
+    if(downRead?.day===day&&(downRead.busy||start-downRead.start<poolInterval))return downRead.task;
+    const request={day,start,busy:true};
+    request.task=east('DT',day).then(rows=>{
       const seals=new Map();
       for(const [code,r] of rows){
         // lbt is the last seal only. Price units are thousandths of
@@ -9136,13 +9142,17 @@ const REVIEW_SEED={
            !Number.isSafeInteger(r.oc)||r.oc<0||!Number.isFinite(r.fba)||r.fba<=0)continue;
         seals.set(code,{time,price:r.p/1000,pct:r.zdp})
       }
+      request.refreshAt=start+poolInterval;
       return {day,rows,seals,received:Date.now()}
     }).catch(e=>{
       if(e?.status===403||e?.status===429)downPause=Date.now()+100000;
+      // Only a transport failure or a server error permits a scheduled
+      // recheck. Invalid data is not an empty pool or a permission to retry.
+      if(e?.status>=500||e?.name==='TypeError'||e?.name==='AbortError')request.refreshAt=start+poolInterval;
       return null
-    }).finally(()=>{if(downRead?.task===task)downRead.busy=false});
-    downRead={day,start,task,busy:true};
-    return task
+    }).finally(()=>{request.busy=false});
+    downRead=request;
+    return request.task
   }
   // F10 returns current memberships, never the reason for a move. All batches share one deadline.
   const conceptCache=new Map();
@@ -9307,7 +9317,7 @@ const REVIEW_SEED={
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
     return {day,stamp,up:[...up.values()],down,warnings};
   }
-  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool};
+  window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool,floorRefreshAt};
 })();
 
 // Page-only clock. A delayed quote is never a time reference. Estimate
@@ -11443,7 +11453,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(age>12||age<0||stalled&&age<5)continue;
      owners.push({c,l,q})
    }
-   if(!owners.length||stalled&&!owners.some(({c,q})=>stalled.get(c)===q))return;
+   if(!owners.length||stalled&&!owners.some(({c,l,q})=>{
+     const saved=stalled.get(c);
+     return saved?.l===l&&saved.q.time===q.time&&eq(saved.q.price,q.price)
+   }))return;
    return packet=>{
      const n=clock();
      if(!packet||packet.day!==day||packet.received<start||paused||current!==s||id!==epoch||
@@ -11510,10 +11523,35 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
    },delay)
  }
+ // A successful but empty pool can predate publication. Recheck once
+ // at the provider's next shared slot, while a seal can still be fresh.
+ // In particular, a cached empty answer is not a new observation.
+ function checkSeals(day,batch,delay,pending){
+   const owner=s,id=epoch;
+   const valid=()=>id===epoch&&s===owner&&!paused&&Date.now()>=probePause;
+   function check(items,again){
+     if(!items.length||!valid())return;
+     const start=Date.now(),receive=sealReceiver(day,new Map(items.map(x=>[x.c,x])));
+     if(!receive)return;
+     Feeds.floorPool(day).then(packet=>{
+       if(!valid())return;
+       if(packet)receive(packet);
+       const refreshAt=Feeds.floorRefreshAt?.(day);
+       if(again||!Number.isFinite(refreshAt))return;
+       const wait=Math.max(0,refreshAt-Date.now()+5);
+       const due=QuoteClock.now()+wait;
+       const retry=items.filter(({c,q,l})=>Three.observedTick(l)===l.tick&&
+         (!packet||packet.received<start||!packet.seals.has(c))&&
+         due-Date.parse(day+'T'+q.time+'+08:00')<10000);
+       if(retry.length)setTimeout(()=>check(retry,true),wait)
+     })
+   }
+   setTimeout(()=>check(pending?batch.filter(x=>pending.has(x.c)):batch,false),delay)
+ }
  // Missing, blank and repeated quotes can all arrive too quickly to
  // trip the slow-request timer. Allow detail checks and the normal
  // retry to finish first. Never spend the budget on a fresh snapshot.
- function stalledFloors(day,codes,poolOnly=false){
+ function stalledFloors(day,codes,pending){
    const now=clock();
    if(!codes.length||!now.active||s.day!==day||day!==now.day||protectedDay!==day||
       Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorPool&&!Feeds.floorQuote)return;
@@ -11524,21 +11562,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!q||q!==Three.observedTick(l)||q.time!==l.time||q.time<'09:30:00'||
         q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down))continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age<Three.step||age>12)continue;
-     const delay=500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
+     if(age<(pending?0:Three.step)||age>12)continue;
+     // If already overdue at dispatch, allow the primary response to
+     // settle (including a rejection or a correction) before probing.
+     const delay=pending&&age>5?1550:500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
      if(!batches.has(delay))batches.set(delay,[]);
      batches.get(delay).push({c,l,q})
    }
    // A sudden fall can start at any price. Share one market pool across
    // both lanes, keeping the per-stock budget for near-floor names only.
-   const owner=s,id=epoch;
    for(const [delay,batch] of batches){
-     if(Feeds.floorPool)setTimeout(()=>{
-       if(id!==epoch||s!==owner||paused||Date.now()<probePause)return;
-       const receive=sealReceiver(day,new Map(batch.map(({c,q})=>[c,q])));
-       if(receive)Feeds.floorPool(day).then(receive)
-     },delay);
-     if(!poolOnly)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
+     if(Feeds.floorPool)checkSeals(day,batch,delay,pending);
+     if(!pending)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
    }
  }
  // A 4.8s network timeout plus the 3s sampling interval can already
@@ -11548,7 +11583,6 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const now=clock();
    if(!pending?.size||!now.active||now.day!==day||s.day!==day||protectedDay!==day||
       !Feeds.recent||Date.now()<probePause)return;
-   stalledFloors(day,[...pending],true);
    const candidates=[],batch={pending};
    for(const c of new Set([...protectedCodes,...coreCodes])){
      if(!pending.has(c)||!watched.has(c)||repairing.has(c)||probing.has(c)||waiting.has(c))continue;
@@ -12161,6 +12195,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
    }:null;
    const outstanding=fast&&automatic&&Feeds.recent?new Set(list):null;
+   // Anchor the pool window to the exchange quote, not the HTTP timeout.
+   // A normally completed request retires this reservation via onSettled.
+   if(outstanding&&Feeds.floorPool)stalledFloors(day,list,outstanding);
    const onSettled=outstanding?codes=>{
      for(const c of codes){
        outstanding.delete(c);
@@ -14354,7 +14391,15 @@ const PhaseScan=(()=>{
      if(ordered.length===1)return;
      ordered.pop();
      let book=rising?.peaks.map(b=>({...b}));
+     // After a split the rising wave has retired, but its rear peaks
+     // still govern the quiet period. Check each real instant without
+     // carrying its low into the close or emitting a duplicate split.
+     const settling=divided&&calm!=null&&rearRisk?.map(b=>({...b}));
      for(const at of ordered){
+       if(settling&&calm!=null){
+         const sample=snapshot(i,at,settling);
+         if(sample.enough&&rearSplit(i,settling,sample.frame))calm=null
+       }
        const sampled=snapshot(i,at,book);
        const {frame,green,positive,known,enough,spread}=sampled;
        if(known<n&&wave?.ready!=null&&disprovesHold(i,sampled,book)){
@@ -15310,6 +15355,19 @@ const RiskReport=(()=>{
    });
    const important=unique(buckets.flatMap(b=>b.rows));
    const late=important.filter(r=>r.delayed),overdue=important.filter(r=>r.overdue);
+   // Even a positive last print may be frozen as the rest of the group
+   // sells off. Annotate the gap on this heartbeat only. A recovered
+   // quote, stale peers or missing breadth must not latch a new risk.
+   const waitingForPrice=live?overdue.filter(r=>!r.risk&&r.price>0):[];
+   if(waitingForPrice.length)for(const [title,sets] of market.groups){
+     const affected=waitingForPrice.filter(r=>!r.risk&&sets[3].some(x=>x.code===r.code));
+     if(!affected.length)continue;
+     const deep=Guard.peerPressure(sets[3],status,s.lines);
+     if(deep)for(const r of affected){
+       r.risk=title+' · 同组 '+deep.length+' 只深水';
+       r.peers=deep
+     }
+   }
    const gapsAtRisk=overdue.filter(r=>r.risk).map(r=>{
      const p=data.plans.get(r.code),related=[...data.related.get(r.code)?.values()||[]];
      const label=p?.planLabel?p.heldOnly?'持仓':'持仓＋计划':p?'交易计划':'核心';
@@ -15373,6 +15431,7 @@ const RiskReport=(()=>{
      }).join(''):'';
    const gap=health.gapsAtRisk.length?'<h3>高风险报价待核</h3>'+
      health.gapsAtRisk.map(r=>line(r.label+' · '+r.name,r.detail,true)+
+        (r.peers?'<p>最近 3 秒有报价且跌幅达到 5% 的同组股　'+esc(r.peers.join('、'))+'</p>':'')+
        (r.link.length?'<p>关联'+esc(r.link.join('、'))+'</p>':'')).join('')+
        '<p>以上为最后一次可核实的报价，不推断当前封板或修复。原有风险继续保留。</p>':'';
    return cover+gap+pending+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
@@ -15868,17 +15927,34 @@ const Guard=(()=>{
    const out={time,age};
    if(!Number.isFinite(age)||age<5||!(tick?.price>0&&line.base>0))return out;
    const price=tick.price,delta=price-line.down;
+   out.price=price;
    const near=line.down>0&&line.down<line.base&&delta>=0&&delta<=line.base*.01+1e-8;
    if(near||price<=line.base*.95+1e-8){
      out.risk=near?delta===0?'上次在跌停价':'距跌停 '+delta.toFixed(2)+' 元':
        '跌幅 '+(-Three.pct(price,line.base)).toFixed(2)+'%';
-     out.price=price;out.near=near
+     out.near=near
    }else if(fall?.shock&&fall.time===time&&fall.price===price&&fall.prev===line.base){
      // Only the final, unreplaced print can support a stalled shock.
-     out.price=price;
      out.risk='急杀 '+fall.shock.span+' 秒 '+fall.shock.rate.toFixed(2)+'%'
    }
    return out
+ }
+ // Context for a missing quote, never evidence of its own price.
+ // Use only the most recent three seconds from the same review group.
+ function peerPressure(rows,status,lines){
+   let valid=0,red=0;
+   const deep=[],seen=new Set();
+   for(const {code,name} of rows){
+     if(seen.has(code))continue;
+     seen.add(code);
+     const q=status.get(code),line=lines[code],tick=Three.observedTick(line);
+     if(!q?.usable||!Number.isFinite(q.age)||q.age<0||q.age>Three.step||
+        !tick||tick.time!==q.time||!(tick.price>0&&line.base>0))continue;
+     valid++;
+     if(tick.price<line.base)red++;
+     if(tick.price<=.95*line.base+1e-8)deep.push(name)
+   }
+   return valid>=3&&valid*3>=seen.size*2&&red*2>valid&&deep.length>=2?deep:null
  }
  function scan(market,s,plan,cycle,risk){
    const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
@@ -15985,7 +16061,7 @@ const Guard=(()=>{
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }
- return {compile,at,quote,quoteAge,staleAfter}
+ return {compile,at,quote,quoteAge,staleAfter,peerPressure}
 })();
 
 // A plan's clock is independent of chart granularity. On an intraday seek
@@ -17913,12 +17989,16 @@ function download(){
 // Keep jumps below the pinned risk inventory, even when a new alert
 // or an expanded plan changes its height during replay.
 const chartPanel=$('mainchart');
-new ResizeObserver(()=>{
+function sizeGuard(){
  chartPanel.style.setProperty('--guard-height',$('guard').offsetHeight+'px')
-}).observe($('guard'));
+}
+new ResizeObserver(sizeGuard).observe($('guard'));
 function expand(){
  const big=document.body.classList.toggle('big');
  GuardPanel.place(big);
+ // The enlarged guard is height-capped. Update the sticky header before
+ // scrolling, without waiting a frame for the resize observer.
+ sizeGuard();
  const label=big?'退出放大':'放大图表';
  set('expand',icon(big?'close':'expand'));$('expand').title=label;
  $('expand').setAttribute('aria-label',label);

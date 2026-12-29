@@ -216,6 +216,30 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   // the linked holding. Only the supplemental quote has the new floor.
   // The earlier scenario has already saved a 15:00 close on radar.test.
   await p.addInitScript(()=>localStorage.removeItem('theme-radar.session.3'));
+  // A frozen flat core is not a confirmed downside move. Use current
+  // breadth to flag the linked plans only while their group is under stress.
+  await p.goto(base);await tick(6600);
+  await click('[data-theme="量子科技"]');
+  await move({'002467':10.1,'002017':9.40,'000555':9.51,'003029':9.95,'002583':9.98,'002268':9.99});
+  await p.evaluate(()=>{freeze['002467']=true});await tick(6100);
+  assert(!await $('#quoteCaution').isVisible(),'one deep peer does not qualify');
+  await move({'000555':9.49});
+  assert.match(await read('#quoteCaution'),/二六三.*10\.10 元.*量子科技.*同组 2 只深水/);
+  for(const code of ['002583','002268']){
+    const pin=await read('[data-guard-pin="'+code+'"]');
+    assert.match(pin,/二六三待核/);assert.doesNotMatch(pin,/禁做|退潮预警/)
+  }
+  assert.equal(await $('#riskList [data-stock="002467"][data-kind="跌停"]').count(),0);
+  assert.doesNotMatch(await read('#cycleBar'),/当日锁定|仓位＜2成/);
+  await click('#quoteCaution');
+  const peerNames=await read('#reportContent');
+  for(const name of ['东信和平','神州信息'])assert(peerNames.includes(name));
+  await click('#closeReport');
+  await move({'000555':9.6});assert(!await $('#quoteCaution').isVisible());
+  await move({'000555':9.49});assert(await $('#quoteCaution').isVisible());
+  await p.evaluate(()=>{delete freeze['002467']});await tick(3200);
+  assert(!await $('#quoteCaution').isVisible());
+  assert.doesNotMatch(await read('#guardPins'),/二六三待核/);
   await p.goto(base);await tick(6500);
   await click('[data-theme="量子科技"]');await click('#cycleBar');
   await $('#cycleStage').selectOption('range');await click('#closeCycle');

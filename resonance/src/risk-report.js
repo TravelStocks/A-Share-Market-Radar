@@ -115,6 +115,19 @@ const RiskReport=(()=>{
    });
    const important=unique(buckets.flatMap(b=>b.rows));
    const late=important.filter(r=>r.delayed),overdue=important.filter(r=>r.overdue);
+   // Even a positive last print may be frozen as the rest of the group
+   // sells off. Annotate the gap on this heartbeat only. A recovered
+   // quote, stale peers or missing breadth must not latch a new risk.
+   const waitingForPrice=live?overdue.filter(r=>!r.risk&&r.price>0):[];
+   if(waitingForPrice.length)for(const [title,sets] of market.groups){
+     const affected=waitingForPrice.filter(r=>!r.risk&&sets[3].some(x=>x.code===r.code));
+     if(!affected.length)continue;
+     const deep=Guard.peerPressure(sets[3],status,s.lines);
+     if(deep)for(const r of affected){
+       r.risk=title+' · 同组 '+deep.length+' 只深水';
+       r.peers=deep
+     }
+   }
    const gapsAtRisk=overdue.filter(r=>r.risk).map(r=>{
      const p=data.plans.get(r.code),related=[...data.related.get(r.code)?.values()||[]];
      const label=p?.planLabel?p.heldOnly?'持仓':'持仓＋计划':p?'交易计划':'核心';
@@ -178,6 +191,7 @@ const RiskReport=(()=>{
      }).join(''):'';
    const gap=health.gapsAtRisk.length?'<h3>高风险报价待核</h3>'+
      health.gapsAtRisk.map(r=>line(r.label+' · '+r.name,r.detail,true)+
+        (r.peers?'<p>最近 3 秒有报价且跌幅达到 5% 的同组股　'+esc(r.peers.join('、'))+'</p>':'')+
        (r.link.length?'<p>关联'+esc(r.link.join('、'))+'</p>':'')).join('')+
        '<p>以上为最后一次可核实的报价，不推断当前封板或修复。原有风险继续保留。</p>':'';
    return cover+gap+pending+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+

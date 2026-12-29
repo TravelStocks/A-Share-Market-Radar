@@ -309,7 +309,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const pool=[];
          // A synthetic exchange-timed last seal. The end-of-day pool
          // cannot tell us when an intraday response became available.
-         if(urlDate===key&&at>=2000){
+         if(urlDate===key&&at>=(seals.includes('later')?4500:2000)){
            mark.hit=true;
            pool.push({c,m:0,n:stock,p:Math.round(line.down*1000),lbt:time,
              zdp:(line.down/line.base-1)*100,oc:0,fba:120000})
@@ -399,6 +399,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        }
        const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
+       // A fast failure settles before the slow-request watchdog. The
+       // primary and its normal retry must both fail in this fixture.
+       if(seals&&/reset|server/.test(seals)&&slots>=0&&entry.focus){
+         await new Promise(resolve=>setTimeout(resolve,140));
+         entry.failure=seals.includes('server')?'503':'reset';entry.failedAt=now()-goal;
+         if(entry.failure==='503')return new Response('',{status:503});
+         throw new TypeError('simulated connection reset')
+       }
        await new Promise((resolve,reject)=>{
          const id=setTimeout(resolve,slowReply&&slots===0?slowReply:
            cold==='pastDeadline'&&slots>0||['unpublished','extended'].includes(cold)&&slots===1?4600:
@@ -576,11 +584,24 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const proof=result.pool.find(r=>r.hit&&r.received);
        const alert=scenario.chart?result.background:result.phaseState;
        assert(proof&&proof.at>=2000&&proof.received<8000);
+       if(scenario.variant.includes('later')){
+         const earlier=result.pool.find(r=>r.at>=2000&&r.at<4500&&!r.hit);
+         assert(earlier&&proof.at>=4500&&proof.at-earlier.at>=3000)
+       }
+       if(/reset|server/.test(scenario.variant)){
+         const failed=result.calls.filter(r=>r.focus&&r.slots>=0&&r.poll<alert.paint);
+         assert(failed.length>=2&&failed.every(r=>r.failure&&r.failedAt-r.poll<1550))
+       }
        assert(!result.repairs.length&&!result.strongShown);
        if(/rapid|deep/.test(scenario.variant)){
          const {price,base,floor}=result.previous;
          assert(price-floor>base*.01);
-         assert(scenario.variant.includes('deep')?price<base*.95:price>=base)
+         assert(scenario.variant.includes('deep')?price<base*.95:price>=base);
+         if(scenario.variant.startsWith('quantum-rapid-later')){
+           assert(result.quoteCaution.paint<proof.received);
+           assert.match(result.quoteCaution.caption,/二六三[\s\S]*同组 2 只深水[\s\S]*关联计划 海能达/);
+           assert.doesNotMatch(result.quoteCaution.caption,/跌停|整组禁做/)
+         }
        }else assert(result.quoteCaution.paint<proof.received&&result.quoteCaution.caption.includes(stock));
        for(const item of [result.fastLine,alert]){
          assert(item.submitted>=proof.received&&item.paint<=8000);
@@ -1095,7 +1116,8 @@ if(require.main===module)(async()=>{
  const results=[];
  try{
    if(mode==='seals'){
-     for(const variant of ['lock','quantum','lock-away','quantum-away','lagged','lock-rapid','quantum-rapid','lock-rapid-away','quantum-deep']){
+     for(const variant of ['lock','quantum','lock-away','quantum-away','lagged','lock-rapid','quantum-rapid','lock-rapid-away','quantum-deep',
+         'lock-reset','lock-server','lock-rapid-reset-away','quantum-later','quantum-later-away','quantum-rapid-later','quantum-rapid-later-away']){
        if(selected&&selected!==variant)continue;
        const quantum=variant.startsWith('quantum'),away=variant.endsWith('away');
        results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,code:quantum?'002467':'000158',

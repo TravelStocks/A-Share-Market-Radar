@@ -700,12 +700,16 @@ function download(){
 // Keep jumps below the pinned risk inventory, even when a new alert
 // or an expanded plan changes its height during replay.
 const chartPanel=$('mainchart');
-new ResizeObserver(()=>{
+function sizeGuard(){
  chartPanel.style.setProperty('--guard-height',$('guard').offsetHeight+'px')
-}).observe($('guard'));
+}
+new ResizeObserver(sizeGuard).observe($('guard'));
 function expand(){
  const big=document.body.classList.toggle('big');
  GuardPanel.place(big);
+ // The enlarged guard is height-capped. Update the sticky header before
+ // scrolling, without waiting a frame for the resize observer.
+ sizeGuard();
  const label=big?'退出放大':'放大图表';
  set('expand',icon(big?'close':'expand'));$('expand').title=label;
  $('expand').setAttribute('aria-label',label);

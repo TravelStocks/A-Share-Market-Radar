@@ -19,17 +19,34 @@ const Guard=(()=>{
    const out={time,age};
    if(!Number.isFinite(age)||age<5||!(tick?.price>0&&line.base>0))return out;
    const price=tick.price,delta=price-line.down;
+   out.price=price;
    const near=line.down>0&&line.down<line.base&&delta>=0&&delta<=line.base*.01+1e-8;
    if(near||price<=line.base*.95+1e-8){
      out.risk=near?delta===0?'上次在跌停价':'距跌停 '+delta.toFixed(2)+' 元':
        '跌幅 '+(-Three.pct(price,line.base)).toFixed(2)+'%';
-     out.price=price;out.near=near
+     out.near=near
    }else if(fall?.shock&&fall.time===time&&fall.price===price&&fall.prev===line.base){
      // Only the final, unreplaced print can support a stalled shock.
-     out.price=price;
      out.risk='急杀 '+fall.shock.span+' 秒 '+fall.shock.rate.toFixed(2)+'%'
    }
    return out
+ }
+ // Context for a missing quote, never evidence of its own price.
+ // Use only the most recent three seconds from the same review group.
+ function peerPressure(rows,status,lines){
+   let valid=0,red=0;
+   const deep=[],seen=new Set();
+   for(const {code,name} of rows){
+     if(seen.has(code))continue;
+     seen.add(code);
+     const q=status.get(code),line=lines[code],tick=Three.observedTick(line);
+     if(!q?.usable||!Number.isFinite(q.age)||q.age<0||q.age>Three.step||
+        !tick||tick.time!==q.time||!(tick.price>0&&line.base>0))continue;
+     valid++;
+     if(tick.price<line.base)red++;
+     if(tick.price<=.95*line.base+1e-8)deep.push(name)
+   }
+   return valid>=3&&valid*3>=seen.size*2&&red*2>valid&&deep.length>=2?deep:null
  }
  function scan(market,s,plan,cycle,risk){
    const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
@@ -136,5 +153,5 @@ const Guard=(()=>{
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }
- return {compile,at,quote,quoteAge,staleAfter}
+ return {compile,at,quote,quoteAge,staleAfter,peerPressure}
 })();

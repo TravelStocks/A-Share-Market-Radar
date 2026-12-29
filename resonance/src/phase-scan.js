@@ -369,7 +369,15 @@ const PhaseScan=(()=>{
      if(ordered.length===1)return;
      ordered.pop();
      let book=rising?.peaks.map(b=>({...b}));
+     // After a split the rising wave has retired, but its rear peaks
+     // still govern the quiet period. Check each real instant without
+     // carrying its low into the close or emitting a duplicate split.
+     const settling=divided&&calm!=null&&rearRisk?.map(b=>({...b}));
      for(const at of ordered){
+       if(settling&&calm!=null){
+         const sample=snapshot(i,at,settling);
+         if(sample.enough&&rearSplit(i,settling,sample.frame))calm=null
+       }
        const sampled=snapshot(i,at,book);
        const {frame,green,positive,known,enough,spread}=sampled;
        if(known<n&&wave?.ready!=null&&disprovesHold(i,sampled,book)){

@@ -80,6 +80,28 @@ for(const source of ['live','repair','tape']){
      assert(!result.events.some(([k])=>k==='强回流'))
    }
  }
+ // A rear split at :21 starts to settle at :24. A one-second relapse
+ // before the :39 close restarts that hold, even when both peers
+ // recover by the close. Do not combine different seconds' lows.
+ for(const second of [37,38])for(const mode of ['both','gap','single','separate','half']){
+   const move=(j,t)=>{
+     if(mode==='gap'&&j===6&&t>34&&t<39)return null;
+     if(t<15)return 10;
+     if(j<3||t<21)return 10.30;
+     if(t===21)return 10.05;
+     const affected=j===3&&t===second||j===4&&mode!=='single'&&t===(mode==='separate'?75-second:second);
+     return affected?(mode==='half'?10.15:10.05):10.20
+   };
+   const path={stocks:all,source,extra:[34,37,38]};
+   const r=scan(move,{...path,until:57}),reset=mode==='both'||mode==='gap';
+   const label=[source,mode,second].join('/');
+   assert.deepEqual(r.events,[start,['题材分歧',h(21)]],label);
+   for(const at of [39,51,54]){
+     const expected=reset&&at<54?h(21):undefined;
+     assert.equal(r.states[at/3]?.since,expected,label+' at '+at);
+     assert.equal(scan(move,{...path,until:at}).states[at/3]?.since,expected,label+' replay '+at)
+   }
+ }
  const staggeredRear=(j,t)=>t&&t%3!==(j===1?1:j===3||j===4?2:0)?null:
    j===0?t<12?10:10.30:j===1?t<16?10:10.06:j===3||j===4?t<14?10:t===14?10.30:10.01:10;
  const retreat=scan(staggeredRear,{stocks:all,source,extra:Array.from({length:36},(_,i)=>i+1)});
