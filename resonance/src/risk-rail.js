@@ -71,8 +71,13 @@ const RiskRail=(()=>{
      if(e.type==='relay'&&!flows?.groups.get(e.theme)?.cores.some(r=>r.code===e.c))continue;
      const i=Math.min(max,index(e.time,true));
      if(e.type==='watch'){
-       if(!rows.has(key(e))&&compiled.groups.has(e.theme))
-         add({...e,i,reason:'曾预警，最新数据已更正 · '+e.reason});
+       if(!rows.has(key(e))&&compiled.groups.has(e.theme)){
+         // The recomputed timeline combines simultaneous facts. An
+         // upgrade already delivered separately is still supported.
+         const split=e.upgrade&&rows.get(key({...e,kind:'题材分歧'}));
+         const valid=split&&split.pairedDrop?.focus===e.focus;
+         add({...e,i,reason:valid?e.reason:'曾预警，最新数据已更正 · '+e.reason})
+       }
        continue
      }
      if(!sampled.has([group(e),e.c,e.kind,i].join('/'))&&!rows.has(key(e)))add({...e,i})

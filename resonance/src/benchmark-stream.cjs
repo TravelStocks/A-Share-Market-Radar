@@ -78,7 +78,7 @@ function fixture(day,time,scenario){
  }
  const groups=Discipline.roster(review.groups,names);
  const roster=new Set([...groups.flatMap(g=>g.stocks),...review.plans].map(r=>r.code).filter(c=>!/^(30|68)/.test(c)));
- const target=Three.toSec(time)+(scenario?.offset||(intra||reopen&&!linked?1:0)),stop=target-9,asof=Three.hms(stop);
+ const target=Three.toSec(time)+(scenario?.offset||(intra||reopen&&!linked?1:0)),stop=target-9-(scenario?.refLag||0),asof=Three.hms(stop);
  const lines={},prints={},trades={};
  for(const c of roster){
    const changes=tape.stocks[c],l=s.lines[c];if(!changes?.length||!l?.open)continue;
@@ -108,8 +108,9 @@ function fixture(day,time,scenario){
    yest:s.yest.filter(x=>roster.has(x.code))};
  if(mode==='align'||day==='2026-12-25'&&(scenario?.complete||
     time==='09:50:06'&&['','hold','partial'].includes(mode))){
+   const from=scenario?.clipped?stop+1:target-(mode==='align'?30:72);
    for(const [c,rows] of Object.entries(require('./core-prints.cjs').verified(tape)))
-     trades[c]=rows.filter(([t])=>t>=target-(mode==='align'?30:72)&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
+     trades[c]=rows.filter(([t])=>t>=from&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
  }else if(largeView||scenario?.large){
    // For the floor cases preserve the three archived paths. Only the
    // independent group used to move the deciding core to #81 is synthetic.
@@ -247,7 +248,7 @@ function fixture(day,time,scenario){
    trades[code]=[[-3,10],[0,scenario.dip],[1,10]].map(([d,v])=>[at+d,Three.hms(at+d),v]);
    if(scenario.variant==='conflict')trades[code].splice(2,0,[at,time,9.55])
  }
- return {saved,review,prints,trades,target:Three.toSec(time),day,intra,reopen,hold:mode==='hold',burst:mode==='burst'?simultaneous:null}
+ return {saved,review,prints,trades,target:Three.toSec(time),refLag:scenario?.refLag||0,day,intra,reopen,hold:mode==='hold',burst:mode==='burst'?simultaneous:null}
 }
 async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const fault=scenario?.fault??batchFault;
@@ -256,7 +257,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,stalePhase,brief,cold,reserve,dayFault,seals})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,refLag,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,stalePhase,brief,cold,reserve,dayFault,seals})=>{
      // Conditional stress test. Change only the last pre-event tick in
      // this browser, leaving the archived tape and seal time untouched.
      const step=seals&&seals.includes('step');
@@ -304,7 +305,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      let start;
      // A cold start has only one poll before the trigger. A stale group
      // is one tick behind. A sparse batch lacks corroborating clocks.
-     const lead=cold?400:phaseLag?5750+phaseLag*1000:3400;
+     const lead=cold?400:phaseLag?5750+phaseLag*1000:3400+1000*refLag;
      const now=()=>Math.floor(goal-lead+(start==null?0:performance.now()-start));
      window.Date=class extends RealDate{
        constructor(...params){super(...(params.length?params:[now()]))}
@@ -599,6 +600,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForFunction(()=>window.bench.background,null,{timeout:10800}).catch(()=>{})
    }else if(touch==='repeat'){
      await p.waitForFunction(()=>window.bench.fastLine,null,{timeout:10800}).catch(()=>{})
+   }else if(scenario?.limited&&incomplete){
+     // Before the next batch can supply a right endpoint, silence from
+     // an unchanged stock cannot prove uninterrupted strength.
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots===0&&c.received),null,{timeout:15000});
+     await p.waitForTimeout(1450)
    }else if(incomplete){
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received>5200),null,{timeout:13000});
      await p.waitForTimeout(500)
@@ -622,6 +628,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots===0&&c.focus&&c.received),null,{timeout:12500});
      await p.waitForTimeout(750)
    }
+   if(scenario?.paired){
+     // Let another full quote batch re-evaluate the same slot.
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots===1&&c.received),null,{timeout:10500});
+     await p.waitForTimeout(750)
+   }
    const result=await p.evaluate(()=>({...window.bench,phase:document.getElementById('phaseState').innerText,
      mode:document.getElementById('state').innerText}));
    // Cross-check the production ledger against the independent DOM timer.
@@ -643,6 +654,13 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    assert.deepEqual(errors,[]);
    console.log(day,time,kind,touch,JSON.stringify(result));
    const logged=result.ledger.filter(r=>r.kind===expected&&!r.observedOnly);
+   if(scenario?.limited&&incomplete){
+     assert.equal(logged.length,0);
+     assert(!result.phaseState&&!result.strongShown);
+     assert.match(result.phase,/行情待核[\s\S]*正在核对/);
+     assert(result.repairs.some(r=>r.c==='600410'&&r.at>0&&r.received&&!r.hasTarget));
+     return {day,time,kind,theme,withheld:true,...result}
+   }
    if(mode==='brief'){
      const proof=result.repairs.find(r=>r.c===scenario.code&&r.hasTarget);
      assert(proof?.received&&result.calls.filter(q=>q.slots>=0).every(q=>q.source===-1));
@@ -1054,7 +1072,13 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert.equal(prints['002467'].find(r=>r.t===target).price,saved.lines['002467'].down)
    }
    if(advanced)assert(evidence.source===0&&evidence.poll>=790&&evidence.received-evidence.poll>=1240);
-   assert(evidence&&evidence.received>=(touch?2000:scenario?.phaseLag?450:advanced?2030:2500),'expected the triggering evidence for '+kind);
+   const rephased=scenario?.limited&&evidence?.poll<2000;
+   if(rephased){
+     const calls=result.calls.filter(q=>q.focus&&q.poll<=evidence.poll);
+     assert(calls.length>=3&&calls[0].poll< -3000&&evidence.poll>=800&&evidence.received-evidence.poll>=1240);
+     for(let j=1;j<calls.length;j++)assert(calls[j].poll-calls[j-1].poll>=2090,'preserve proof cooldown')
+   }
+   assert(evidence&&evidence.received>=(touch?2000:scenario?.phaseLag?450:advanced||rephased?2030:2500),'expected the triggering evidence for '+kind);
    if(fault){
      assert.equal(result.failure,fault);
      const bad=result.calls.find(x=>x.slots===0);
@@ -1169,7 +1193,51 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
    }
    if(mode==='dated'){
-     if(scenario?.lags){
+     if(scenario?.limited){
+       // Keep the same warmup and eight seconds of pre-event prints.
+       // If proof takes an additional cell, charge that cell against
+       // the original full-history timestamp in the eight-second test.
+       const refLag=scenario.refLag||0,fromReference=result.phaseState.paint+refLag*1000;
+       assert(fromReference<=8000);
+       assert.equal(result.ledger.filter(e=>e.kind===kind).length,1);
+       const history=await p.evaluate(k=>JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')).rows
+         .filter(e=>e.kind===k).map(e=>e.time),kind);
+       assert.deepEqual(history,[time]);
+       if(kind==='题材分歧'){
+         const proof=result.repairs.find(x=>x.c==='000158'&&x.hasTarget&&x.received>=before.received);
+         assert(proof&&proof.received<=result.phaseState.submitted);
+         assert.match(result.phaseState.caption,/华胜天成 .*常山北明 -0\.84%.*拓维信息/);
+         assert(result.phaseState.caption.includes(scenario.lags['000158']===1?'09:50:17':'09:50:16'));
+       }else{
+         for(const name of ['常山北明','拓维信息','华胜天成'])assert(result.phaseState.caption.includes(name));
+         if(kind==='强回流')assert.match(result.phaseState.caption,/广度持续 9 秒/);
+         else assert.match(result.phaseState.caption,/分流缓解后核心同步走强 · 较 10:28:51/)
+       }
+       return {day,time,theme,kind,lags:scenario.lags,fromReference,reference:Three.hms(Three.toSec(time)-refLag),...result}
+     }
+     if(scenario?.paired){
+       const ledger=await p.evaluate(t=>JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')).rows
+         .filter(e=>e.time===t&&['题材分歧','核心回落'].includes(e.kind)),time);
+       result.pair=ledger;
+       const upgrade=kind==='核心回落';
+       assert.deepEqual(ledger.map(e=>e.kind),upgrade?['题材分歧','核心回落']:['题材分歧']);
+       for(const x of ledger)assert(x.total>=x.input&&x.total>0&&x.total<=8000);
+       const rail=p.locator('#riskList [data-kind="'+kind+'"]').filter({hasText:time});
+       assert.equal(await rail.count(),1);
+       const why=await rail.getAttribute('title');
+       assert.match(why,/太极股份 [789] 秒 -1\.22%/);
+       assert.doesNotMatch(why,/已更正/);
+       if(upgrade){
+         assert(ledger[1].verified&&ledger[1].input>ledger[0].input);
+         assert.equal(await p.locator('#riskList [data-kind="题材分歧"]').filter({hasText:time}).count(),1)
+       }
+       const cards=p.locator('#flashes :is([data-kind="题材分歧"],[data-kind="核心回落"])').filter({hasText:time});
+       assert.equal(await cards.count(),1,'the upgrade replaces its weaker card');
+       assert.equal(await cards.getAttribute('data-risk'),'rush');
+       if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,
+         'paired-'+(scenario.lags['002368']||0)+'.png')})
+     }
+     if(scenario?.lags&&(!scenario.paired||kind==='核心回落')){
        const recovery=result.repairs.find(r=>r.c===scenario.code&&r.hasTarget&&r.received>=before.received);
        assert(recovery&&recovery.received<=result.phaseState.submitted,'the deciding trade must precede the signal');
        assert.equal(result.ledger.filter(e=>e.kind===kind&&e.time===time).length,1,'one dated observation')
@@ -1180,7 +1248,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const lag=scenario?.lags?.['002368']||0,span=lag?6+lag:9;
        assert(result.phaseState.caption.includes('太极股份 '+span+' 秒 -1.22%'));
        assert(!result.strongShown);
-       assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
+       if(!scenario?.paired||kind==='核心回落')
+         assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
      }else if(day==='2026-12-29'){
        if(kind==='题材分歧'){
          assert.match(result.phaseState.caption,/7\/12 只走强，3 只走弱 .*东信和平、神州信息、二六三/);
@@ -1313,6 +1382,17 @@ if(require.main===module)(async()=>{
        results.push(await run(browser,['2026-12-25',dip?'09:30:23':'09:30:24','华为算力',dip?'核心回落':'强回流',null,
          {code:'000158',path:variant,offset:dip?1:0,lags:{},chart}]))
      }
+   }else if(mode==='dated'&&selected==='limited'){
+     for(const d of [1,2])results.push(await run(browser,['2026-12-25','09:50:39','华为算力','题材分歧',null,
+       {limited:true,lags:{'000158':d}}]));
+     for(const complete of [true,false])
+       results.push(await run(browser,['2026-12-25','09:50:09','华为算力','强回流',null,
+         {limited:true,refLag:3,complete,clipped:true,variant:complete?'confirmed':'no-proof',lags:{'600410':2}}]));
+     results.push(await run(browser,['2026-12-29','10:29:27','华为算力','回流启动',null,
+       {limited:true,refLag:3,lags:{'600410':2,'002261':2}}]));
+   }else if(mode==='dated'&&selected==='paired'){
+     for(const delay of [1,2,0])results.push(await run(browser,['2026-12-25','09:30:51','量子科技与AI安全',
+       delay?'核心回落':'题材分歧',null,{paired:true,code:'002368',lags:{'002368':delay,'002268':1}}]))
    }else if(mode==='dated'&&selected==='shifted'){
      for(const delay of [1,2])for(const [day,time,title,kind,code] of [
        ['2026-12-29','09:34:09','量子与网络安全','题材分歧','000555'],

@@ -105,7 +105,7 @@ h2{gap:8px;font-size:15px;white-space:nowrap}#primary{color:var(--muted);font-si
  .cards .card:not(:hover){background:transparent}
  .cards .card+.card:not(:hover){border-radius:0;border-left-color:#2b3c4d}
  .cards .card{padding-block:6px}
- .watching .cards:has(.noSamples:nth-child(2) + .noSamples + .noSamples){grid-template-columns:1.5fr repeat(3,1fr)}
+ .watching .cards.singleLayer{grid-template-columns:2fr repeat(3,1fr)}
  .watching .card:first-child:not(.off):not(:hover){background:#1b2835}
  .watching .cards .noSamples{justify-content:center}
 }
@@ -114,6 +114,20 @@ h2{gap:8px;font-size:15px;white-space:nowrap}#primary{color:var(--muted);font-si
 }
 .noSamples .metric,.noSamples .detail,.noSamples .caption{color:var(--muted)}
 .noSamples .caption:before{opacity:.6}
+.cards.singleLayer .noSamples .detail:empty{display:none}
+.cards.singleLayer .noSamples .caption:before{display:none}
+.cards.singleLayer .noSamples .caption{gap:5px}
+.watching .cards.singleLayer .card:first-child>div{display:grid;grid-template-columns:auto auto;align-items:center;column-gap:clamp(8px,1.5cqw,16px)}
+.cards.singleLayer .card:first-child .metric{grid-area:1/2/3/3;font-size:clamp(19px,2.7cqw,24px)}
+.cards.singleLayer .card:first-child .detail{margin:0}
+.cards.singleLayer .card:first-child .spark{height:34px;min-width:0}
+@container chartPane (max-width:590px){
+ .watching .chartPane .cards.singleLayer{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .cards.singleLayer .card:first-child{grid-column:1/-1}
+ .cards.singleLayer .card.noSamples{justify-content:center;padding-inline:2px;min-height:32px}
+ .cards.singleLayer .noSamples .caption{font-size:11px;gap:3px;flex-wrap:wrap;justify-content:center}
+ .cards.singleLayer .noSamples small{font-size:10px}
+}
 .caption{color:#d9e5f3;font-size:13px;display:flex;align-items:center;gap:8px}
 .caption:before{content:'';height:3px;width:17px;border-radius:2px;background:var(--tone)}
 .card.off .caption:before{background:transparent;outline:1px dashed var(--tone)}

@@ -6,12 +6,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
  const quoteInterval=Three.step*1000;
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0,retryUntil:0,
-   nearClock:new Map(),adjustAfter:0,edge:null});
+   nearClock:new Map(),adjustAfter:0,edge:null,teamClock:new Map(),teamAfter:0,teamStep:false});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let nextBatchAfter=0;
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
  let protectedDay='',protectedCodes=[],coreCodes=[],inspectDay='',inspectCodes=[];
- let monitorSets=[],priorityCores=new Set();
+ let monitorSets=[],priorityCores=new Set(),reviewFocus=false;
  const key='theme-radar.session.3';
  try{
    const tmp=JSON.parse(localStorage.getItem(key));
@@ -1383,6 +1383,59 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    for(const group of [priority,following])if(!group.timer&&!group.reading)
      pollQuotes(network?boardState():null,true,group)
  }
+ // When two snapshots advance normally but one is already five seconds
+ // old on receipt, the next request may be landing just before a new
+ // batch. Rephase against a faster member of the same group. This
+ // does not update any quote, bypass freshness or add a parallel request.
+ function teamAdvance(group,day,begin,quotes,start){
+   const prior=group.teamClock,seen=group.teamClock=new Map(),cost=Date.now()-begin;
+   const second=group.teamStep;
+   group.teamStep=false;
+   if(!monitorSets.length||cost<=0||cost>=quoteInterval||begin<group.teamAfter)return 0;
+   const steady=new Map(),members=new Set(monitorSets.flat());
+   // A follower can decide a split. Only use the selected review group,
+   // and only when two of its actual cores corroborate the earlier clock.
+   const focused=reviewFocus&&monitorSets.some(team=>team.every(c=>preferred.has(c)));
+   const peers=focused?[...preferred].filter(c=>!members.has(c)):[];
+   for(const c of [...members,...peers]){
+     const q=quotes[c],l=s.lines[c];
+     if(!q||!l||!watched.has(c)||q.day!==day||q.code!==c||!q.time||
+        q.time<'09:30:00'||q.time>'14:56:57'||q.time>'11:29:57'&&q.time<'13:00:00'||
+        q.time<'13:00:00'&&start>41400000||l.tick?.time!==q.time||
+        !eq(l.tick.price,q.price)||!eq(q.prev,l.base)||Three.observedTick(l)!==l.tick)continue;
+     const stamp=Three.toSec(q.time)*1000,age=start-stamp;
+     if(age<0||age>=2*quoteInterval)continue;
+     seen.set(c,{l,stamp});
+     const prev=prior.get(c);
+     if(prev?.l===l&&stamp-prev.stamp===quoteInterval)steady.set(c,age)
+   }
+   let advance=0;
+   for(const team of monitorSets){
+     const ages=team.map(c=>steady.get(c)).filter(Number.isFinite);
+     const fast=Math.min(...ages),slow=Math.max(...ages);
+     if(fast>=quoteInterval||slow-fast>=quoteInterval||slow===fast||
+        slow+cost<(second?4500:5000))continue;
+     // Reserve 750 ms for a trade check and paint, but never
+     // move ahead of the last corroborated publication boundary.
+     const margin=Math.max(800,4250-cost-(slow-fast));
+     advance=Math.max(advance,Math.min(fast-margin,quoteInterval-cost-250))
+   }
+   if(!advance&&peers.length)for(const team of monitorSets){
+     if(!team.every(c=>preferred.has(c)))continue;
+     const ages=team.map(c=>steady.get(c));
+     const fast=ages[0];
+     if(!(fast<quoteInterval)||!ages.every(age=>age===fast))continue;
+     if(peers.some(c=>steady.get(c)>fast&&steady.get(c)-fast<quoteInterval&&steady.get(c)+cost>=4750))
+       advance=Math.max(advance,Math.min(600,fast-1500,quoteInterval-cost-250))
+   }
+   // Leave room for the two-second per-stock proof cooldown. Split
+   // larger corrections between two successive, corroborated batches.
+   if(advance>0){
+     if(advance>900&&!second)group.teamStep=true;
+     else group.teamAfter=begin+12000
+   }
+   return Math.min(900,advance)
+ }
  // A fixed interval can repeatedly request the previous print just before
  // the next one is published. At the floor that leaves too little time
  // for a slow response. Reserve 4.8 s for transport and 0.2 s for paint.
@@ -1391,7 +1444,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // This changes scheduling only, never evidence or alarm time.
  function phaseAdvance(group,day,begin,quotes){
    const prior=group.nearClock,seen=group.nearClock=new Map();
-   if(!quotes||day!==s.day||protectedDay!==day||begin<group.adjustAfter)return 0;
+   if(!quotes||day!==s.day||protectedDay!==day||begin<group.adjustAfter){
+     group.teamClock.clear();group.teamStep=false;return 0
+   }
    const budget=2000,start=(begin+QuoteClock.shift()+28800000)%86400000;
    group.edge=null;
    let advance=0,clocks;
@@ -1440,6 +1495,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
    }
    if(advance>0)group.adjustAfter=begin+12000;
+   if(!advance&&!seen.size)return teamAdvance(group,day,begin,quotes,start);
+   group.teamClock.clear();group.teamStep=false;
    return advance
  }
  // Disjoint clocks with three normal HTTP workers. Reserve the first 80-name batch
@@ -1761,7 +1818,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      watched=next;
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
      if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
-   },prefer(rows){preferred.clear();rows.forEach(r=>preferred.add(r.code))},
+   },prefer(rows,review=false){reviewFocus=review;preferred.clear();rows.forEach(r=>preferred.add(r.code))},
    inspect,evidence,
    checking(day,cores,since){
      if(day!==s.day||paused)return false;

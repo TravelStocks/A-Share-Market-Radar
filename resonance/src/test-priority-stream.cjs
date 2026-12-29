@@ -46,7 +46,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
      const c=sym.slice(2),f=Array(49).fill('');
      if(blank(c,at))return 'v_'+sym+'="";';
      if(replay)return replay.quote(at,sym,c,f);
-     Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at)+offset).replaceAll(':',''),
+     Object.assign(f,{2:c,3:price(at,c),4:10,5:10,30:exchange(at).replaceAll('-','')+time(stamp(at,c)+offset).replaceAll(':',''),
        33:high(at,c),34:low(at,c),47:11,48:9});
      return 'v_'+sym+'="'+f.join('~')+'";'
    }).join('\n');
@@ -121,7 +121,10 @@ const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk
    const risks=plans.size?PlanRisk.compile(m,Three,[...plans.values()],cycle.native):empty;
    RiskWatch.compile(m,flows,plans,risks,cycle,stream.checking);
    const late=[];
-   if(selected!=='甲')stream.guard(s.day,plans,[...cycle.groups.values()].flatMap(g=>g.monitors.map(r=>r.code)));
+   if(selected!=='甲'){
+     const teams=[...cycle.groups.values()].map(g=>g.monitors);
+     stream.guard(s.day,plans,teams.flat().map(r=>r.code),teams)
+   }
    stream.inspect(s.day,RiskWatch.inspecting(selected,late),late);
    return RiskWatch.take()
  }}
@@ -283,7 +286,42 @@ async function handoff(overlap){
  assert.deepEqual(events,[['回流启动','09:30:15'],['强回流',overlap?'09:30:24':'09:30:30']]);
  x.stream.stop()
 }
+async function teamTiming(offset,delay,mode){
+ const rows=watched.slice(0,3),codes=rows.map(r=>r.code);
+ const x=rig({rows,offset,wait:90000,delay:()=>delay,
+   price:(t,c)=>mode==='edge'&&c===codes[0]?9.01:10,
+   stamp:(v,c)=>Math.floor(((mode==='stall'?0:v)+offset)/3000)*3000-offset-
+     (c===codes[0]||mode==='aligned'?0:2000)});
+ x.stream.guard(day,new Map(),codes,mode==='other'?[rows.slice(1)]:[rows]);
+ await x.until(16500);x.stream.stop();
+ assert.deepEqual(x.exceptions,[]);
+ assert.deepEqual(x.collisions,[]);
+ const sent=x.calls.map(r=>r.at);
+ if(mode==='edge'){
+   assert.deepEqual(sent.slice(0,3),[0,3000,4250],'one cent from the floor retains priority')
+ }else if(mode==='shift'){
+   assert.deepEqual(sent,[0,3000,5100,7400,10400,13400,16400]);
+   const ticks=x.observed.filter(r=>r.c===codes[1]);
+   assert.deepEqual(ticks.slice(0,4).map(r=>r.time),['09:59:58','10:00:01','10:00:04','10:00:07']);
+   assert(ticks[1].at+offset-1000>=5000);
+   assert.equal(ticks[3].at+offset-7000,4250,'750 ms remaining before expiry');
+ }else assert.deepEqual(sent,[0,3000,6000,9000,12000,15000],mode)
+}
+async function peerTiming(review,lag){
+ const rows=watched.slice(0,3),team=rows.slice(0,2),offset=2600;
+ const x=rig({rows,offset,wait:90000,delay:()=>1250,
+   stamp:(v,c)=>Math.floor((v+offset)/3000)*3000-offset-(c===rows[2].code?lag:0)});
+ x.stream.guard(day,new Map(),team.map(r=>r.code),[team]);
+ x.stream.prefer(rows,review);
+ await x.until(9100);x.stream.stop();
+ assert.deepEqual(x.exceptions,[]);assert.deepEqual(x.collisions,[]);
+ assert.deepEqual(x.calls.map(r=>r.at),review&&lag?[0,3000,5400,8400]:[0,3000,6000,9000])
+}
 async function main(){
+ for(const lag of [0,1000,2000])for(const review of [true,false])await peerTiming(review,lag);
+ for(const mode of ['shift','aligned','other','stall','edge'])await teamTiming(2600,1250,mode);
+ await teamTiming(2600,200,'short reply');
+ await teamTiming(900,1250,'early poll');
  // Even when a frame takes 110 ms, the full chart must not cut in
  // between the urgent line's first and second paints. Bound the wait
  // if the tab is suspended and animation frames stop entirely.

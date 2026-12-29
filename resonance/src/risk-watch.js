@@ -18,7 +18,7 @@ const RiskWatch=(()=>{
  // the log and keep every separate risk and confirmation eligible.
  const stamp=e=>e.kind==='回流启动'&&e.leaders?.length?
    [e.kind,e.theme,e.leaders.map(r=>r.code).sort().join(','),Three.index(e.time,true)].join('/'):
-   [e.kind,e.theme,positive.has(e.kind)?e.time:e.c||e.focus,e.i].join('/');
+   [e.kind,e.theme,positive.has(e.kind)?e.time:e.kind==='题材分歧'?'':e.c||e.focus,e.i].join('/');
  function compile(market,flows,plans,risks,cycle,checking){
    const prior=snapshot;
    live=[];log=[];snapshot=null;
@@ -57,8 +57,10 @@ const RiskWatch=(()=>{
      const affected=held.concat(members.filter(p=>!p.planLabel));
      const related=label?(held.length&&held.length<members.length?'关联持仓及计划':label)+' '+
        affected.slice(0,3).map(p=>p.name).join('、')+(affected.length>3?'等 '+affected.length+' 只':''):'';
-     const reason=(related?related+' · ':'')+e.reason;
-     list.push({...e,name:e.theme,planLabel:label,reason,source:reason})
+     const prefix=related?related+' · ':'',reason=prefix+e.reason;
+     const entry={...e,name:e.theme,planLabel:label,reason,source:reason};
+     if(e.pairedDrop)entry.pairedDrop={...e.pairedDrop,reason:prefix+e.pairedDrop.reason};
+     list.push(entry)
    }
    const seen=new Map(),day=s.day,archive=!!historical,linkedCycles=[];
    const times=new Map([...market.byCode.keys()].map(c=>[c,Three.observedTick(s.lines[c])?.time||s.lines[c]?.time]));
@@ -110,13 +112,25 @@ const RiskWatch=(()=>{
    if(ongoing)for(const [id,t] of prior.seen)if(Three.toSec(market.latest)-t<=20)seen.set(id,t);
    for(const event of list){
      if(withheld(event))continue;
-     const e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
+     let e={...event,type:event.type==='cycle'?'cycle':'watch',j:3,i:Math.min(max,timeline.index(event.time,true))};
      if(e.type==='cycle'){
        if(e.planLabel)linkedCycles.push(e)
      }else if(reviewMode||e.planLabel)log.push(e);
-     const key=stamp({...event,i:event.slot??event.i}),age=Three.toSec(market.latest)-Three.toSec(event.time);
+     const slot=event.slot??event.i,age=Three.toSec(market.latest)-Three.toSec(event.time);
+     let key=stamp({...event,i:slot});
      if(age<0||age>20)continue;
      seen.set(key,Three.toSec(event.time));
+     if(event.pairedDrop){
+       // A corrected focus does not make a new split. A newly proven
+       // pullback does warrant its own alert, with the original clock,
+       // plan label and the same receipt checks as any other live risk.
+       const drop=event.pairedDrop,dropKey=stamp({...drop,theme:e.theme,i:slot});
+       seen.set(dropKey,Three.toSec(event.time));
+       if(ongoing&&prior.seen.has(key)){
+         key=dropKey;
+         e={...e,...drop,pairedDrop:null,upgrade:true,source:drop.reason}
+       }
+     }
      if(!ongoing||prior.seen.has(key)||(!reviewMode||seek!=null)&&!e.planLabel)continue;
      // An authenticated print can arrive after both enclosing quotes.
      // Only a new negative for that participant and slot may bypass the

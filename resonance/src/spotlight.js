@@ -121,8 +121,15 @@ function createSpotlight(onMount){
    if(!enabled||!events.length||document.hidden||document.querySelector('dialog[open]'))return;
    const batch=new Map();
    for(const e of events){
+     if(e.upgrade&&!replay){
+       // The new evidence strengthens this same warning. Leave other
+       // times and themes untouched, including their queued alerts.
+       const weaker=x=>!x.replay&&x.e.kind==='题材分歧'&&x.e.theme===e.theme&&x.e.time===e.time;
+       for(const x of active)if(weaker(x))remove(x);
+       waiting=waiting.filter(x=>!weaker(x))
+     }
      const id=e.type==='cycle'?'cycle/'+e.theme:e.type==='watch'&&!e.c?e.kind+'/'+e.theme:e.c||e.kind;
-     const style=e.recovering?{tone:'amber',rank:1,ms:4500}:signalStyle(e.kind);
+     const style=e.recovering?{tone:'amber',rank:1,ms:4500}:signalStyle(e.pairedDrop?.kind||e.kind);
      const previous=batch.get(id)||active.find(a=>a.id===id)||waiting.find(a=>a.id===id);
      // One stock gets one card. A simultaneous threshold crossing never
      // obscures its limit, but a subsequent break must replace a seal.

@@ -9,7 +9,9 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
  const lags=Object.fromEntries(ids.map((c,i)=>[c,offsets[i]]));
  const lead=phaseLag?5750+phaseLag*1000:3400;
  if(phaseLag)for(const c of Object.keys(fixture(day,time).saved.lines))lags[c]=phaseLag;
- const data=fixture(day,time,{lags,complete:true,recentHistory:!!participants}),{target,saved}=data;
+ const brief=variant==='short'||variant==='noTarget';
+ const data=fixture(day,time,{lags,complete:!brief||kind==='强回流',clipped:brief,
+   recentHistory:!!participants&&!brief}),{target,saved}=data;
  const groups=Discipline.roster(data.review.groups,names);
  for(const group of groups)group.stocks=group.stocks.filter(r=>!/^(30|68)/.test(r.code));
  const group=groups.find(g=>g.title===title);
@@ -30,11 +32,14 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
    onPaint(s,stream,at){
      if(!at)return;
      for(const e of w.run(s,stream,background||phaseLag||participants?groups:[group],chart,stage,plans))if(e.theme===title)
-       events.push({time:e.time,kind:e.kind,detected:at-lead,focus:e.focus,leaders:e.leaders?.map(r=>r.code)})
+       events.push({time:e.time,kind:e.kind,detected:at-lead,focus:e.focus,leaders:e.leaders?.map(r=>r.code),
+         ...(brief?{paired:e.pairedDrop?.kind,upgrade:e.upgrade,reason:e.reason,plan:e.planLabel,
+           repaired:!!e.repairedAt,discard:w.RiskWatch.discard(e)}:{})})
    }});
  x.useTrades((c,tick,now)=>{
    probes.push([c,now-lead]);
-   const rows=data.trades[c].filter(([u])=>u<=target+Math.floor((now-lead)/1000));
+   const rows=data.trades[c].filter(([u])=>u<=target+Math.floor((now-lead)/1000)&&
+     !(variant==='noTarget'&&c==='002368'&&u===target));
    if(variant&&c==='000158'){
      if(variant==='deepTrade')rows.push([target-1,'09:49:47',17.50]);
      if(variant==='conflict')rows.push([target,'09:49:48',17.51]);

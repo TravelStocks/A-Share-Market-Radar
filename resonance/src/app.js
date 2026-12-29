@@ -353,7 +353,7 @@ function calculate(){
  if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
  cache={sets,stats,velocity,signals};
  if(!historical){
-   stream.prefer(sets.flat());
+   stream.prefer(sets.flat(),reviewMode);
    const lagging=[];
    stream.inspect(s.day,RiskWatch.inspecting(reviewMode?theme:null,lagging),lagging)
  }
@@ -400,10 +400,12 @@ function render(){
  report(info);PlanMonitor.render();HotCore.draw();
  GuardPanel.draw();
  themes();
+ const singleLayer=reviewMode&&groups[3].length>0&&groups.slice(0,3).every(rows=>!rows.length);
+ $('cards').classList.toggle('singleLayer',singleLayer);
  set('cards',displayOrder.map(j=>{
    const rows=groups[j];
    const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
-   let sub=rows.length?details[j]:'暂无样本';
+   let sub=rows.length?details[j]:singleLayer?'':'暂无样本';
    if(j===1&&!s.yest.length)sub=historical?'无昨封档案':'等待昨封名单';
    if(count<rows.length)sub=count+'/'+rows.length+' 家有报价';
    if(j===3&&!rows.length)sub='请添加个股';

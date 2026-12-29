@@ -89,6 +89,19 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  assert.equal(sample((j,i)=>i<5?10:i<=8?10.12:null,{...live,end:9}).lastStart,undefined);
 }
 {
+ // A low quote taken just before the 60s window can mask a loss.
+ // Test against the other stocks at the actual peak, including limits
+ // on the retreat, the opposing move and the common evidence.
+ const run=({peak=10.20,last=10.11,after=10.04,hole=false,opp=10.10,rebound=false}={})=>
+   sample((j,i)=>!j?(i<6?10:i===6?after:i<12?10.05:i===12?10.12:i===13?peak:rebound&&i===16?10.10:i<25?10.15:last):
+     (hole&&i===12?null:i<25?10:j===1?opp:10.05),{end:25,delay:(j,i)=>!j&&i<25?1:0});
+ const x=run();
+ assert.deepEqual(kinds(x),['题材分歧']);
+ assert.match(x.events[0].reason,/较 09:30:38 拓维信息 \+1\.00%、常山北明 -0\.88%/);
+ for(const cfg of [{peak:10.19},{last:10.12},{after:10.02},{hole:true},{opp:10.07},{rebound:true}])
+   assert(!kinds(run(cfg)).includes('题材分歧'),JSON.stringify(cfg));
+}
+{
  // A different stock may move the clock forward one cell first.
  // Ask only for the original deciding close, and never infer its price.
  for(const missing of [true,false])for(const shift of [1,2])for(const end of [6,7,8]){

@@ -228,6 +228,42 @@ const PhaseScan=(()=>{
      a.decisive&&=a.rise&&a.up>=confirmed;
      return -1
    }
+   // A quote a second before the comparison window can be so low that
+   // it hides a leader giving back half the move. Check the next actual
+   // quote inside the window, before the peak. Only accept a split when
+   // the same core has reversed and the others moved against it from
+   // a single observed instant. Never start a rally from this test.
+   function staggeredLoss(i,t,k,book){
+     if(k<0||book.some((b,j)=>tracks[j].core&&b.lost))return;
+     const start=Three.at(k),span=Three.at(i)-start;
+     let changed=false;
+     for(const [j,x] of tracks.entries()){
+       const {r}=x,b=book[j];
+       if(!x.core||r.history||!x.ok||x.held||t-r.bucket[k]<=span||
+          r.quality[k]!==2||r.quality[k+1]!==2||!(b.slot>k+1&&b.slot<i)||
+          Three.pct(r.p[i],b.peak)>-impulse+eps)continue;
+       const [at,price]=r.extra?.get(k+1)?.points[0]||[r.bucket[k+1],r.p[k+1]];
+       if(at<=start||at-r.bucket[k]>Three.step||!Relay.gaveBack(r.p[i],price,b.peak))continue;
+       // An earlier sell-off followed by a rebound is not a new low
+       // against today's late starters. Require a fresh downside leg.
+       let low=Infinity;
+       for(let u=b.slot;u<=i;u++){
+         if(u<i&&r.quality[u]===2)low=Math.min(low,r.p[u]);
+         for(const [when,p] of r.extra?.get(u)?.points||[])
+           if(when>b.at&&when<r.bucket[i])low=Math.min(low,p)
+       }
+       if(!(r.p[i]<low-eps))continue;
+       const base=snapshot(b.slot,b.at);
+       if(base.known!==n||base.frame[j].price!==b.peak)continue;
+       const a=compare(i,b.slot,null,base.frame);
+       changed=true;
+       if(x.rate<=-impulse+eps&&a.clash&&a.fastUp&&a.fastDown){
+         a.from=Three.hms(b.at);
+         return a
+       }
+     }
+     if(changed)compare(i,k)
+   }
    function rearSplit(i,book,frame){
      if(rear<2)return;
      let fast=Infinity;
@@ -716,8 +752,10 @@ const PhaseScan=(()=>{
      if(signal?.rise&&!blocked){
        if(weak&&signal.decisive&&opening?.at!=null)qualifiedAt=firstHold(i,signal.k,opening.at,t);
        initial=peaks(i,signal.k);
-       const lost=supported(signal,initial);
-       if(lost>=0){
+       const skew=f.full&&staggeredLoss(i,t,signal.k,initial);
+       const lost=skew?-1:supported(signal,initial);
+       if(skew){signal=skew;barrier=i}
+       else if(lost>=0){
          // When later starters oppose the first leader, use its actual
          // peak as the common reference, without waiting for a fixed window.
          const opposite=compare(i,lost);
@@ -767,7 +805,12 @@ const PhaseScan=(()=>{
          if(!fresh||turn.state.since<since)emit(i,turn.state)
        }else if(turn)emit(i,turn.state);
        // Do not repeat a continuous split or clear a risk on a clock alone.
-       if(fresh)emit(i,divided);
+       if(fresh){
+         // One event when both facts arrive together. Keep the actual
+         // drop for a live upgrade if an earlier scan knew only the split.
+         const paired=turn&&turn.state.since===since&&(!fading||fading.since===since);
+         emit(i,paired?{...divided,pairedDrop:turn.state}:divided)
+       }
        else if(renewed)emit(i,{...divided,since:at,reason:'前次分歧未解除，再次分化 · '+divided.reason})
        states[i]=divided;
        continue

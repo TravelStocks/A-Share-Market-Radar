@@ -156,7 +156,7 @@ const FastRisk=(()=>{
    if(!$('burstLine'))return;
    const {planLabel,theme:area,c}=event;
    const role=planLabel?.includes('持仓')?'持仓':planLabel?'计划':'';
-   const {risk,rank,ms}=signalStyle(kind);
+   const {risk,rank,ms}=signalStyle(event.pairedDrop?.kind||kind);
    const node=document.createElement('span');
    node.dataset.kind=kind;
    if(c)node.dataset.stock=c;
@@ -165,7 +165,8 @@ const FastRisk=(()=>{
    const item={event,node,priority,at:Date.now(),role,name,time,risk};
    // Update a repeated observation in place. Do not attribute its new
    // rendering to an older quote which disappeared before paint.
-   pruneBurst(e=>e.kind===kind&&(c?e.c===c:!e.c&&e.theme===area));
+   pruneBurst(e=>(e.kind===kind||event.upgrade&&e.kind==='题材分歧'&&e.time===time)&&
+     (c?e.c===c:!e.c&&e.theme===area));
    burst.add(item);drawBurst(true);
    item.timer=setTimeout(()=>{burst.delete(item);drawBurst()},Math.max(ms,6000));
    return node
