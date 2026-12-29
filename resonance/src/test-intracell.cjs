@@ -40,6 +40,20 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // The active :15 quote is not repeated when the two later leaders
+ // complete a launch at :16. A :17 dip cannot disappear when the
+ // price rebounds at :18. Ignore any high replaced before the launch.
+ for(const [idx,anchor] of anchors.entries())for(const until of [17,18,27,36])for(const replaced of [false,true]){
+   const move=(j,t)=>t<15?10:j!==idx?t===15?10.03:t<18?10.06:10.12:
+     t===15?10.12:t===16?(replaced?10.09:null):t===17?10.02:10.12;
+   const r=scan(move,{...input,until}),label=source+' '+anchor.code+' carry into launch '+until+' '+replaced;
+   const expected=replaced?[['回流启动',h(18)],['强回流',h(27)]]:[['核心回落',h(17)]];
+   assert.deepEqual(r.events,expected.filter(e=>e[1]<=h(until)),label);
+   if(!replaced){
+     assert.equal(r.reversals[6].focus,anchor.code,label);
+     assert(r.reversals[6].reason.includes(anchor.name+' 2 秒 -0.99%'),label)
+   }
+ }
  // A high superseded before the group first rallied is not the
  // starting price for a loss in the next cell. A staggered quote
  // still active at launch, or a peak after launch, is valid.

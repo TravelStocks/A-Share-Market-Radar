@@ -136,6 +136,8 @@ function fixture(day,time,scenario){
    for(const c of second?[...roster]:['000158','002261','600410']){
      const first=c==='000158',swap=scenario.path==='handoff';
      const value=t=>{
+       if(scenario.path==='carry')return t<34215?10:
+         c===scenario.code?(t===34217?10.02:10.12):t===34215?10.03:t<34218?10.06:10.12;
        if(second)return t<34215?10:t<34218?10.50:t<34221?(first?10.30:c==='002261'?10.43:10.50):
          c==='002261'?(t<34224?10.48:10.41):10.65;
        if(scenario.path==='overlap')return t<34215?10:t<34218?(first?10.2:c==='002261'?10:10.05):
@@ -162,6 +164,10 @@ function fixture(day,time,scenario){
      }
      if(second)prints[c]=Array.from({length:9},(_,i)=>({t:stop+(i+1)*3}));
      prints[c]=prints[c].map(({t})=>{
+       if(scenario.path==='carry'&&t===34218){
+         const lag=c===scenario.code?1:2,price=value(t-lag);
+         return {t,lag,price,high:Math.max(10,price,c===scenario.code?10.12:0),low:10}
+       }
        const price=value(t-(scenario.lags?.[c]||0));
        return {t,price,high:Math.max(10,price),low:Math.min(10,price)}
      });
@@ -405,7 +411,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          if(!x||!line){rows.push('v_'+sym+'="";');continue}
          if(seals&&c===focus&&x.t===target-3)log.previous={price:x.price,base:line.base,floor:line.down};
          const f=Array(49).fill('');
-         Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(repeat?3+slots*3:lags?.[c]||0),33:x.high,34:x.low,47:line.up,48:line.down});
+         Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(repeat?3+slots*3:x.lag||lags?.[c]||0),33:x.high,34:x.low,47:line.up,48:line.down});
          rows.push('v_'+sym+'="'+f.join('~')+'";')
        }
        const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
@@ -1330,6 +1336,14 @@ if(require.main===module)(async()=>{
      for(const lag of [1,2])results.push(await run(browser,['2026-12-25','09:50:39','华为算力','题材分歧',null,{lags:{'002261':lag}}]));
      results.push(await run(browser,['2026-12-25','09:51:39','华为算力','强回流',null,{lags:{'000158':1,'600410':1}}]))
    }else if(mode==='continuity'){
+     if(selected==='carry'){
+       // One anchor leads at :15. At :16 the other two qualify. The
+       // leading print is still current and the :17 decline is real.
+       for(const c of ['000158','002261','600410']){
+         const test={path:'carry',code:c,offset:1,expected:new RegExp(names[c]+' 2 秒 -0\\.99%')};
+         results.push(await run(browser,['2026-12-25','09:30:17','华为算力','核心回落',null,test]))
+       }
+     }
      for(const item of continuityCases)if(!selected||selected===item[1]||selected===item[5].path)results.push(await run(browser,item))
    }else if(intra){
      results.push(await run(browser,['2026-12-25','09:30:17','华为算力','核心回落']))

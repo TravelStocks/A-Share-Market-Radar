@@ -401,6 +401,7 @@ const PhaseScan=(()=>{
        if(opening&&opening.at==null&&!spread&&known===n&&positive&&signal?.rise&&
           (weak||at-lastUp>=90)){
          opening.at=at;opening.kind=weak?returning:launch;
+         opening.participants=tracks.map(x=>x.core&&x.rate>0);
          // Start watching the actual participants now, even if a later
          // pullback will prevent a positive label at the close. Never
          // seed with the high or the closing price of the entire slot.
@@ -469,6 +470,16 @@ const PhaseScan=(()=>{
        function fromPrice(price,at){
          if(extra)for(const [t,v] of extra.points)check(price,at,v,t);
          check(price,at,r.p[i],close)
+       }
+       // A peer completes the launch before this participant's first
+       // update. Its dip can vanish before the close. Use only the price
+       // still active at launch, never a previous high or a minute bar.
+       const prev=track.i-1;
+       const after=r.extra?.get(track.i)?.first??r.bucket[track.i];
+       if(track.participants?.[idx]&&after>track.at&&
+          prev>=0&&prev!==Three.mid&&Three.recent(r,prev,track.at)){
+         since=r.history?Three.at(prev):r.bucket[prev];
+         fromPrice(r.p[prev],since)
        }
        for(let k=i-1;k>=Math.max(track.i,i-5);k--){
          if(!r.history&&r.quality[k]!==2)continue;
@@ -743,7 +754,7 @@ const PhaseScan=(()=>{
        emit(i,state);
        wave={i,at:t,k:signal.k,state,why,ready};
        if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
-       rising={i,at:opening?.at??t,kind,until:t+15,k:signal.k,peaks:initial};
+       rising={i,at:opening?.at??t,participants:opening?.participants,kind,until:t+15,k:signal.k,peaks:initial};
        divided=weak=calm=rearRisk=null;lastUp=t;
        states[i]=state;
        continue

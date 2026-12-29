@@ -720,6 +720,23 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 #quoteCaution span{font-variant-numeric:tabular-nums}
 #quoteCaution em{margin-left:auto;font-style:normal;color:#ffd59a}
 #quoteCaution:hover{background:#513521}
+#quoteCaution:has(.gapNames){gap:3px 10px}
+#quoteCaution .gapNames{display:flex;flex-basis:100%;flex-wrap:wrap;gap:3px 16px}
+.gapGroup,.gapDetails{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.gapGroup strong{white-space:nowrap}
+.gapRole{font-size:12px;color:#ffbd79}
+.gapDetails{font-size:12px;color:#efc69d}
+@container guard (max-width:780px){
+ #quoteCaution:has(.gapNames){padding:5px 8px;gap:2px 8px;font-size:12px;line-height:1.45;max-height:clamp(118px,21dvh,176px)}
+ #quoteCaution .gapNames{gap:2px 12px}
+ #quoteCaution .gapGroup{gap:1px 8px;flex-basis:100%}
+ #quoteCaution .gapDetails{display:none}
+}
+@media(max-height:540px){
+ #quoteCaution:has(.gapNames){padding-block:3px;line-height:1.35}
+ #quoteCaution .gapGroup{flex-basis:auto}
+ #quoteCaution .gapDetails{display:none}
+}
 @container guard (max-width:490px){#quoteCaution{padding:5px 7px;gap:1px 8px;font-size:12px}#quoteCaution b{font-size:13px}}
 #burstLine{display:flex;align-items:baseline;gap:10px;padding:6px 10px;background:#171f2a;color:#ffcb92;border-bottom:1px solid var(--rim);border-radius:6px 6px 0 0}
 #burstLine>b{flex:none;font-size:13px}

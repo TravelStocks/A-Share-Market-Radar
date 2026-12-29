@@ -28,7 +28,8 @@ const RiskReport=(()=>{
    if(!todo.length)return;
    function exposed(el){
      if(!el||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:true}))return false;
-     const b=el.getBoundingClientRect();
+     const b=el.getBoundingClientRect(),overlay=$('spotlight')?.getBoundingClientRect();
+     if(overlay&&b.left<overlay.right&&b.right>overlay.left&&b.top<overlay.bottom&&b.bottom>overlay.top)return false;
      if(!b.height||!b.width||b.top<0||b.left<0||b.bottom>innerHeight||b.right>innerWidth)return false;
      // Fractional text edges may hit adjacent whitespace in Chromium.
      // Probe inside the glyph area, including the middle of the name.
@@ -253,6 +254,30 @@ const RiskReport=(()=>{
      (saved===false?'<p class="incomplete">本机存储不可用，本次未保存。</p>':'')+
      (list.map(r=>'<details><summary>'+esc(r.day)+'　'+r.unique+' 条 · 5 分钟可核 '+r.windows[2].n+' 条</summary>'+summary(r)+'</details>').join('')||'<p>还没有收盘记录。</p>'):tab==='feed'?feed():stats())
  }
+ function caution(rows){
+   const first=rows[0],focus=reviewMode&&data.cycle.groups.get(theme)?.monitors;
+   const selected=focus&&rows.find(r=>focus.some(x=>x.code===r.code));
+   const details=selected&&selected!==first?[first,selected]:[first];
+   const tag=(r,brief)=>'<strong data-gap="'+esc(r.code)+'" data-at="'+esc(r.time)+'" title="'+esc(r.detail)+'">'+
+     esc(brief?r.name:r.label+' · '+r.name)+'</strong>';
+   const note=r=>esc(r.detail)+(r.link.length?'　关联'+esc(r.link[0])+(r.link.length>1?'等 '+r.link.length+' 只':''):'');
+   const count=rows.length>1?'共 '+rows.length+' 只':'';
+   if(rows.length<4)return '<b>风险待核</b>'+rows.map(r=>!details.includes(r)?tag(r):'<span>'+tag(r)+'　'+note(r)+'</span>').join('')+
+      '<em>'+(count?count+' · ':'')+'核查 ↗</em>';
+   // Names first. A long quote or a link to a plan must never push the
+   // following names behind the fold on a small screen.
+   const groups=new Map();
+   for(const r of rows){
+     if(!groups.has(r.label))groups.set(r.label,[]);
+     groups.get(r.label).push(tag(r,true))
+   }
+   const names=[...groups].map(([role,tags])=>'<span class="gapGroup"><span class="gapRole">'+
+      esc(role==='交易计划'?'计划':role)+'</span>'+tags.join('')+'</span>').join('');
+   const oldest=Math.max(...rows.map(r=>r.age));
+   return '<b>风险待核</b><span>'+count+' · 最久 '+oldest+' 秒无新报价</span><em>核查 ↗</em>'+
+     '<span class="gapNames">'+names+'</span><span class="gapDetails">'+
+     details.map(r=>'<span>'+esc(r.name)+'　'+note(r)+'</span>').join('')+'</span>'
+ }
  function draw(now){
    $('riskTools').hidden=!data;
    if(!data)return;
@@ -260,17 +285,7 @@ const RiskReport=(()=>{
    health=check(now,i);
    const banner=$('feedAlert'),gap=$('quoteCaution'),atRisk=health.gapsAtRisk,first=atRisk[0];
    gap.hidden=!first;
-   if(first){
-     // Keep a holding or plan first, without hiding a near-limit core
-     // on the selected chart during a simultaneous provider outage.
-     const focus=reviewMode&&data.cycle.groups.get(theme)?.monitors;
-     const selected=focus&&atRisk.find(r=>focus.some(x=>x.code===r.code));
-     const rows=selected&&selected!==first?[first,selected]:[first];
-     const tag=r=>'<strong data-gap="'+esc(r.code)+'" data-at="'+esc(r.time)+'" title="'+esc(r.detail)+'">'+esc(r.label+' · '+r.name)+'</strong>';
-     set('quoteCaution','<b>风险待核</b>'+atRisk.map(r=>!rows.includes(r)?tag(r):'<span>'+tag(r)+'　'+
-       esc(r.detail)+(r.link.length?'　关联'+esc(r.link[0])+(r.link.length>1?'等 '+r.link.length+' 只':''):'')+'</span>').join('')+
-       '<em>'+(atRisk.length>1?'共 '+atRisk.length+' 只 · ':'')+'核查 ↗</em>')
-   }
+   if(first)set('quoteCaution',caution(atRisk));
    if(historical)gaps.clear();else timeGaps(atRisk);
    const describe=(title,list)=>list.length?title+' · '+list.slice(0,2).map(r=>r.name).join('、')+
      (list.length>2?'等 '+list.length+' 只':''):'';
