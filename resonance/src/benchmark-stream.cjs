@@ -38,12 +38,15 @@ const breadthCases=[
  ['09:31:24','强回流','002104','follow',/广度持续 9 秒/]
 ].map(([time,kind,code,path,expected])=>['2026-12-25',time,path?'量子科技与AI安全':'消费与老周期',kind,null,{code,path,expected}]);
 const continuityCases=[
+ ['09:30:18','题材分歧','overlap','',0,/较 09:30:12 .*常山北明 \+1\.00%.*拓维信息 -1\.00%/],
+ ['09:30:19','题材分歧','stagger','',2,/较 09:30:16 .*拓维信息 \+1\.20%.*华胜天成 -1\.19%/],
  ['09:30:16','题材分歧','blink','stall',2,/常山北明 -1\.20%/],
  ['09:30:23','核心回落','retry','partial',1,/常山北明/],
  ['09:30:24','强回流','unproven','',0],
  ['09:30:30','强回流','handoff','',0,/广度持续 9 秒/],
  ['09:30:30','强回流','partial-quorum','',0,/广度持续 9 秒/]
-].map(([time,kind,path,fault,offset,expected])=>['2026-12-25',time,'华为算力',kind,null,{path,fault,offset,expected}]);
+].map(([time,kind,path,fault,offset,expected])=>['2026-12-25',time,'华为算力',kind,null,
+ {path,fault,offset,expected,lags:path==='stagger'?{'600410':2}:undefined}]);
 function fixture(day,time,scenario){
  const {session:s,tape}=JSON.parse(z.gunzipSync(read('../history/'+day+'.json.gz')));
  assert.equal(s.day,day);assert.equal(tape.day,day);
@@ -118,6 +121,9 @@ function fixture(day,time,scenario){
    for(const c of ['000158','002261','600410']){
      const first=c==='000158',swap=scenario.path==='handoff';
      const value=t=>{
+       if(scenario.path==='overlap')return t<34215?10:t<34218?(first?10.2:c==='002261'?10:10.05):
+         first?10.1:c==='002261'?9.9:10;
+       if(scenario.path==='stagger')return c==='600410'&&t>=34216&&t<34219||c==='002261'&&t>=34218&&t<34221?10.12:10;
        if(scenario.path==='blink')return t===34216?(first?9.88:c==='002261'?10.12:10):10;
        if(t<34215)return 10;
        if(first&&t===34223&&scenario.path==='dip')return 9.87;
@@ -137,7 +143,10 @@ function fixture(day,time,scenario){
        if(c==='600410')delays3[6]=2;
        else lines[c].extra3=[['09:30:20',10.07]]
      }
-     prints[c]=prints[c].map(({t})=>({t,price:value(t),high:Math.max(10,value(t)),low:Math.min(10,value(t))}));
+     prints[c]=prints[c].map(({t})=>{
+       const price=value(t-(scenario.lags?.[c]||0));
+       return {t,price,high:Math.max(10,price),low:Math.min(10,price)}
+     });
      trades[c]=[];
      if(!(first&&scenario.path==='unproven'))for(let t=stop;t<=target+9;t++)
        if(!(swap&&first&&t===stop)&&(t%3===0||value(t)!==value(t-1)))trades[c].push([t,Three.hms(t),value(t)])
@@ -307,7 +316,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000);
        // The outage control withholds the decisive price until the next
        // request, preserving its original exchange timestamp on release.
-       const source=cold==='unpublished'&&slots>=0?(slots<2?-1:0):
+       const source=cold==='extended'&&slots>=0?(slots<3?-1:0):
+         cold==='unpublished'&&slots>=0?(slots<2?-1:0):
          ['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
        const stamp=lag=>new RealDate(goal+28800000+source*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
@@ -335,7 +345,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
        await new Promise((resolve,reject)=>{
          const id=setTimeout(resolve,slowReply&&slots===0?slowReply:
-           cold==='pastDeadline'&&slots>0||cold==='unpublished'&&slots===1?4600:
+           cold==='pastDeadline'&&slots>0||['unpublished','extended'].includes(cold)&&slots===1?4600:
            cold==='withheld'&&slots>0?3300:cold==='nearDeadline'&&slots>0?1920:inject&&fault==='stall'?4500:delay);
          opts.signal.addEventListener('abort',()=>{
            clearTimeout(id);entry.aborted=now()-goal;reject(new DOMException('timeout','AbortError'))
@@ -406,7 +416,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          setTimeout(check,5500)
        }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
-           ['outage','withheld','nearDeadline','pastDeadline','unpublished'].includes(cold)&&'14:16:39 报 16.60 元']]){
+           ['outage','withheld','nearDeadline','pastDeadline','unpublished','extended'].includes(cold)&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
          const el=document.getElementById(id);
          const shown=()=>{
@@ -601,8 +611,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        // 8 s SLA and that a known-late feed is never counted as a win.
        const quote=result.calls.find(r=>r.focus&&r.slots===0);
        const received=result.calls.find(r=>r.focus&&r.source===0)?.received;
-       const late=scenario.cold==='unpublished',doubleSlow=scenario.cold==='pastDeadline';
-       const repeat=late||doubleSlow||['withheld','outage','nearDeadline'].includes(scenario.cold);
+       const late=scenario.cold==='extended',doubleSlow=scenario.cold==='pastDeadline';
+       const third=late||scenario.cold==='unpublished';
+       const repeat=third||doubleSlow||['withheld','outage','nearDeadline'].includes(scenario.cold);
        assert(quote.received-quote.poll>=scenario.slowReply-10);
        const tight=repeat||['lock','late','cold'].includes(scenario.key);
        // Exact timer offsets are covered by test-floor-clock. In a real
@@ -613,8 +624,15 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          assert.equal(quote.source,-1);
          const second=result.calls.find(r=>r.focus&&r.slots===1);
          assert(second.poll>=3050&&second.poll>=quote.poll+1540&&second.poll<quote.received);
-         assert.equal(second.source,late?-1:0);
-         if(late||doubleSlow)assert(second.received-second.poll>=4590);
+         assert.equal(second.source,third?-1:0);
+         if(third||doubleSlow)assert(second.received-second.poll>=4590);
+         if(third){
+           const next=result.calls.filter(x=>x.focus&&x.slots===2);
+           assert.equal(next.length,1);
+           assert(next[0].poll-second.poll>=2998&&next[0].poll<second.received&&next[0].poll>=quote.received);
+           assert.equal(next[0].source,late?-1:0);
+           assert(result.fastLine.submitted>=second.received&&result.phaseState.submitted>=second.received)
+         }
          if(late)assert(received>8000&&received>second.received);
          assert.equal(result.calls.filter(x=>x.focus&&x.slots===1).length,1);
          const evidence=Math.max(received,quote.received);
@@ -996,8 +1014,8 @@ if(require.main===module)(async()=>{
      for(const [key,item,slowReply] of [['quantum',cases[0],3100],['lock',cases.at(-1),3350],['late',cases.at(-1),4600],
          ['quantum-long',cases[0],4600],['cold',cases.at(-1),4600],['stale',cases.at(-1),4600],['sparse',cases.at(-1),4600],
          ['outage',cases.at(-1),4600],['nearDeadline',cases.at(-1),4600],['withheld',cases.at(-1),4600],
-         ['pastDeadline',cases.at(-1),4600],['unpublished',cases.at(-1),4600]]){
-       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline','pastDeadline','unpublished'].includes(key)?key:key==='cold'}]))
+         ['pastDeadline',cases.at(-1),4600],['unpublished',cases.at(-1),4600],['extended',cases.at(-1),4600]]){
+       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline','pastDeadline','unpublished','extended'].includes(key)?key:key==='cold'}]))
      }
    }else if(mode==='blackout'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','last','repeat','blank','opened']){

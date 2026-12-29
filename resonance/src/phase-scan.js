@@ -55,14 +55,15 @@ const PhaseScan=(()=>{
    }
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
-   function compare(i,k,frame){
+   function compare(i,k,frame,baseline){
      const open=k<0,lead=open?1.5:impulse,follow=open ? .6 : .4;
      let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
      for(let idx=0;idx<tracks.length;idx++){
        const x=tracks[idx],r=x.r;
        x.rate=null;
-       if(!(frame?frame[idx].ok:x.ok)||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
-       const base=open?r.base:r.p[k];
+       if(!(frame?frame[idx].ok:x.ok))continue;
+       if(baseline?!baseline[idx].ok:!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
+       const base=baseline?baseline[idx].price:open?r.base:r.p[k];
        if(!(base>0))continue;
        if(open?x.continuous>i:x.continuous>k)gap=true;
        count++;if(x.core)known++;
@@ -137,7 +138,7 @@ const PhaseScan=(()=>{
      leaders.sort((x,y)=>Number(y.core)-Number(x.core)||Math.abs(y.rate)-Math.abs(x.rate));
      const list=leaders.slice(0,3);
      const moves=list.map(x=>x.name+(x.rate>0?' +':' ')+x.rate.toFixed(2)+'%').join('、');
-     const scope=a.k<0?'较昨收':'较 '+Three.times[a.k];
+     const scope=a.k<0?'较昨收':'较 '+(a.from||Three.times[a.k]);
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
      const recovering=!!warning&&!bad;
@@ -238,6 +239,13 @@ const PhaseScan=(()=>{
        // opening gaps and cross-sectional splits have their own prices.
        if(!frame&&!possible(i,k))continue;
        const x=compare(i,k,frame);
+       // The final three seconds may move in unison even when the
+       // same two anchors are still sharply opposed over six seconds.
+       if(span===1&&!x.clash&&(x.fall||x.rise)&&k>start&&(!wave||k>wave.i)){
+         const longer=compare(i,k-1,frame);
+         if(longer.clash&&longer.fastUp&&longer.fastDown)return longer;
+         compare(i,k,frame) // restore the short-window rates for describe()
+       }
        if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))return x
      }
    }
@@ -261,6 +269,37 @@ const PhaseScan=(()=>{
        return {ok:true,...q}
      });
      return {frame,green,positive,known,coreCount,enough:known>=confirmed&&coreCount===c,spread:dispersed(best,worst,lagging)}
+   }
+   // Retain actual off-grid core times for six seconds. A brief high
+   // can be a starting price as well as an endpoint. Both anchors
+   // must move against *one* common snapshot, not separate extrema.
+   const offsets=[];
+   function retainOffsets(i,start){
+     const end=Three.at(i);
+     if(i===start){offsets.length=0;return}
+     while(offsets.length&&offsets[0].at<end-8)offsets.shift();
+     if(c<2)return;
+     for(const at of Relay.moments(anchors,i,end))if(at<end&&at<=limit)offsets.push({at,i})
+   }
+   function offsetSplit(i,at,frame){
+     for(let j=offsets.length-1;j>=0;j--){
+       const ref=offsets[j];
+       if(ref.at>=at)continue;
+       if(at-ref.at>6)break;
+       const base=ref.sample??=snapshot(ref.i,ref.at);
+       if(!base.enough)continue;
+       const a=compare(i,ref.i,frame,base.frame);
+       if(!a.clash||!a.fastDown||!a.fastUp)continue;
+       // Do not extend an old split on a later unrelated refresh.
+       const prev=snapshot(i,at-1);
+       if(prev.enough){
+         const old=compare(i,ref.i,prev.frame,base.frame);
+         if(old.clash&&old.fastUp&&old.fastDown)continue;
+         compare(i,ref.i,frame,base.frame)
+       }
+       a.from=Three.hms(ref.at);
+       return describe(split,a,Three.hms(at),'核心同窗反向急动',null,null,frame)
+     }
    }
    // A partial snapshot cannot start or confirm a hold. It can disprove
    // one if even the best possible missing quotes cannot restore it.
@@ -303,7 +342,7 @@ const PhaseScan=(()=>{
          if(wave.state.kind===strong)wave=null
        }
        if(!enough)continue;
-       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame);
+       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame)||offsetSplit(i,at,frame);
        if(risk)return risk;
        // The first split can precede any rising wave. Only use prices
        // known at this instant, never independent highs and lows.
@@ -437,7 +476,8 @@ const PhaseScan=(()=>{
      // split. Inspect the earlier prints with their peak book intact,
      // then retire the wave and its book together before confirmation.
      const opening=!rising&&!wave&&!gated&&!warning&&!f.deep?{i}:null;
-     const inside=between(i,start,t,opening)||(f.enough&&fromPeak(i,t));
+     retainOffsets(i,start);
+     const inside=between(i,start,t,opening)||(f.enough&&(fromPeak(i,t)||offsetSplit(i,t)));
      if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
      const turn=rising?reversal(i,rising):opening?.at!=null?reversal(i,opening):null;

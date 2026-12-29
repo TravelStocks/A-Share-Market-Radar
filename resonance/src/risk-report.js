@@ -3,10 +3,55 @@
 const RiskReport=(()=>{
  let data=null,health=null,stale=new Set(),key='',tab='feed',saved=null;
  const waiting=new Map(),warned=new Set(),chimes=new Map();
+ const gaps=new Map(),samples=[];
+ let sampleDay='';
+ // A risk with a missing next quote has no known trigger price. Time
+ // its own warning from the last verified exchange second. Keep this
+ // ledger in memory, separate from the confirmed signal counters.
+ function timeGaps(rows){
+   if(sampleDay!==s.day){sampleDay=s.day;samples.length=0;gaps.clear()}
+   for(const [code,r] of gaps)if(!rows.some(x=>x.code===code&&x.time===r.time))gaps.delete(code);
+   if(!rows.length||QuoteClock.calibrating())return;
+   const active=()=>!historical&&!document.hidden&&!document.querySelector('dialog[open]');
+   const now=performance.now(),todo=[];
+   for(const x of rows){
+     let r=gaps.get(x.code);
+     if(!r){
+       const age=QuoteClock.now()-Date.parse(s.day+'T'+x.time+'+08:00');
+       if(!Number.isFinite(age)||age<5000)continue;
+       r={time:x.time,name:x.name,code:x.code,start:now-age,total:null};
+       gaps.set(x.code,r);samples.push(r);
+       if(samples.length>200)samples.shift()
+     }
+     if(r.total==null&&!r.checking){r.checking=true;todo.push(r)}
+   }
+   if(!todo.length)return;
+   function exposed(el){
+     if(!el||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:true}))return false;
+     const b=el.getBoundingClientRect();
+     if(!b.height||!b.width||b.top<0||b.left<0||b.bottom>innerHeight||b.right>innerWidth)return false;
+     // Fractional text edges may hit adjacent whitespace in Chromium.
+     // Probe inside the glyph area, including the middle of the name.
+     return [b.top+3,b.bottom-3].every(y=>[b.left+3,b.left+b.width/2,b.right-3].every(x=>el.contains(document.elementFromPoint(x,y))))
+   }
+   function probe(list,second){
+     const banner=$('quoteCaution'),front=active(),title=front&&exposed(banner.querySelector('b')),again=[];
+     for(const r of list){
+       r.checking=false;
+       if(gaps.get(r.code)!==r||r.total!=null)continue;
+       const el=title&&banner.querySelector('[data-gap="'+r.code+'"]');
+       if(!el||el.dataset.at!==r.time||!exposed(el))continue;
+       if(second)r.total=Math.ceil(performance.now()-r.start);
+       else{r.checking=true;again.push(r)}
+     }
+     if(again.length)requestAnimationFrame(()=>probe(again,true))
+   }
+   requestAnimationFrame(()=>probe(todo,false))
+ }
  const unique=rows=>[...new Map(rows.map(r=>[r.code,r])).values()];
  function update(input){
    data=input;
-   if(!data){health=null;$('feedAlert').hidden=$('quoteCaution').hidden=true;return}
+   if(!data){health=null;gaps.clear();$('feedAlert').hidden=$('quoteCaution').hidden=true;return}
    const {market,plans,flows}=input;
    const people=[...plans.values()];
    data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
@@ -34,7 +79,7 @@ const RiskReport=(()=>{
    const status=new Map(),lost=[];
    for(const r of data.roster){
      const line=s.lines[r.code],row=market.byCode.get(r.code);
-     const observation=Guard.quote(live?now:null,s.day,line),{age}=observation;
+     const observation=Guard.quote(live?now:null,s.day,line,live&&FastRisk.shock(r.code)),{age}=observation;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
      const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);
@@ -121,6 +166,11 @@ const RiskReport=(()=>{
  function feed(){
    const metrics=FastRisk.stats();
    const timer=x=>x==null?'未测':(x/1000).toFixed(x%10&&[5000,7000,8000].some(t=>Math.abs(x-t)<5)?3:2)+' 秒';
+   const seen=samples.filter(r=>r.total!=null),late=seen.filter(r=>r.total>FastRisk.deadline);
+   const pending=!historical&&samples.length?'<h3>待核提醒上屏 · 单独计时</h3>'+
+     line('8 秒内 '+(seen.length-late.length)+' 条','超时 '+late.length+' 条 · 未测 '+(samples.length-seen.length)+' 条',seen.length<samples.length||!!late.length)+
+     '<p>从最后一笔有效报价算起，满 5 秒仍无新价才提示。连续两帧看到“风险待核”和股票名才计时。仅保留本页当日最近 200 条，不计入下方已确认信号。</p>'+
+     samples.slice(-6).reverse().map(r=>line(r.time+'　'+r.name,timer(r.total),r.total==null||r.total>FastRisk.deadline)).join(''):'';
    const cover=historical?.source==='cloud'?'<h3>重点股 · 档案覆盖</h3>'+
      ['000158','002261','600410','002467'].map(c=>{
        const tape=!!historical.tape?.stocks[c]?.length;
@@ -130,7 +180,7 @@ const RiskReport=(()=>{
      health.gapsAtRisk.map(r=>line(r.label+' · '+r.name,r.detail,true)+
        (r.link.length?'<p>关联'+esc(r.link.join('、'))+'</p>':'')).join('')+
        '<p>以上为最后一次可核实的报价，不推断当前封板或修复。原有风险继续保留。</p>':'';
-   return cover+gap+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
+   return cover+gap+pending+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
      line('当前计时依据',QuoteClock.label())+
      '<p>官网用本站多次响应的时间核对电脑时钟，偏差明显时按较晚的时间估计延迟。核时不会修改系统时间，也不会按报价延迟倒推。未核对时按本机计时。</p>'+
      (metrics.count?line('5 秒内 '+metrics.within5+' 条','超过 5 秒至 7 秒 '+(metrics.within7-metrics.within5)+' 条')+
@@ -202,10 +252,12 @@ const RiskReport=(()=>{
      const focus=reviewMode&&data.cycle.groups.get(theme)?.monitors;
      const selected=focus&&atRisk.find(r=>focus.some(x=>x.code===r.code));
      const rows=selected&&selected!==first?[first,selected]:[first];
-     set('quoteCaution','<b>风险待核</b>'+rows.map(r=>'<span><strong>'+esc(r.label+' · '+r.name)+'</strong>　'+
+     const tag=r=>'<strong data-gap="'+esc(r.code)+'" data-at="'+esc(r.time)+'" title="'+esc(r.detail)+'">'+esc(r.label+' · '+r.name)+'</strong>';
+     set('quoteCaution','<b>风险待核</b>'+atRisk.map(r=>!rows.includes(r)?tag(r):'<span>'+tag(r)+'　'+
        esc(r.detail)+(r.link.length?'　关联'+esc(r.link[0])+(r.link.length>1?'等 '+r.link.length+' 只':''):'')+'</span>').join('')+
        '<em>'+(atRisk.length>1?'共 '+atRisk.length+' 只 · ':'')+'核查 ↗</em>')
    }
+   if(historical)gaps.clear();else timeGaps(atRisk);
    const describe=(title,list)=>list.length?title+' · '+list.slice(0,2).map(r=>r.name).join('、')+
      (list.length>2?'等 '+list.length+' 只':''):'';
    banner.hidden=!health.overdue.length;

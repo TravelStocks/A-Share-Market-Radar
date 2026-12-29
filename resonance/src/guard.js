@@ -13,7 +13,7 @@ const Guard=(()=>{
  // Consult the same exchange-timed print as the phase detector. If both
  // clocks stop, keep the last price explicitly in the past tense. Never
  // use a minute close, a prior session or a nominal board limit here.
- function quote(now,day,line){
+ function quote(now,day,line,fall){
    const tick=Three.observedTick(line),time=tick?.time||line?.time;
    const age=now?quoteAge(now,day,time,0):null;
    const out={time,age};
@@ -24,6 +24,10 @@ const Guard=(()=>{
      out.risk=near?delta===0?'上次在跌停价':'距跌停 '+delta.toFixed(2)+' 元':
        '跌幅 '+(-Three.pct(price,line.base)).toFixed(2)+'%';
      out.price=price;out.near=near
+   }else if(fall?.shock&&fall.time===time&&fall.price===price&&fall.prev===line.base){
+     // Only the final, unreplaced print can support a stalled shock.
+     out.price=price;
+     out.risk='急杀 '+fall.shock.span+' 秒 '+fall.shock.rate.toFixed(2)+'%'
    }
    return out
  }

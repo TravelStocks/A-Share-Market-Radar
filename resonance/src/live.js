@@ -1343,20 +1343,26 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A multi-stock batch can still be waiting for the previous publication
    // when the next 3 s slot opens. Preserve both slots, including a brief
    // floor that reopens before the second response. Only start the next
-   // scheduled batch once, never a chain of overlapping polls. Measure
+   // scheduled batch once. If the first returns the identical old
+   // tick and the second is still pending three seconds later, keep
+   // one last regular slot. Never allow three in flight. Measure
    // from the corroborated exchange slot, not from the previous HTTP
    // start. Leave 60 ms for the boundary and at least 1.55 s for the
    // running request. A repeated price still needs independent proof.
-   const slotDelay=Math.max(1550,quoteInterval-phase+60);
+   const slotDelay=prefetched?quoteInterval+4:Math.max(1550,quoteInterval-phase+60);
    let nextBatch;
    const denied=status=>{
      nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000);
      if(status===403||status===429)probePause=Math.max(probePause,nextBatchAfter)
    };
    const onMissing=fast&&automatic?codes=>{if(valid())stalledFloors(day,codes)}:null;
-   const keepSlot=!prefetched&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
+   const keepSlot=(!prefetched||prefetched.repeat)&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
      const at=Date.now(),now=clock(),{c,l}=edge,q=Three.observedTick(l);
-     if(!valid()||!outstanding.has(c)||at<nextBatchAfter||at<probePause||at>=group.adjustAfter||
+     // A denial or another lane changing the cooldown cancels this
+     // reservation. A different quote also ends the old-price check.
+     const reservedSlot=prefetched?.repeat&&nextBatchAfter===begin+12000&&
+       q===prefetched.repeat&&at>=begin+quoteInterval;
+     if(!valid()||!outstanding.has(c)||at<nextBatchAfter&&!reservedSlot||at<probePause||at>=group.adjustAfter||
         !now.active||day!==now.day||day!==s.day||day!==protectedDay||!watched.has(c)||
         !urgent.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
         s.lines[c]!==l||!q||q!==l.tick||!(q.price>l.down&&q.price-l.down<=.0100001)||
@@ -1376,7 +1382,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }).catch(()=>null);
      // Only this slot moves forward. Otherwise every subsequent poll
      // can stay just ahead of publication and read the preceding quote.
-     nextBatch={begin:at,resume:begin+2*quoteInterval,codes:new Set(codes),sources,result}
+     nextBatch={begin:at,resume:prefetched?prefetched.resume+quoteInterval:begin+2*quoteInterval,codes:new Set(codes),sources,result}
    },Math.max(0,begin+slotDelay-Date.now()));
    const task=Promise.resolve().then(async()=>{
      if(!valid())return {};
@@ -1438,6 +1444,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const repeat=validEdge&&edge===hot&&early&&
          (begin+QuoteClock.shift()+28800000)%86400000-Three.toSec(q.time)*1000===quoteInterval+phase;
        const due=validEdge&&(advance||repeat);
+       if(nextBatch&&repeat&&!prefetched)nextBatch.repeat=hot.l.tick;
        // A queued batch may itself precede publication. Let that batch
        // verify its own timestamp before retiring the one-off retry.
        if(edge&&(!validEdge||repeat&&!nextBatch))group.edge=null;

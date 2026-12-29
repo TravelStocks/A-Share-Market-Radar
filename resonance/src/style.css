@@ -666,7 +666,9 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #fastLine{color:#25130a;background:#ffb26c;font-weight:700;padding:6px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;border-radius:6px 6px 0 0}
 #quoteCaution{display:flex;width:100%;padding:6px 12px;align-items:baseline;gap:2px 12px;flex-wrap:wrap;background:#402b1b;border-left:4px solid #ffad63;color:#ffe2bb;font-size:13px;line-height:1.5;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #quoteCaution b{font-size:14px;color:#ffbc74}
-#quoteCaution strong{color:#fff1e2}
+#quoteCaution{max-height:clamp(100px,19vh,176px);overflow:auto}
+#quoteCaution strong{color:#fff1e2;display:inline-block;max-width:100%}
+#quoteCaution>strong{border-left:2px solid #db9250;padding-left:6px;font-size:12px}
 #quoteCaution span{font-variant-numeric:tabular-nums}
 #quoteCaution em{margin-left:auto;font-style:normal;color:#ffd59a}
 #quoteCaution:hover{background:#513521}

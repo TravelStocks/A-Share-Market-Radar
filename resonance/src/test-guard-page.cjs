@@ -248,6 +248,43 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   assert.match(await read('[data-guard-pin="002583"]'),/禁做/);
   assert.match(await read('[data-guard-pin="002268"]'),/禁做/);
   assert.equal(await $('#tb [data-code="002467"]').count(),0);
+  // Freeze two holdings, a plan and an off-chart core. The first is
+  // still above deep water but its latest price was an abrupt fall.
+  await p.goto(base);await tick(6600);
+  const codes=['600519','002583','002268','002467'];
+  await move({'600519':9.88,'002583':9.32,'002268':9.01,'002467':9.05});
+  await p.evaluate(list=>list.forEach(c=>freeze[c]=true),codes);
+  await tick(5700);
+  const banner=await read('#quoteCaution');
+  assert.match(banner,/贵州茅台/);assert.match(banner,/共 4 只/);
+  assert.match(await $('[data-gap="600519"]').getAttribute('title'),/急杀.*-1\.20%/);
+  assert.deepEqual((await $('[data-gap]').evaluateAll(els=>els.map(el=>el.dataset.gap))).sort(),codes.slice().sort());
+  for(const width of [1440,390,320]){
+    await p.setViewportSize({width,height:850});await tick(100);
+    assert(await $('#quoteCaution').evaluate(el=>el.clientWidth>=el.scrollWidth-1));
+    if(width!==320)await snap('#guard','multi-gap-'+width)
+  }
+  await p.setViewportSize({width:1440,height:850});
+  await click('#quoteCaution');
+  const firstReport=await read('#reportContent');
+  assert.match(firstReport,/待核提醒上屏[\s\S]*8 秒内 4 条[\s\S]*超时 0 条 · 未测 0 条/);
+  // A new valid price ends the old episode. A second decline hidden by
+  // a modal is unmeasured until visible, then honestly marked late.
+  await p.evaluate(()=>{freeze={};prices={}});await tick(4000);
+  assert(!await $('#quoteCaution').isVisible());
+  await move({'600519':9.89});
+  await p.evaluate(()=>{freeze['600519']=true});await tick(9500);
+  const covered=await read('#reportContent');
+  assert.match(covered,/待核提醒上屏[\s\S]*8 秒内 4 条[\s\S]*超时 0 条 · 未测 1 条/);
+  await click('#closeReport');await tick(1400);await click('#quoteCaution');
+  const secondReport=await read('#reportContent');
+  assert.match(secondReport,/待核提醒上屏[\s\S]*8 秒内 4 条[\s\S]*超时 1 条 · 未测 0 条/);
+  if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'gap-times.json'),
+    JSON.stringify([firstReport,covered,secondReport].map(t=>t.split('待核提醒上屏')[1].split('信号上屏')[0]),null,2));
+  await click('#closeReport');
+  await p.evaluate(()=>{freeze={}});await tick(3200);
+  await p.evaluate(()=>{freeze['600519']=true});await tick(6200);
+  assert(!await $('#quoteCaution').isVisible(),'a later steady quote at the same price ends a shock');
   assert.deepEqual(errors,[]);
   console.log('Guard: pinning, dedup, per-stock freeze, full stall, intraday seek, market view, archives, recovery and mobile passed.')
  }finally{await browser.close()}

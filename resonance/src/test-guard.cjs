@@ -23,6 +23,12 @@ assert.equal(age('15:00:03','14:59:12'),null);
  assert.match(read('10:00:17').risk,/跌幅 5\.80%/);
  line.tick={time:'10:00:19',price:9.6};line.time=line.tick.time;
  assert(!read('10:00:28').risk);
+ const fall={time:'10:00:19',price:9.6,prev:10,shock:{span:3,rate:-1.24}};
+ const danger=(changes={})=>Guard.quote(clock('10:00:24'),day,line,{...fall,...changes}).risk;
+ assert.match(danger(),/急杀 3 秒 -1\.24%/);
+ for(const change of [{time:'10:00:18'},{price:9.59},{prev:9.9},{shock:null}])assert(!danger(change));
+ assert(!Guard.quote(clock('10:00:23'),day,line,fall).risk);
+ assert(!Guard.quote(clock('13:00:40'),day,line,fall).risk);
 }
 const lead={code:'600001',name:'测试甲',role:'中军'},other={code:'600002',name:'测试乙',role:'后排'};
 const stock={code:'600003',name:'持仓',theme:'组一',heldOnly:true,planLabel:'持仓处理计划'};

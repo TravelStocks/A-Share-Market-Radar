@@ -40,6 +40,27 @@ const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // Same six-second comparison even when the last three seconds all
+ // point down. The short fall must not mask the opposing core moves.
+ const overlap=scan((j,t)=>t<15?10:t===15?[10.2,10,10.05][j]:[10.1,9.9,10][j],{source,until:90});
+ assert.deepEqual(overlap.events,[['题材分歧',h(18)]],source+' 3 s fall masks 6 s split');
+ for(const first of [15,16,17,18]){
+   const conflict=(j,t)=>!j&&t===first?10.12:j===1&&t===first+1?10.12:10;
+   for(const until of [first,first+1,first+2,36]){
+     const r=scan(conflict,{source,extra:[first,first+1],until});
+     assert.deepEqual(r.events,until===first?[]:[['题材分歧',h(first+1)]],[source,first,until].join('/'));
+     if(until===first+1){
+       const reason=r.states.at(-1).reason;
+       assert(reason.includes('较 '+h(first))&&reason.includes('常山北明 -1.19%')&&reason.includes('拓维信息 +1.20%'),reason)
+     }
+   }
+ }
+ const stagger=(j,t)=>j===2&&t>0?t%3===1?t===16?10.12:10:null:t%3===0?j===1&&t===18?10.12:10:null;
+ for(const until of [18,19,21,36]){
+   const r=scan(stagger,{source,extra:[1,4,7,10,13,16,19,22,25,28,31,34],until});
+   assert.deepEqual(r.events,until<19?[]:[['题材分歧',h(19)]],source+' stagger at '+until);
+   if(until===19)assert.match(r.states.at(-1).reason,/较 09:30:16/)
+ }
  // The high at :16 expires before the other price at :18. The drop
  // from 10.26 remains in range through :33, even if the cell recovers.
  for(const at of [32,33,34]){
@@ -127,7 +148,14 @@ for(const source of ['live','repair','tape']){
  }
  const apart=scan((j,t)=>!j&&t===16?9.88:j===1&&t===17?10.12:10,input);
  assert.deepEqual(apart.events,[],'opposite shocks at different instants cannot be joined');
+ for(const second of [22,23]){
+   const edge=scan((j,t)=>!j&&t===16?10.12:j===1&&t>=second?10.12:10,
+     {source,extra:[16,second],until:30});
+   assert.deepEqual(edge.events,second===22?[['题材分歧',h(22)]]:[],source+' six-second limit')
+ }
  if(source!=='tape'){
+   const lostBase=scan((j,t)=>j===2&&t>12&&t<17?null:!j&&t===16?10.12:j===1&&t===17?10.12:10,input);
+   assert.deepEqual(lostBase.events,[],'no complete baseline for the third anchor');
    const halted=last=>scan((j,t)=>j===2&&t>last?null:opposed(j,t),{source,extra:[13,16,17],until:21});
    assert.deepEqual(halted(12).events,[],'a third quote four seconds old cannot prove a split');
    const lost=halted(13);

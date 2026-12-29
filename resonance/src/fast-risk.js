@@ -210,7 +210,8 @@ const FastRisk=(()=>{
    if(prev&&prev.time>q.time)return;
    const first=prev?.time===q.time&&prev.price===q.price?prev.received:received;
    const atFloor=Three.eq(q.price,q.down);
-   const next={...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||atFloor};
+   const repeat=prev?.time===q.time&&prev.price===q.price&&prev.prev===q.prev;
+   const next={...q,received:first,shock:repeat?prev.shock:null,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||atFloor};
    quotes.set(c,next);
    // Joining a session with an old seal is not a newly timed touch.
    // A stale first snapshot must not swallow the next fresh observation.
@@ -221,6 +222,7 @@ const FastRisk=(()=>{
    }
    const signal=detect(firstFloor?null:prev,q);
    if(!signal)return;
+   if(signal.kind==='瞬时急杀')next.shock=signal;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
    if(tradeAt){
@@ -388,6 +390,10 @@ const FastRisk=(()=>{
    const text=[count?deadline/1000+' 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
    return {rows:records,met,within5,within7,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
+ function shock(c){
+   const q=quotes.get(c);
+   if(q?.shock&&!historical&&day===s.day)return q
+ }
  function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
- return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,shock,get events(){return !historical&&day===s.day?journal:[]}}
 })();

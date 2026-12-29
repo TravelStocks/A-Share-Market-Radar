@@ -113,6 +113,41 @@ async function overlap(mode){
  }
  x.stream.stop()
 }
+// The first slot has settled on the old price. The second is still
+// pending when the next 3 s publication can carry the first floor.
+async function thirdSlot(mode){
+ const rows=names.slice(0,3),code=rows[0].code,offset=2600;
+ const stamp=t=>t<6460||mode==='frozen'?-offset:400;
+ const x=rig({rows,offset,wait:90000,stamp,
+   delay:(_,t)=>t===1250||t===3460?4600:mode==='frozen'&&t>=6460?4600:1250,
+   price:(t,c)=>c===code&&stamp(t)===400?9:9.01,
+   status:(_,t)=>mode==='denied'&&t===1250?429:200});
+ x.useTrades(()=>[]);
+ x.stream.guard(day,new Map(),[code]);
+ await x.until(6075);
+ if(mode==='stop')x.stream.stop();
+ if(mode==='removed'){x.stream.urgent(rows.slice(1).map(x=>x.code));x.stream.watch(rows.slice(1))}
+ if(mode==='unprotected')x.stream.guard(day,new Map(),[]);
+ await x.until(8030);
+ const active=mode==='delivered'||mode==='frozen';
+ const calls=()=>x.calls.filter(r=>r.codes.includes(code)).map(r=>r.at);
+ assert.equal(calls().some(t=>t>=6460&&t<6800),active,mode);
+ assert(!x.observed.some(q=>q.price===9),'preserve exchange order despite faster third response');
+ await x.until(8390);
+ const hits=x.observed.filter(q=>q.c===code&&q.price===9);
+ if(mode==='delivered'){
+   assert.equal(hits.length,1);
+   assert.equal(hits[0].time,'10:00:03');
+   assert.equal(hits[0].at-400,7660);
+   assert.equal(x.scan().state(3000).lock.time,'10:00:03')
+ }
+ if(mode==='frozen'){
+   await x.until(11000);
+   assert.equal(calls().length,4,'never keep a fourth request in flight on a frozen clock');
+   assert(!x.observed.some(q=>q.price===9))
+ }
+ assert(x.peak<=2);assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 // Move the browser's arrival phase without moving the exchange tick.
 // The stale response must not consume any of the second slot's budget.
 async function edgeWindow(offset,initial,transport){
@@ -325,6 +360,8 @@ async function snapshot(mode){
  const races=['core','hold','plan','overtake','reopen','late','denied','removed','stop','yesterday','unprotected'];
  for(const mode of races)await overlap(mode);
  console.log(races.length+' consecutive-slot checks passed.');
+ for(const mode of ['delivered','frozen','stop','removed','unprotected','denied'])await thirdSlot(mode);
+ console.log('6 third-slot publication and cancellation checks passed.');
  for(const offset of [2000,2299,2500,2600,2999])for(const initial of [1050,1250,1460])
    for(const transport of [3300,4600,4760])await edgeWindow(offset,initial,transport);
  await lateRelease();

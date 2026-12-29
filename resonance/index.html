@@ -672,7 +672,9 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 #fastLine{color:#25130a;background:#ffb26c;font-weight:700;padding:6px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;border-radius:6px 6px 0 0}
 #quoteCaution{display:flex;width:100%;padding:6px 12px;align-items:baseline;gap:2px 12px;flex-wrap:wrap;background:#402b1b;border-left:4px solid #ffad63;color:#ffe2bb;font-size:13px;line-height:1.5;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #quoteCaution b{font-size:14px;color:#ffbc74}
-#quoteCaution strong{color:#fff1e2}
+#quoteCaution{max-height:clamp(100px,19vh,176px);overflow:auto}
+#quoteCaution strong{color:#fff1e2;display:inline-block;max-width:100%}
+#quoteCaution>strong{border-left:2px solid #db9250;padding-left:6px;font-size:12px}
 #quoteCaution span{font-variant-numeric:tabular-nums}
 #quoteCaution em{margin-left:auto;font-style:normal;color:#ffd59a}
 #quoteCaution:hover{background:#513521}
@@ -11865,20 +11867,26 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // A multi-stock batch can still be waiting for the previous publication
    // when the next 3 s slot opens. Preserve both slots, including a brief
    // floor that reopens before the second response. Only start the next
-   // scheduled batch once, never a chain of overlapping polls. Measure
+   // scheduled batch once. If the first returns the identical old
+   // tick and the second is still pending three seconds later, keep
+   // one last regular slot. Never allow three in flight. Measure
    // from the corroborated exchange slot, not from the previous HTTP
    // start. Leave 60 ms for the boundary and at least 1.55 s for the
    // running request. A repeated price still needs independent proof.
-   const slotDelay=Math.max(1550,quoteInterval-phase+60);
+   const slotDelay=prefetched?quoteInterval+4:Math.max(1550,quoteInterval-phase+60);
    let nextBatch;
    const denied=status=>{
      nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000);
      if(status===403||status===429)probePause=Math.max(probePause,nextBatchAfter)
    };
    const onMissing=fast&&automatic?codes=>{if(valid())stalledFloors(day,codes)}:null;
-   const keepSlot=!prefetched&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
+   const keepSlot=(!prefetched||prefetched.repeat)&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
      const at=Date.now(),now=clock(),{c,l}=edge,q=Three.observedTick(l);
-     if(!valid()||!outstanding.has(c)||at<nextBatchAfter||at<probePause||at>=group.adjustAfter||
+     // A denial or another lane changing the cooldown cancels this
+     // reservation. A different quote also ends the old-price check.
+     const reservedSlot=prefetched?.repeat&&nextBatchAfter===begin+12000&&
+       q===prefetched.repeat&&at>=begin+quoteInterval;
+     if(!valid()||!outstanding.has(c)||at<nextBatchAfter&&!reservedSlot||at<probePause||at>=group.adjustAfter||
         !now.active||day!==now.day||day!==s.day||day!==protectedDay||!watched.has(c)||
         !urgent.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
         s.lines[c]!==l||!q||q!==l.tick||!(q.price>l.down&&q.price-l.down<=.0100001)||
@@ -11898,7 +11906,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }).catch(()=>null);
      // Only this slot moves forward. Otherwise every subsequent poll
      // can stay just ahead of publication and read the preceding quote.
-     nextBatch={begin:at,resume:begin+2*quoteInterval,codes:new Set(codes),sources,result}
+     nextBatch={begin:at,resume:prefetched?prefetched.resume+quoteInterval:begin+2*quoteInterval,codes:new Set(codes),sources,result}
    },Math.max(0,begin+slotDelay-Date.now()));
    const task=Promise.resolve().then(async()=>{
      if(!valid())return {};
@@ -11960,6 +11968,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const repeat=validEdge&&edge===hot&&early&&
          (begin+QuoteClock.shift()+28800000)%86400000-Three.toSec(q.time)*1000===quoteInterval+phase;
        const due=validEdge&&(advance||repeat);
+       if(nextBatch&&repeat&&!prefetched)nextBatch.repeat=hot.l.tick;
        // A queued batch may itself precede publication. Let that batch
        // verify its own timestamp before retiring the one-off retry.
        if(edge&&(!validEdge||repeat&&!nextBatch))group.edge=null;
@@ -13705,14 +13714,15 @@ const PhaseScan=(()=>{
    }
    // Negative k is exclusively the previous close. Only use it for an
    // opening gap or an already pronounced split between current core quotes.
-   function compare(i,k,frame){
+   function compare(i,k,frame,baseline){
      const open=k<0,lead=open?1.5:impulse,follow=open ? .6 : .4;
      let up=0,down=0,cu=0,cd=0,fastUp=0,fastDown=0,max=0,count=0,known=0,gap=false;
      for(let idx=0;idx<tracks.length;idx++){
        const x=tracks[idx],r=x.r;
        x.rate=null;
-       if(!(frame?frame[idx].ok:x.ok)||!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
-       const base=open?r.base:r.p[k];
+       if(!(frame?frame[idx].ok:x.ok))continue;
+       if(baseline?!baseline[idx].ok:!open&&(x.since>k||!Three.recent(r,k,Three.at(k))))continue;
+       const base=baseline?baseline[idx].price:open?r.base:r.p[k];
        if(!(base>0))continue;
        if(open?x.continuous>i:x.continuous>k)gap=true;
        count++;if(x.core)known++;
@@ -13787,7 +13797,7 @@ const PhaseScan=(()=>{
      leaders.sort((x,y)=>Number(y.core)-Number(x.core)||Math.abs(y.rate)-Math.abs(x.rate));
      const list=leaders.slice(0,3);
      const moves=list.map(x=>x.name+(x.rate>0?' +':' ')+x.rate.toFixed(2)+'%').join('、');
-     const scope=a.k<0?'较昨收':'较 '+Three.times[a.k];
+     const scope=a.k<0?'较昨收':'较 '+(a.from||Three.times[a.k]);
      const support=rear?'后排 '+(a.up-a.cu)+'/'+rear+' 跟涨':
        n===3?'三核心共振，后排未覆盖':'核心组共振，后排未覆盖';
      const recovering=!!warning&&!bad;
@@ -13888,6 +13898,13 @@ const PhaseScan=(()=>{
        // opening gaps and cross-sectional splits have their own prices.
        if(!frame&&!possible(i,k))continue;
        const x=compare(i,k,frame);
+       // The final three seconds may move in unison even when the
+       // same two anchors are still sharply opposed over six seconds.
+       if(span===1&&!x.clash&&(x.fall||x.rise)&&k>start&&(!wave||k>wave.i)){
+         const longer=compare(i,k-1,frame);
+         if(longer.clash&&longer.fastUp&&longer.fastDown)return longer;
+         compare(i,k,frame) // restore the short-window rates for describe()
+       }
        if(x.clash||x.fall||x.rise&&!wave&&(!weak||k>=weak.i))return x
      }
    }
@@ -13911,6 +13928,37 @@ const PhaseScan=(()=>{
        return {ok:true,...q}
      });
      return {frame,green,positive,known,coreCount,enough:known>=confirmed&&coreCount===c,spread:dispersed(best,worst,lagging)}
+   }
+   // Retain actual off-grid core times for six seconds. A brief high
+   // can be a starting price as well as an endpoint. Both anchors
+   // must move against *one* common snapshot, not separate extrema.
+   const offsets=[];
+   function retainOffsets(i,start){
+     const end=Three.at(i);
+     if(i===start){offsets.length=0;return}
+     while(offsets.length&&offsets[0].at<end-8)offsets.shift();
+     if(c<2)return;
+     for(const at of Relay.moments(anchors,i,end))if(at<end&&at<=limit)offsets.push({at,i})
+   }
+   function offsetSplit(i,at,frame){
+     for(let j=offsets.length-1;j>=0;j--){
+       const ref=offsets[j];
+       if(ref.at>=at)continue;
+       if(at-ref.at>6)break;
+       const base=ref.sample??=snapshot(ref.i,ref.at);
+       if(!base.enough)continue;
+       const a=compare(i,ref.i,frame,base.frame);
+       if(!a.clash||!a.fastDown||!a.fastUp)continue;
+       // Do not extend an old split on a later unrelated refresh.
+       const prev=snapshot(i,at-1);
+       if(prev.enough){
+         const old=compare(i,ref.i,prev.frame,base.frame);
+         if(old.clash&&old.fastUp&&old.fastDown)continue;
+         compare(i,ref.i,frame,base.frame)
+       }
+       a.from=Three.hms(ref.at);
+       return describe(split,a,Three.hms(at),'核心同窗反向急动',null,null,frame)
+     }
    }
    // A partial snapshot cannot start or confirm a hold. It can disprove
    // one if even the best possible missing quotes cannot restore it.
@@ -13953,7 +14001,7 @@ const PhaseScan=(()=>{
          if(wave.state.kind===strong)wave=null
        }
        if(!enough)continue;
-       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame);
+       const risk=fromPeak(i,at,frame)||book&&rearSplit(i,book,frame)||offsetSplit(i,at,frame);
        if(risk)return risk;
        // The first split can precede any rising wave. Only use prices
        // known at this instant, never independent highs and lows.
@@ -14087,7 +14135,8 @@ const PhaseScan=(()=>{
      // split. Inspect the earlier prints with their peak book intact,
      // then retire the wave and its book together before confirmation.
      const opening=!rising&&!wave&&!gated&&!warning&&!f.deep?{i}:null;
-     const inside=between(i,start,t,opening)||(f.enough&&fromPeak(i,t));
+     retainOffsets(i,start);
+     const inside=between(i,start,t,opening)||(f.enough&&(fromPeak(i,t)||offsetSplit(i,t)));
      if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
      const turn=rising?reversal(i,rising):opening?.at!=null?reversal(i,opening):null;
@@ -14724,10 +14773,55 @@ const PhasePanel=(()=>{
 const RiskReport=(()=>{
  let data=null,health=null,stale=new Set(),key='',tab='feed',saved=null;
  const waiting=new Map(),warned=new Set(),chimes=new Map();
+ const gaps=new Map(),samples=[];
+ let sampleDay='';
+ // A risk with a missing next quote has no known trigger price. Time
+ // its own warning from the last verified exchange second. Keep this
+ // ledger in memory, separate from the confirmed signal counters.
+ function timeGaps(rows){
+   if(sampleDay!==s.day){sampleDay=s.day;samples.length=0;gaps.clear()}
+   for(const [code,r] of gaps)if(!rows.some(x=>x.code===code&&x.time===r.time))gaps.delete(code);
+   if(!rows.length||QuoteClock.calibrating())return;
+   const active=()=>!historical&&!document.hidden&&!document.querySelector('dialog[open]');
+   const now=performance.now(),todo=[];
+   for(const x of rows){
+     let r=gaps.get(x.code);
+     if(!r){
+       const age=QuoteClock.now()-Date.parse(s.day+'T'+x.time+'+08:00');
+       if(!Number.isFinite(age)||age<5000)continue;
+       r={time:x.time,name:x.name,code:x.code,start:now-age,total:null};
+       gaps.set(x.code,r);samples.push(r);
+       if(samples.length>200)samples.shift()
+     }
+     if(r.total==null&&!r.checking){r.checking=true;todo.push(r)}
+   }
+   if(!todo.length)return;
+   function exposed(el){
+     if(!el||el.checkVisibility&&!el.checkVisibility({visibilityProperty:true,opacityProperty:true}))return false;
+     const b=el.getBoundingClientRect();
+     if(!b.height||!b.width||b.top<0||b.left<0||b.bottom>innerHeight||b.right>innerWidth)return false;
+     // Fractional text edges may hit adjacent whitespace in Chromium.
+     // Probe inside the glyph area, including the middle of the name.
+     return [b.top+3,b.bottom-3].every(y=>[b.left+3,b.left+b.width/2,b.right-3].every(x=>el.contains(document.elementFromPoint(x,y))))
+   }
+   function probe(list,second){
+     const banner=$('quoteCaution'),front=active(),title=front&&exposed(banner.querySelector('b')),again=[];
+     for(const r of list){
+       r.checking=false;
+       if(gaps.get(r.code)!==r||r.total!=null)continue;
+       const el=title&&banner.querySelector('[data-gap="'+r.code+'"]');
+       if(!el||el.dataset.at!==r.time||!exposed(el))continue;
+       if(second)r.total=Math.ceil(performance.now()-r.start);
+       else{r.checking=true;again.push(r)}
+     }
+     if(again.length)requestAnimationFrame(()=>probe(again,true))
+   }
+   requestAnimationFrame(()=>probe(todo,false))
+ }
  const unique=rows=>[...new Map(rows.map(r=>[r.code,r])).values()];
  function update(input){
    data=input;
-   if(!data){health=null;$('feedAlert').hidden=$('quoteCaution').hidden=true;return}
+   if(!data){health=null;gaps.clear();$('feedAlert').hidden=$('quoteCaution').hidden=true;return}
    const {market,plans,flows}=input;
    const people=[...plans.values()];
    data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
@@ -14755,7 +14849,7 @@ const RiskReport=(()=>{
    const status=new Map(),lost=[];
    for(const r of data.roster){
      const line=s.lines[r.code],row=market.byCode.get(r.code);
-     const observation=Guard.quote(live?now:null,s.day,line),{age}=observation;
+     const observation=Guard.quote(live?now:null,s.day,line,live&&FastRisk.shock(r.code)),{age}=observation;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
      const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);
@@ -14842,6 +14936,11 @@ const RiskReport=(()=>{
  function feed(){
    const metrics=FastRisk.stats();
    const timer=x=>x==null?'未测':(x/1000).toFixed(x%10&&[5000,7000,8000].some(t=>Math.abs(x-t)<5)?3:2)+' 秒';
+   const seen=samples.filter(r=>r.total!=null),late=seen.filter(r=>r.total>FastRisk.deadline);
+   const pending=!historical&&samples.length?'<h3>待核提醒上屏 · 单独计时</h3>'+
+     line('8 秒内 '+(seen.length-late.length)+' 条','超时 '+late.length+' 条 · 未测 '+(samples.length-seen.length)+' 条',seen.length<samples.length||!!late.length)+
+     '<p>从最后一笔有效报价算起，满 5 秒仍无新价才提示。连续两帧看到“风险待核”和股票名才计时。仅保留本页当日最近 200 条，不计入下方已确认信号。</p>'+
+     samples.slice(-6).reverse().map(r=>line(r.time+'　'+r.name,timer(r.total),r.total==null||r.total>FastRisk.deadline)).join(''):'';
    const cover=historical?.source==='cloud'?'<h3>重点股 · 档案覆盖</h3>'+
      ['000158','002261','600410','002467'].map(c=>{
        const tape=!!historical.tape?.stocks[c]?.length;
@@ -14851,7 +14950,7 @@ const RiskReport=(()=>{
      health.gapsAtRisk.map(r=>line(r.label+' · '+r.name,r.detail,true)+
        (r.link.length?'<p>关联'+esc(r.link.join('、'))+'</p>':'')).join('')+
        '<p>以上为最后一次可核实的报价，不推断当前封板或修复。原有风险继续保留。</p>':'';
-   return cover+gap+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
+   return cover+gap+pending+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
      line('当前计时依据',QuoteClock.label())+
      '<p>官网用本站多次响应的时间核对电脑时钟，偏差明显时按较晚的时间估计延迟。核时不会修改系统时间，也不会按报价延迟倒推。未核对时按本机计时。</p>'+
      (metrics.count?line('5 秒内 '+metrics.within5+' 条','超过 5 秒至 7 秒 '+(metrics.within7-metrics.within5)+' 条')+
@@ -14923,10 +15022,12 @@ const RiskReport=(()=>{
      const focus=reviewMode&&data.cycle.groups.get(theme)?.monitors;
      const selected=focus&&atRisk.find(r=>focus.some(x=>x.code===r.code));
      const rows=selected&&selected!==first?[first,selected]:[first];
-     set('quoteCaution','<b>风险待核</b>'+rows.map(r=>'<span><strong>'+esc(r.label+' · '+r.name)+'</strong>　'+
+     const tag=r=>'<strong data-gap="'+esc(r.code)+'" data-at="'+esc(r.time)+'" title="'+esc(r.detail)+'">'+esc(r.label+' · '+r.name)+'</strong>';
+     set('quoteCaution','<b>风险待核</b>'+atRisk.map(r=>!rows.includes(r)?tag(r):'<span>'+tag(r)+'　'+
        esc(r.detail)+(r.link.length?'　关联'+esc(r.link[0])+(r.link.length>1?'等 '+r.link.length+' 只':''):'')+'</span>').join('')+
        '<em>'+(atRisk.length>1?'共 '+atRisk.length+' 只 · ':'')+'核查 ↗</em>')
    }
+   if(historical)gaps.clear();else timeGaps(atRisk);
    const describe=(title,list)=>list.length?title+' · '+list.slice(0,2).map(r=>r.name).join('、')+
      (list.length>2?'等 '+list.length+' 只':''):'';
    banner.hidden=!health.overdue.length;
@@ -15330,7 +15431,7 @@ const Guard=(()=>{
  // Consult the same exchange-timed print as the phase detector. If both
  // clocks stop, keep the last price explicitly in the past tense. Never
  // use a minute close, a prior session or a nominal board limit here.
- function quote(now,day,line){
+ function quote(now,day,line,fall){
    const tick=Three.observedTick(line),time=tick?.time||line?.time;
    const age=now?quoteAge(now,day,time,0):null;
    const out={time,age};
@@ -15341,6 +15442,10 @@ const Guard=(()=>{
      out.risk=near?delta===0?'上次在跌停价':'距跌停 '+delta.toFixed(2)+' 元':
        '跌幅 '+(-Three.pct(price,line.base)).toFixed(2)+'%';
      out.price=price;out.near=near
+   }else if(fall?.shock&&fall.time===time&&fall.price===price&&fall.prev===line.base){
+     // Only the final, unreplaced print can support a stalled shock.
+     out.price=price;
+     out.risk='急杀 '+fall.shock.span+' 秒 '+fall.shock.rate.toFixed(2)+'%'
    }
    return out
  }
@@ -16478,7 +16583,8 @@ const FastRisk=(()=>{
    if(prev&&prev.time>q.time)return;
    const first=prev?.time===q.time&&prev.price===q.price?prev.received:received;
    const atFloor=Three.eq(q.price,q.down);
-   const next={...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||atFloor};
+   const repeat=prev?.time===q.time&&prev.price===q.price&&prev.prev===q.prev;
+   const next={...q,received:first,shock:repeat?prev.shock:null,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||atFloor};
    quotes.set(c,next);
    // Joining a session with an old seal is not a newly timed touch.
    // A stale first snapshot must not swallow the next fresh observation.
@@ -16489,6 +16595,7 @@ const FastRisk=(()=>{
    }
    const signal=detect(firstFloor?null:prev,q);
    if(!signal)return;
+   if(signal.kind==='瞬时急杀')next.shock=signal;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
    if(tradeAt){
@@ -16656,8 +16763,12 @@ const FastRisk=(()=>{
    const text=[count?deadline/1000+' 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
    return {rows:records,met,within5,within7,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
+ function shock(c){
+   const q=quotes.get(c);
+   if(q?.shock&&!historical&&day===s.day)return q
+ }
  function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
- return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
+ return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,shock,get events(){return !historical&&day===s.day?journal:[]}}
 })();
 
 'use strict';
