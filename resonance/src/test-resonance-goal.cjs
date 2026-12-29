@@ -136,6 +136,8 @@ async function exercise(browser,correction){
    const seek=t=>$('#track').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},t);
    await seek(40);assert.doesNotMatch(await read('#cycleBar'),/两成|＜2成|禁做/);
    await seek(41);assert.match(await read('#phaseState'),/集体退潮[\s\S]*二六三[\s\S]*3\/6/);
+   assert.equal(await $('#phaseState span button[data-code="002467"]').count(),1);
+   assert.equal((await read('#phaseState')).split('3/6')[0].split('二六三').length,2);
    assert.match(await read('#cycleBar'),/仓位＜2成/);
    assert.match(await read('#riskList [data-kind="集体退潮"] >> nth=0'),/09:32:03/);
    const note=await read('#riskList [data-kind="集体退潮"] >> nth=0');

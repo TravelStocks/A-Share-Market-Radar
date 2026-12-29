@@ -429,4 +429,40 @@ for(const source of ['live','repair','tape'])for(const at of [23,31]){
  }
  assert.deepEqual(events,expected)
 }
-console.log('Intracell chronology, held-risk continuity, non-overlap, archive parity and minute backfill passed.',checks,'split checks');
+// A first weak follower can cancel strength before a second one joins.
+// A simultaneous pair is still detectable until the risk watch expires.
+let joins=0,recurrences=0;
+for(const source of ['live','repair','tape']){
+ for(let at=27;at<=39;at++)for(let span=1;span<=3;span++){
+   for(const mode of ['overlap','one','offset','light']){
+     function price(j,t){
+       if(t<15)return t<12?10.06:10;
+       if(j<3)return 10.12;
+       if(j===3&&t>=at-span&&t<=at-Number(mode==='offset'))return 9.90;
+       if(j===4&&t===at&&mode!=='one')return mode==='light'?9.97:9.90;
+       return 10.05
+     }
+     const {events}=scan(price,{source,stocks:all,extra:[at-span,at,at+1],until:60});
+     const splits=events.filter(([kind])=>kind==='题材分歧');
+     assert.deepEqual(splits,mode==='overlap'?[['题材分歧',h(at)]]:[],[source,at,span,mode].join('/'));
+     joins++
+   }
+ }
+ for(let at=25;at<=39;at++)for(const mode of ['overlap','one','offset','light','none']){
+   function price(j,t){
+     if(t<15)return t<12?10.06:10;
+     if(j<3)return 10.12;
+     if(j<=4&&t===21)return 9.90;
+     const dip=j===3&&t===at||j===4&&t===at+Number(mode==='offset')&&mode!=='one';
+     return mode!=='none'&&dip?(mode==='light'?9.97:9.90):10.05
+   }
+   const {states,events}=scan(price,{source,stocks:all,extra:[at,at+1,at+2],until:60});
+   const release=mode==='overlap'?Math.ceil((at+1)/3)*3+15:39;
+   assert.deepEqual(events,[start,['题材分歧',h(21)]]);
+   for(let t=21;t<release;t+=3)assert.equal(states[t/3]?.since,h(21));
+   assert(!states[release/3],[source,mode,at,release].join('/'));
+   recurrences++
+ }
+}
+console.log('Intracell chronology, held-risk continuity, non-overlap, archive parity and minute backfill passed.',
+ checks,'split checks,',joins,'delayed joins,',recurrences,'recurrences');

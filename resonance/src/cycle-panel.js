@@ -75,10 +75,12 @@ const CyclePanel=(()=>{
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
      box.hidden=false;box.dataset.tone=st.lock||st.retreat||weak||split||phase?.recovering||kind==='行情待核'?'risk':phase&&phase.kind!=='水下修复'?'rise':'idle';
+     const button=r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>';
+     const subject=names.length===1&&names[0].name&&note.startsWith(names[0].name)?names[0]:null;
      set('phaseState','<b>'+kind+(pending?' · 待核':'')+'</b>'+
        '<time>'+esc(st.lock?.time||st.retreat?.since||phase?.since||'')+'</time>'+
-       names.map(r=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'">'+esc(r.name)+'</button>').join('')+
-       '<span>'+esc(note)+'</span>')
+       (subject?'<span>'+button(subject)+esc(note.slice(subject.name.length))+'</span>':
+         names.map(button).join('')+'<span>'+esc(note)+'</span>'))
    }
    const progressNow=RiskWatch.progress(theme,top),q=st.quality;
    const checkpoint=progressNow&&progressNow.stage&&progressNow.age<progressNow.wait?

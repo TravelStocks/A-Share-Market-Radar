@@ -4,16 +4,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {fixture,Three,Discipline,names,cases}=require('./benchmark-stream.cjs');
 const {rig,watchRig}=require('./test-priority-stream.cjs');
 const {codes}=require('./core-prints.cjs');
-async function exercise([day,time,title,kind],offsets,variant,background=false,phaseLag=0,delay=1250){
- const ids=day==='2026-12-25'?codes:['002467','002017','000555'];
+async function exercise([day,time,title,kind],offsets,variant,background=false,phaseLag=0,delay=1250,participants){
+ const ids=participants||(day==='2026-12-25'?codes:['002467','002017','000555']);
  const lags=Object.fromEntries(ids.map((c,i)=>[c,offsets[i]]));
  const lead=phaseLag?5750+phaseLag*1000:3400;
  if(phaseLag)for(const c of Object.keys(fixture(day,time).saved.lines))lags[c]=phaseLag;
- const data=fixture(day,time,{lags,complete:true}),{target,saved}=data;
+ const data=fixture(day,time,{lags,complete:true,recentHistory:!!participants}),{target,saved}=data;
  const groups=Discipline.roster(data.review.groups,names);
  for(const group of groups)group.stocks=group.stocks.filter(r=>!/^(30|68)/.test(r.code));
  const group=groups.find(g=>g.title===title);
- const plans=new Map((phaseLag?data.review.plans:[]).filter(p=>!/^(30|68)/.test(p.code)&&
+ const plans=new Map((phaseLag||participants?data.review.plans:[]).filter(p=>!/^(30|68)/.test(p.code)&&
    (!p.executionDay||p.executionDay===day)).map(p=>[p.code,p]));
  const chart=background?groups.find(g=>g.title!==title).title:title;
  const rows=Object.keys(saved.lines).map(code=>({code,name:names[code]}));
@@ -29,7 +29,7 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
  const x=rig({rows,replay,offset:(target-36000)*1000-lead,wait:90000,delay:()=>delay,
    onPaint(s,stream,at){
      if(!at)return;
-     for(const e of w.run(s,stream,background||phaseLag?groups:[group],chart,stage,plans))if(e.theme===title)
+     for(const e of w.run(s,stream,background||phaseLag||participants?groups:[group],chart,stage,plans))if(e.theme===title)
        events.push({time:e.time,kind:e.kind,detected:at-lead,focus:e.focus,leaders:e.leaders?.map(r=>r.code)})
    }});
  x.useTrades((c,tick,now)=>{
@@ -48,7 +48,7 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
  await x.until(lead+7600);x.stream.stop();
  assert.deepEqual(x.exceptions,[]);
  const matches=events.filter(e=>e.kind===kind&&Math.abs(Three.toSec(e.time)-target)<6);
- return {day,time,title,kind,lags,matches,probes,chart,phaseLag,delay,plans:[...plans.keys()]}
+ return {day,time,title,kind,lags,matches,probes,chart,phaseLag,delay,plans:[...plans.keys()],...(participants?{events}:{})}
 }
 async function main(){
  const details=[],misses=[],shifted=[];

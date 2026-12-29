@@ -9,11 +9,12 @@ const PhaseScan=(()=>{
    const ids=new Set(cores.map(r=>r.code)),tracks=rows.map(r=>({r,core:ids.has(r.code),
      monitor:r.priority==='risk'&&r.core!==false,last:-Infinity}));
    const breadth=Math.max(3,Math.floor(n/2)+1),confirmed=Math.max(3,Math.ceil(2*n/3));
+   const side=Math.max(2,Math.ceil(n/4));
    const neededRear=Math.min(rear,Math.max(2,Math.ceil(rear/2)));
    const limit=Three.toSec(market.latest);
    const prior=options.priorSplit?.(title);
    let weak=prior?{i:0,at:34200,why:'前日分歧'}:null;
-   let divided=null,calm=null,wave=null,lastUp=-Infinity,opened=false;
+   let divided=null,splitBase=null,calm=null,wave=null,lastUp=-Infinity,opened=false,lastStart;
    let barrier=-1,warning=null,rising=null,rearRisk=null,recheck=null,afterSplit=null;
    const dispersed=(best,worst,lagging)=>best>=3-eps&&best-worst>=6-eps&&lagging>=Math.ceil(c/3);
    // A complete trade tape stores changes only. A minute bar or a price
@@ -80,7 +81,6 @@ const PhaseScan=(()=>{
        }
      }
      const enough=known===c&&count>=confirmed;
-     const side=Math.max(2,Math.ceil(n/4));
      // The same shock can land in adjacent cells for different symbols.
      // Accept opposite core shocks even when a third anchor is flat.
      const opposed=!open&&i-k<=2&&fastUp&&fastDown||fastUp&&down>=side||fastDown&&up>=side;
@@ -174,12 +174,20 @@ const PhaseScan=(()=>{
    // Short windows stop at launch, so flat leaders can look neutral
    // when the rear suddenly turns against the original group move.
    // Check that same baseline before retiring the positive signal.
-   function waveSplit(i,at,frame){
-     if(!wave||at-wave.at>90)return;
-     const a=compare(i,wave.k,frame);
+   function opposing(i,at,frame,ref){
+     if(!ref||at-ref.at>90||ref.until!=null&&at>ref.until)return;
+     const a=compare(i,ref.k,frame);
      // A single leader plunging against flat peers keeps the named
      // core warning. Require a group of actual decliners for this path.
-     if(!a.clash||!a.fastUp||a.down<Math.max(2,Math.ceil(n/4)))return;
+     if(!a.clash||!a.fastUp||a.down<side)return;
+     return a
+   }
+   function waveSplit(i,at,frame){
+     // The first declining stock may already have cancelled strength.
+     // The risk watch still has the group's original common reference.
+     const ref=wave||rising,a=opposing(i,at,frame,ref);
+     if(!a)return;
+     splitBase={k:ref.k,at:ref.at};
      const state=describe(split,a,Three.hms(at),'本轮核心与同组个股分化',null,null,frame);
      const down=tracks.filter(x=>x.rate<0&&!state.leaders.some(v=>v.code===x.r.code));
      if(down.length)state.reason+=' · 走弱股 '+down.sort((x,y)=>x.rate-y.rate).slice(0,3).map(x=>x.r.name).join('、');
@@ -394,6 +402,8 @@ const PhaseScan=(()=>{
        }
        const sampled=snapshot(i,at,book);
        const {frame,green,positive,known,enough,spread}=sampled;
+       const recurring=divided&&enough&&opposing(i,at,frame,splitBase);
+       if(recurring)calm=null;
        const opposition=enough&&waveSplit(i,at,frame);
        if(known<n&&wave?.ready!=null&&disprovesHold(i,sampled,book)){
          wave.ready=null;
@@ -427,6 +437,10 @@ const PhaseScan=(()=>{
          })
        }
        if(spread||signal?.clash){
+         // This recurrence has already reset the original split. A
+         // complete, quiet close can now be the first sample of a new
+         // hold, even if a rolling window also found the same dip.
+         if(recurring&&!spread&&signal.k===splitBase.k)continue;
          // A shifted comparison baseline alone must not restart the
          // calm clock when an unrelated symbol refreshes mid-cell.
          const hit=describe(split,signal,Three.hms(at),spread?'核心强弱分化':'核心与同组个股分化',null,null,frame);
@@ -574,15 +588,22 @@ const PhaseScan=(()=>{
        (missing?' · 报价待核':' · 等待收复一半跌幅并保持 15 秒')};
      return true
    }
+   const lagging=[];
    for(let i=0;i<=market.end;i++){
      // Lunch resets positive holds and comparison baselines, never an
      // unresolved split. The afternoon must supply its own recovery quotes.
-     if(i===Three.mid+1){calm=wave=weak=rising=rearRisk=afterSplit=null;barrier=i}
+     if(i===Three.mid+1){calm=wave=weak=rising=rearRisk=afterSplit=splitBase=null;barrier=i}
      const start=i<=Three.mid?0:Three.mid+1;
+     // A peer's trade page can move the market to the next slot while
+     // this group's HTTP batch still ends in the previous one. Assess
+     // that slot with its own prices before observe() advances them.
+     if(i===market.end&&i>start&&tracks.some(({r})=>!r.history&&r.quality[i]!==2&&
+         r.quality[i-1]===2&&r.bucket[i-1]<Three.at(i-1)))alignment(i-1);
      const f=observe(i,Three.at(start)),t=f.latest;
      const a=cycle.native.state(title,i),q=a?.quality;
-     const gated=f.missingMonitor||options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
+     const veto=options.locked?.(title,i)||a?.level||a?.retreat||a?.lock||q?.warning||q?.allBroken||q?.unknown?.length||
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
+     const gated=f.missingMonitor||veto;
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
      const expires=rising&&t>rising.until;
@@ -611,6 +632,7 @@ const PhaseScan=(()=>{
      const simultaneous=turn&&rising&&f.enough&&rearSplit(i,rising.peaks);
      if(simultaneous)rearRisk=rising.peaks;
      const opposition=!inside&&!simultaneous&&f.enough&&waveSplit(i,t);
+     const unsettled=divided&&f.enough&&opposing(i,t,null,splitBase);
      if(turn){
        if(warning)for(const old of warning.hits){
          const repeat=turn.hits.find(h=>h.r===old.r);
@@ -639,6 +661,13 @@ const PhaseScan=(()=>{
        }
        if(divided)states[i]={...divided,unknown:true};
        else if(warning)states[i]=reversals[i];
+       // A different group's print can advance the page before the local
+       // batch moves. Display the just-observed start at its original time
+       // only. Never fill a cell or extend a strong confirmation clock.
+       if(options.currentQuote&&i===market.end&&i>start&&!veto&&!f.deep&&!warning&&!divided&&
+          wave?.i===i-1&&(wave.state.kind===returning||wave.state.kind===launch)&&!wave.state.recovering&&
+          rows.every(r=>r.quality[i]===3&&r.quality[i-1]===2&&options.currentQuote(r,i-1)))
+         lastStart=wave.state;
        wave=calm=null;
        continue
      }
@@ -670,6 +699,18 @@ const PhaseScan=(()=>{
          const candidate=compare(i,k);
          if(candidate.rise)signal=candidate
        }
+     }
+     // Fixed windows can straddle a diversion veto. Use the first
+     // complete, clear observation after it as a common baseline.
+     // Require all anchors, a broad advance and no contrary moves.
+     const cleared=barrier+1;
+     if(!signal&&!wave&&weak&&!warning&&!divided&&!blocked&&f.full&&f.corePositive&&f.green*2>n&&
+        barrier>=start&&barrier>=weak.i&&i>cleared&&t-Three.at(cleared)<=60&&
+        pressure?.states[barrier]?.some(e=>e.kind==='疑似分流'&&!e.unknown)&&
+        tracks.every(x=>x.r.history||x.r.quality[cleared]===2&&t-x.r.bucket[cleared]<=60)){
+       const pulse=compare(i,cleared);
+       if(pulse.rise&&pulse.count===n&&pulse.cu===c&&!pulse.down&&pulse.up>=confirmed&&
+          leaderMoves(pulse,i).fast)signal={...pulse,afterDiversion:true}
      }
      let initial,qualifiedAt=t;
      if(signal?.rise&&!blocked){
@@ -750,8 +791,11 @@ const PhaseScan=(()=>{
          states[i]={...divided,unknown:true};
          calm=null;continue
        }
-       calm??=t;
-       if(f.earliest-calm>=15)divided=rearRisk=null;
+       // A new simultaneous dip resets the quiet interval. Keep the
+       // original timestamp and never count the dip itself as quiet.
+       if(unsettled)calm=null;
+       else calm??=t;
+       if(calm!=null&&f.earliest-calm>=15)divided=rearRisk=splitBase=null;
        else if(!warning)states[i]=divided
      }
      if(blocked){
@@ -773,7 +817,7 @@ const PhaseScan=(()=>{
      if(!wave&&signal?.rise&&(weak||t-lastUp>=90)){
        verifyLeaders(signal,i);
        const kind=!f.corePositive?bounce:weak?returning:launch;
-       const why=(weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
+       const why=(signal.afterDiversion?'分流缓解后核心同步走强':weak?.why||(signal.k<0?'开盘共振':'核心与同组个股同步走强'))+
          (follow?' · '+lead.time+' '+lead.name+'先动，'+chain.firstAge+' 秒后跟涨扩散':'');
        const ready=signal.decisive&&f.corePositive&&f.green*2>n?qualifiedAt:null;
        const state=describe(kind,signal,Three.hms(t),why,f,ready);
@@ -781,7 +825,7 @@ const PhaseScan=(()=>{
        wave={i,at:t,k:signal.k,state,why,ready};
        if(kind===returning&&wave.ready!=null)state.qualifyingAt=wave.ready;
        rising={i,at:opening?.at??t,participants:opening?.participants,kind,until:t+15,k:signal.k,peaks:initial};
-       divided=weak=calm=rearRisk=null;lastUp=t;
+       divided=weak=calm=rearRisk=splitBase=null;lastUp=t;
        states[i]=state;
        continue
      }
@@ -812,23 +856,50 @@ const PhaseScan=(()=>{
    }
    // Only request evidence up to the observed group time. A print later
    // than this cannot prove two moves overlapped at the earlier instant.
-   const lagging=[];
    if(recheck&&!divided)for(const x of tracks){
      const at=recheck.until-Three.step;
-     if(x.ok&&x.last<at&&at-x.last<=Three.step)lagging.push({code:x.r.code,through:Three.hms(at)})
+     if(x.ok&&x.last<at&&at-x.last<=Three.step&&!lagging.some(r=>r.code===x.r.code))
+       lagging.push({code:x.r.code,through:Three.hms(at)})
    }
-   // A delayed anchor may be the only stock about to cross a
-   // threshold. Seek a dated close while leaders are already moving.
-   // These filters only allocate lookups — they never award a signal.
-   const end=market.end,close=Three.at(end);
-   const eligible=tracks.filter(x=>(x.core||x.monitor)&&x.ok&&!x.held&&!x.r.history);
-   const moving=eligible.some(({r})=>windows.some(k=>end>=k&&r.quality[end-k]===2&&
-     close-Three.at(end-k)<=60&&Math.abs(Three.pct(r.p[end],r.p[end-k]))>=.5-eps));
-   if(moving||wave||rising||afterSplit)for(const x of eligible){
-     if(close>x.last&&close-x.last<Three.step&&!lagging.some(r=>r.code===x.r.code))
-       lagging.push({code:x.r.code,through:Three.hms(close),align:true})
+   alignment(market.end);
+   return {states,events,reversals,lagging,lastStart}
+   function alignment(end){
+     // A delayed anchor may be the only stock about to cross a
+     // threshold. Seek a dated close while leaders are already moving.
+     // These filters only allocate lookups — they never award a signal.
+     const close=Three.at(end);
+     const delayedHere=x=>(end===market.end||x.r.quality[market.end]!==2)&&
+       close>x.last&&close-x.last<Three.step&&!lagging.some(r=>r.code===x.r.code);
+     const eligible=tracks.filter(x=>(x.core||x.monitor)&&x.ok&&!x.held&&!x.r.history);
+     const moving=eligible.some(({r})=>windows.some(k=>end>=k&&r.quality[end-k]===2&&
+       close-Three.at(end-k)<=60&&Math.abs(Three.pct(r.p[end],r.p[end-k]))>=.5-eps));
+     if(moving||wave||rising||afterSplit)for(const x of eligible){
+       if(delayedHere(x))
+         lagging.push({code:x.r.code,through:Three.hms(close),align:true})
+     }
+     // A follower a second behind can be the deciding vote on either
+     // side of the split threshold. Ask for its dated execution only
+     // when moving that one vote can change the result.
+     if(rear&&eligible.length&&(moving||wave||rising||divided)){
+       const delayed=tracks.filter(x=>!x.core&&!x.monitor&&x.ok&&!x.held&&!x.r.history&&delayedHere(x));
+       if(!delayed.length)return;
+       const candidates=new Map(),start=end<=Three.mid?0:Three.mid+1;
+       const refs=new Set(windows.map(span=>end-span));
+       if(wave||rising)refs.add((wave||rising).k);
+       for(const k of refs){
+         if(k<start||!possible(end,k))continue;
+         const a=compare(end,k);
+         if(!a.fastUp||a.count<confirmed||a.down!==side&&a.down!==side-1)continue;
+         for(const {r,rate,since} of delayed){
+           if((rate<0)!==(a.down===side)||since>k||!Three.recent(r,k,Three.at(k)))continue;
+           const gap=Math.abs(Three.pct(r.p[end],r.p[k])+.4);
+           if(gap<=impulse+eps&&gap<(candidates.get(r.code)??Infinity))candidates.set(r.code,gap)
+         }
+       }
+       for(const [code] of [...candidates].sort((a,b)=>a[1]-b[1]).slice(0,2))
+         lagging.push({code,through:Three.hms(close),align:true,follower:true})
+     }
    }
-   return {states,events,reversals,lagging}
  }
  function compile(market,flows,cycle,themes,options={}){
    const groups=new Map(),events=[];

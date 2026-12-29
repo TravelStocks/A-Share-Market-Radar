@@ -33,7 +33,7 @@ for(const item of days){
  const m=Three.compile(s,false,false,tape,groups,trades),flows=Relay.compile(m,Three,new Map(trades.map(p=>[p.code,p])),m.end);
  const hw=groups.find(g=>g.stocks.some(p=>p.priority==='leader')).title;
  const normal=Cycle.compile(m,s,flows,Three,m.end);
- const phases=PhaseScan.compile(m,flows,normal,ThemeRisk.compile(m,flows));
+ const pressure=ThemeRisk.compile(m,flows),phases=PhaseScan.compile(m,flows,normal,pressure);
  // Independent oracle over the raw dated tape, without using the grid,
  // chart sampling or PhaseReview's own observation lookup.
  function rawPrice(code,t){
@@ -86,12 +86,21 @@ for(const item of days){
    assert.deepEqual(status,['tape','tape','tape','tape']);
    assert.deepEqual(trio.map(e=>[e.kind,e.time,e.focus]),[
      ['题材启动','09:30:30','600410'],['核心回落','09:30:48','000158'],
-     ['题材启动','10:18:18','600410'],['回流启动','10:29:42','600410']
+     ['题材启动','10:18:18','600410'],['回流启动','10:29:24','600410']
    ]);
    for(const e of [trio[0],trio[2],trio[3]])
      assert.deepEqual(new Set(e.leaders.map(r=>r.code)),new Set(focus.slice(0,3)));
    assert.match(trio[1].reason,/常山北明 15 秒 -0\.82%/);
    assert.match(trio[3].reason,/急涨核心 1 只，需 2 只/);
+   const base=Three.toSec('10:28:45'),k=Three.index('10:28:45');
+   assert(pressure.groups.get(hw).states[k-1].some(e=>e.kind==='疑似分流'));
+   assert(!pressure.groups.get(hw).states.slice(k,trio[3].i+1).some(a=>a?.length));
+   assert.match(trio[3].reason,/分流缓解后核心同步走强 · 较 10:28:45/);
+   const change=(code,t)=>rawPrice(code,t)/rawPrice(code,base)-1;
+   const at=Three.toSec(trio[3].time);
+   for(let t=base;t<at;t++)assert(focus.slice(0,3).some(c=>change(c,t)<.004));
+   for(const c of focus.slice(0,3))assert(change(c,at)>=.004);
+   assert.deepEqual(focus.slice(0,3).filter(c=>change(c,at)>=.008),['600410']);
    assert(!phases.groups.get(hw).states.some(x=>x?.kind==='强回流'))
  }
  const events=normal.events.filter(e=>e.theme.includes('量子')&&['集体退潮','题材退潮','核心跌停'].includes(e.kind));

@@ -8,7 +8,7 @@ const trio=[['000158','常山北明'],['002261','拓维信息'],['600410','华�
 const others=Array.from({length:4},(_,j)=>({code:String(601120+j),name:'后排'+j,role:'后排'}));
 const group=trio.concat(others);
 const kinds=x=>x.events.map(e=>e.kind);
-function evaluate(s,stocks,{tape,clock=Three,lock=false,prior=false,pressure,alter}={}){
+function evaluate(s,stocks,{tape,clock=Three,lock=false,prior=false,pressure,alter,currentQuote}={}){
  const m=Three.compile(s,false,false,tape,[{title,stocks}]);
  const end=clock.index(m.latest,true),f=Relay.compile(m,clock,new Map(),end);
  const cycle=Cycle.compile(m,s,f,clock,end),theme=ThemeRisk.compile(m,f);
@@ -17,9 +17,10 @@ function evaluate(s,stocks,{tape,clock=Three,lock=false,prior=false,pressure,alt
  if(alter)cycle.groups.get(title).states.forEach(alter);
  const result=PhaseScan.compile(m,f,cycle,theme,{
    locked:(name,i)=>name===title&&(typeof lock==='function'?lock(i):lock),
+   currentQuote,
    priorSplit:name=>name===title&&prior
  });
- return {events:result.events,states:result.groups.get(title).states,cycle:cycle.events}
+ return {events:result.events,states:result.groups.get(title).states,cycle:cycle.events,lagging:result.groups.get(title).lagging,lastStart:result.groups.get(title).lastStart}
 }
 // The clock can alternate between cells even with no dropped HTTP batches.
 // Build from observed times up to the cutoff, never from later snapshots.
@@ -70,6 +71,57 @@ function sample(price,{stocks=trio,end=24,start=0,delay=0,minute=false,extra={},
  }
  const asof=Three.hms(Three.at(start+end)-(typeof delay==='number'?delay:0));
  return evaluate({day,asof,stamp:asof.slice(0,5),up:[],yest:[],down:[],lines},stocks,opts)
+}
+{
+ // An unrelated market tick can advance the global slot first. Only a
+ // complete set of original quotes may keep the previous start visible.
+ const price=(j,i)=>i<5?10:i===5?10.12:null;
+ const live={end:6,prior:true,currentQuote:()=>true};
+ const visible=sample(price,live);
+ assert.equal(visible.lastStart?.since,'09:30:15');
+ assert.equal(visible.states[6],undefined);
+ assert.deepEqual(kinds(visible),['回流启动']);
+ for(const change of [{currentQuote:undefined},{currentQuote:r=>r.code!=='002261'},{end:7},
+   {lock:i=>i===6},{pressure:i=>i===6?[{kind:'疑似分流'}]:[]}]){
+   assert.equal(sample(price,{...live,...change}).lastStart,undefined);
+ }
+ assert.equal(sample((j,i)=>!j&&i===6?9:price(j,i),live).lastStart,undefined);
+ assert.equal(sample((j,i)=>i<5?10:i<=8?10.12:null,{...live,end:9}).lastStart,undefined);
+}
+{
+ // A different stock may move the clock forward one cell first.
+ // Ask only for the original deciding close, and never infer its price.
+ for(const missing of [true,false])for(const shift of [1,2])for(const end of [6,7,8]){
+   const price=(j,i)=>{
+     if(i<5)return 10;
+     if(j<3)return 10.12;
+     if(i===5)return 10.05;
+     if(j===3)return 9.90;
+     if(j===4)return i===6?9.97:missing?null:10.05;
+     return 10.05
+   };
+   const result=sample(price,{stocks:group,end,prior:true,delay:(j,i)=>i===6&&j===4?shift:0});
+   const pending=end===6||end===7&&missing;
+   assert.deepEqual(result.lagging,pending?[{code:'601121',through:'09:30:18',align:true,follower:true}]:[]);
+   assert.deepEqual(kinds(result),['回流启动'])
+ }
+}
+{
+ // Recovery across a 39 s interval. The shorter standard window
+ // misses the early steps. Its longer neighbour begins inside a veto.
+ const prices=(j,i)=>i<=7?10:10+[.09,.06,.05][j]*(i-7)/13;
+ const run=(veto,price=prices,opt={})=>sample(price,{end:20,prior:true,
+   pressure:i=>i<=6?[{kind:'疑似分流',...veto}]:null,...opt});
+ const resume=run({});
+ assert.deepEqual(kinds(resume),['回流启动']);
+ assert.match(resume.events[0].reason,/分流缓解后核心同步走强 · 较 09:30:21/);
+ assert.deepEqual(kinds(run({unknown:true})),[]);
+ assert.deepEqual(kinds(run({},prices,{lock:true})),[]);
+ assert.deepEqual(kinds(run({},prices,{pressure:'疑似分流'})),[]);
+ assert.deepEqual(kinds(run({},prices,{pressure:i=>i<=6?[{kind:'退潮加速'}]:null})),[]);
+ assert.deepEqual(kinds(run({},(j,i)=>j===2&&i===7?null:prices(j,i))),[]);
+ assert.deepEqual(kinds(run({},(j,i)=>j===2?10:prices(j,i))),[]);
+ assert.deepEqual(kinds(run({},(j,i)=>i<6?10:10.12)),[],'do not count a move inside the veto');
 }
 {
  const surge=(j,i)=>i<6?10:[10.14,10.11,10.09][j];

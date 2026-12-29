@@ -25,6 +25,10 @@ const RiskWatch=(()=>{
    if(!market){RiskReport.update(null);return}
    const themes=ThemeRisk.compile(market,flows,config),positions=new Map(),membership=new Map();
    const phases=PhaseScan.compile(market,flows,cycle,themes,{
+     currentQuote:!historical&&reviewMode&&seek==null&&info.network&&((r,i)=>{
+       const tick=Three.observedTick(s.lines[r.code]);
+       return tick?.time&&Three.toSec(tick.time)===r.bucket[i]&&tick.price===r.p[i]
+     }),
      priorSplit:area=>cycle.groups.get(area).policy.priorSplit,
      locked:(area,i)=>!!cycle.native.state(area,i)?.retreat||cycle.groups.get(area).policy.stage==='fall'
    });
@@ -176,10 +180,13 @@ const RiskWatch=(()=>{
       const values=cores.map(r=>r.v?.[end]).filter(Number.isFinite);
       const spread=values.length>=2&&Math.min(...values)<=-2&&Math.max(...values)-Math.min(...values)>=6;
      if(lagging)for(const item of group.lagging||[]){
-        const direct=snapshot.plans.get(item.code);
-        const score=(direct?.planLabel?200:direct?100:0)+(!item.align?40:0)+
-          (spread?20:0)+Number(area===selected)*10+priority;
-       if(!pending.has(item.code)||pending.get(item.code).score<score)pending.set(item.code,{score,item})
+       const direct=snapshot.plans.get(item.code);
+       const score=(direct?.planLabel?200:direct?100:0)+(!item.align?40:0)+
+         (spread?20:0)+Number(area===selected)*10+priority;
+       // Never demote a core because another theme treats it as a follower.
+       const secondary=Number(item.follower&&!direct||false),old=pending.get(item.code);
+       if(!old||secondary<old.secondary||secondary===old.secondary&&score>old.score)
+         pending.set(item.code,{score,item,secondary})
      }
      // Another theme can advance the clock into the final cell while
      // the cores' decisive batch is still due. Use the last actual
@@ -200,19 +207,25 @@ const RiskWatch=(()=>{
        targets.set(r.code,Math.max(targets.get(r.code)||0,score))
      }
    }
-   if(lagging)for(const {item} of [...pending.values()].sort((a,b)=>b.score-a.score))lagging.push(item);
+   if(lagging){
+     let followers=0;
+     for(const {item,secondary} of [...pending.values()].sort((a,b)=>a.secondary-b.secondary||b.score-a.score)){
+       if(secondary&&++followers>2)break;
+       lagging.push(item)
+     }
+   }
    return [...targets].sort((a,b)=>b[1]-a[1]).map(([code])=>code)
  }
  function phase(title,i){
    const group=snapshot?.phases.groups.get(title),at=point(i);
-   const state=group?.states[at],drop=group?.reversals?.[at];
+   const state=group?.states[at]||(!historical&&seek==null&&at===snapshot?.end?group?.lastStart:undefined),drop=group?.reversals?.[at];
    // Keep both causes on the position pins. On the chart a new
    // damaged anchor should not disappear behind an older split.
    if(state?.kind==='题材分歧'&&drop?.since>state.since)
      return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
        ' · '+state.since+' 起题材分歧未解除'};
    if(!state||!positive.has(state.kind))return state;
-   const missing=RiskReport.expired(title,state.kind==='强回流');
+   const missing=RiskReport.expired(title,state.kind==='强回流'||state===group.lastStart);
    if(!missing.length)return state;
    return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 缺本时段报价或满 5 秒未更新，暂停确认走强',leaders:state.leaders}
  }

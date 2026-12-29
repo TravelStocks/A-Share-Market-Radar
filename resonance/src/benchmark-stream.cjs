@@ -99,7 +99,8 @@ function fixture(day,time,scenario){
      }else points.push({t,price,low,high})
    }
    prints[c]=points
-   trades[c]=changes.filter(([t])=>t>stop&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
+   const since=scenario?.recentHistory?target-84:stop+1;
+   trades[c]=changes.filter(([t])=>t>=since&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
  }
  // No final-day pool, final high/low, popularity backfill or future
  // minute closes in the preloaded session. Only yesterday's roster.
@@ -1106,7 +1107,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }
    for(const entry of touch==='repeat'?[result.fastLine]:stock?[result.fastLine,result.phaseState]:[result.phaseState]){
      assert(entry&&entry.submitted>=evidence.received,'no missing, stale or future signal for '+kind);
-     assert(entry.paint<=5000,kind+' took '+entry.paint+' ms in the controlled feed benchmark')
+     const limit=mode==='dated'&&scenario?.lags?8000:5000;
+     assert(entry.paint<=limit,kind+' took '+entry.paint+' ms in the controlled feed benchmark')
    }
    if(intra){
      const proof=result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&(mode!=='interval'||r.at>=before.received));
@@ -1167,8 +1169,16 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
    }
    if(mode==='dated'){
+     if(scenario?.lags){
+       const recovery=result.repairs.find(r=>r.c===scenario.code&&r.hasTarget&&r.received>=before.received);
+       assert(recovery&&recovery.received<=result.phaseState.submitted,'the deciding trade must precede the signal');
+       assert.equal(result.ledger.filter(e=>e.kind===kind&&e.time===time).length,1,'one dated observation')
+     }
      if(day==='2026-12-25'){
-       assert.match(result.phaseState.caption,/太极股份 9 秒 -1\.22%/);
+       // The last unchanged 18.93 snapshot is :42, or :44/:43 on a
+       // one/two second offset. The snapshot clock determines the peak age.
+       const lag=scenario?.lags?.['002368']||0,span=lag?6+lag:9;
+       assert(result.phaseState.caption.includes('太极股份 '+span+' 秒 -1.22%'));
        assert(!result.strongShown);
        assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
      }else if(day==='2026-12-29'){
@@ -1180,7 +1190,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
        }else{
          for(const name of ['常山北明','拓维信息','华胜天成'])assert(result.phaseState.caption.includes(name));
-         if(kind==='回流启动')assert.match(result.phaseState.caption,/急涨核心 1 只，需 2 只/)
+         if(kind==='回流启动')assert.match(result.phaseState.caption,/急涨核心 1 只，需 2 只.*分流缓解后核心同步走强/)
        }
        assert(!result.strongShown);
      }else if(kind==='回流启动'){
@@ -1192,7 +1202,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        assert.match(await p.locator('#cycleBar').innerText(),/仓位＜2成/);
        assert.equal(await p.locator('#riskList [data-kind="集体退潮"]').filter({hasText:time}).count(),1)
      }
-     return {day,time,kind,theme,...result}
+     return {day,time,kind,theme,lags:scenario?.lags,...result}
    }
    if(scenario&&mode!=='critical'&&mode!=='phase'){
      assert.match(result.phaseState.caption,scenario.expected);
@@ -1303,6 +1313,12 @@ if(require.main===module)(async()=>{
        results.push(await run(browser,['2026-12-25',dip?'09:30:23':'09:30:24','华为算力',dip?'核心回落':'强回流',null,
          {code:'000158',path:variant,offset:dip?1:0,lags:{},chart}]))
      }
+   }else if(mode==='dated'&&selected==='shifted'){
+     for(const delay of [1,2])for(const [day,time,title,kind,code] of [
+       ['2026-12-29','09:34:09','量子与网络安全','题材分歧','000555'],
+       ['2026-12-29','10:29:24','华为算力','回流启动','002261'],
+       ['2026-12-25','09:30:51','量子科技与AI安全','核心回落','002368']
+     ])results.push(await run(browser,[day,time,title,kind,null,{code,lags:{[code]:delay},recentHistory:true}]))
    }else if(mode==='dated'){
      for(const item of [
        ['2026-12-25','09:30:51','量子科技与AI安全','核心回落',null,{code:'002368'}],
@@ -1312,7 +1328,7 @@ if(require.main===module)(async()=>{
        ['2026-12-29','09:30:48','华为算力','核心回落'],
        ['2026-12-29','09:34:09','量子与网络安全','题材分歧'],
        ['2026-12-29','10:18:18','华为算力','题材启动'],
-       ['2026-12-29','10:29:42','华为算力','回流启动']
+       ['2026-12-29','10:29:24','华为算力','回流启动']
      ])if(!selected||selected===item[1])results.push(await run(browser,item))
    }else if(mode==='background'){
      for(const item of cases){
