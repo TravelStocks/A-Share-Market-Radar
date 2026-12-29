@@ -75,6 +75,18 @@ for(const item of days){
  }
  const trio=phases.groups.get(hw).events;
  if(status.slice(0,3).some(x=>x!=='tape'))assert.equal(trio.length,0,'No reconstructed ticks '+day);
+ if(day==='2026-12-29'){
+   assert.deepEqual(status,['tape','tape','tape','tape']);
+   assert.deepEqual(trio.map(e=>[e.kind,e.time,e.focus]),[
+     ['题材启动','09:30:30','600410'],['核心回落','09:30:48','000158'],
+     ['题材启动','10:18:18','600410'],['回流启动','10:29:42','600410']
+   ]);
+   for(const e of [trio[0],trio[2],trio[3]])
+     assert.deepEqual(new Set(e.leaders.map(r=>r.code)),new Set(focus.slice(0,3)));
+   assert.match(trio[1].reason,/常山北明 15 秒 -0\.82%/);
+   assert.match(trio[3].reason,/急涨核心 1 只，需 2 只/);
+   assert(!phases.groups.get(hw).states.some(x=>x?.kind==='强回流'))
+ }
  const events=normal.events.filter(e=>e.theme.includes('量子')&&['集体退潮','题材退潮','核心跌停'].includes(e.kind));
  const hits=focus.map(c=>{
    const line=s.lines[c];if(!line?.down)return null;

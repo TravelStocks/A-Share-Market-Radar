@@ -201,6 +201,32 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.evaluate(()=>{freeze['600519']=true});await tick(7000);
   assert.match(await read('#quoteCaution'),/贵州茅台[\s\S]*上次在跌停价/);
   assert.equal(await p.evaluate(()=>sounds.filter(k=>k==='报价停更').length),1);
+  // In the market view an unheld review leader is still protected for
+  // the linked holding. Only the supplemental quote has the new floor.
+  // The earlier scenario has already saved a 15:00 close on radar.test.
+  await p.addInitScript(()=>localStorage.removeItem('theme-radar.session.3'));
+  await p.goto(base);await tick(6500);
+  await click('[data-theme="量子科技"]');await click('#cycleBar');
+  await $('#cycleStage').selectOption('range');await click('#closeCycle');
+  await move({'002467':9.01,'002583':10.2});
+  await click('#marketView');await tick(3300);
+  await p.evaluate(()=>{
+    const original=Feeds.quotes;
+    window.checks=[];
+    Feeds.recent=async code=>({day:'2026-12-22',code,points:[],complete:false});
+    Feeds.floorQuote=async(code,day)=>{
+      checks.push(code);
+      const time=new Date(Date.now()+28800000).toISOString().slice(11,19);
+      return {code,day,time,price:9,prev:10,down:9,up:11,low:9,backup:true}
+    };
+    Feeds.quotes=codes=>codes.includes('002467')?new Promise(()=>{}):original(codes)
+  });
+  await tick(6500);
+  assert.deepEqual(await p.evaluate(()=>checks),['002467']);
+  assert.match(await read('#fastLine'),/二六三.*跌停.*备用快照.*当日禁做/);
+  assert.match(await read('[data-guard-pin="002583"]'),/禁做/);
+  assert.match(await read('[data-guard-pin="002268"]'),/禁做/);
+  assert.equal(await $('#tb [data-code="002467"]').count(),0);
   assert.deepEqual(errors,[]);
   console.log('Guard: pinning, dedup, per-stock freeze, full stall, intraday seek, market view, archives, recovery and mobile passed.')
  }finally{await browser.close()}

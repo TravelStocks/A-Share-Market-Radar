@@ -8,6 +8,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0,retryUntil:0,
    nearClock:new Map(),adjustAfter:0,edge:null});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
+ let nextBatchAfter=0;
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
  let protectedDay='',protectedCodes=[],coreCodes=[],inspectDay='',inspectCodes=[];
  let monitorSets=[],priorityCores=new Set();
@@ -173,7 +174,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      sampleErrorUntil=Date.now()+15000;console.warn('补查跌停提示失败',e)
    }
  }
- function mergeGap(c,l,from,to,points,received,{near=false,impulse,inclusive=false,edgesOnly=false}={}){
+ function mergeGap(c,l,from,to,points,received,{near=false,impulse,inclusive=false,edgesOnly=false,snapshot=false}={}){
    const ticks=prints(l,points,from,to,inclusive);
    // The extra near-limit probe may interrupt a repair but must not
    // manufacture bullish continuity when there is no adverse print.
@@ -214,7 +215,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    l.repair={times:[...new Set([...prior,...filled])],received};
    receipt(l,received,filled);
    schedule(true);
-   if(hit)recovered(c,hit,to);
+   if(hit)recovered(c,hit,to,snapshot?{snapshot:true,received}:undefined);
     else if(impulse&&onTurn){
       // Use only the prints accepted above, never a rejected same-second
       // conflict or an undated high/low. The latest snapshot stays intact.
@@ -851,7 +852,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
        if(options.stalled){
-         if(options.batch&&l.tick!==source&&l.tick?.time>from){
+         if(l.tick!==source&&l.tick?.time>from){
+           // A duplicate quote can start its own check just before the
+           // next slot arrives. Accept it only with both actual endpoints.
+           if(!options.batch&&(!reply.complete||
+              !reply.points.some(([t,p])=>t===from&&eq(p,source.price))||
+              !reply.points.some(([t,p])=>t===l.tick.time&&eq(p,l.tick.price))||
+              reply.points.some(([t,p])=>t>=from&&t<=l.tick.time&&conflicts(l,t,p))))return;
            settleDelayed(c,l,source,reply,received);return
          }
          if(rescueRisk({c,l,from,price:source.price,trades:reply,received,until:clock().time})||
@@ -1217,19 +1224,20 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(advance>0)group.adjustAfter=begin+12000;
    return advance
  }
- // Disjoint clocks with three HTTP workers. Reserve the first 80-name batch
+ // Disjoint clocks with three normal HTTP workers. Reserve the first 80-name batch
  // for the highest-ranked review stocks, not the head of the market. Neither
  // a pending pool request nor a slow market batch can delay the next review
- // sample. A code changing lanes cannot be requested twice concurrently.
- function pollQuotes(prior,automatic=false,group=marketLane){
+ // sample. A code changing lanes cannot be requested by two lanes.
+ function pollQuotes(prior,automatic=false,group=marketLane,prefetched=null){
    if(group.reading)return group.reading;
    clearTimeout(group.timer);group.timer=0;
-   const fast=group!==marketLane,begin=Date.now(),n=clock();
+   const fast=group!==marketLane,begin=prefetched?.begin??Date.now(),n=clock();
    const day=fast?n.day:s.day;
    if(paused||automatic&&(!n.active||n.day!==day))return;
    const high=n.active?urgentCodes():[],reserved=new Set(high);
    const roster=group===priority?high.slice(0,80):fast?high.slice(80):codes().filter(c=>!reserved.has(c));
-   const list=roster.filter(c=>!lanes.some(other=>other!==group&&other.codes.has(c)));
+   const list=roster.filter(c=>(!prefetched||prefetched.codes.has(c))&&
+     !lanes.some(other=>other!==group&&other.codes.has(c)));
    if(!list.length){
      group.errors=[];
      if(fast&&roster.length)group.timer=setTimeout(()=>{group.timer=0;ensurePriority()},250);
@@ -1271,7 +1279,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // Protect both review lanes against a single hung packet. After
    // a sub-600ms reply leave room for recovery within this poll. Two
    // consecutive fast replies allow more margin for layout on large days.
-   const armed=fast&&automatic&&begin>=group.retryAfter;
+   const armed=!prefetched&&fast&&automatic&&begin>=group.retryAfter;
    let retried=false,repair,arrived,phaseQuotes;
    const recovery=armed?{
      timeout:group.quick>=2?850:group.quick?1100:4800,
@@ -1304,8 +1312,63 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const phase=edge?(begin-edge.expected)%quoteInterval:0;
    const early=edge&&phase>=0&&phase<2000?2000-phase:0;
    const slowDelay=1550+early;
-   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},slowDelay);
-   const task=Promise.resolve().then(()=>valid()?Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled}):{}).then(q=>{
+   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},Math.max(0,begin+slowDelay-Date.now()));
+   // A multi-stock batch can still be waiting for the previous publication
+   // when the next 3 s slot opens. Preserve both slots, including a brief
+   // floor that reopens before the second response. Only start the next
+   // scheduled batch once, never a chain of overlapping polls.
+   let nextBatch;
+   const denied=()=>{nextBatchAfter=Math.max(nextBatchAfter,Date.now()+100000)};
+   const keepSlot=!prefetched&&early&&list.length>1&&list.length<=80&&outstanding&&setTimeout(()=>{
+     const at=Date.now(),now=clock(),{c,l}=edge,q=Three.observedTick(l);
+     if(!valid()||!outstanding.has(c)||at<nextBatchAfter||at<probePause||at>=group.adjustAfter||
+        !now.active||day!==now.day||day!==s.day||day!==protectedDay||!watched.has(c)||
+        !urgent.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
+        s.lines[c]!==l||!q||q!==l.tick||!(q.price>l.down&&q.price-l.down<=.0100001)||
+        q.time<'09:30:00'||q.time<'13:00:00'&&now.time>'11:30:00'||now.time>'14:57:00')return;
+     const codes=list.filter(code=>urgent.has(code)&&watched.has(code));
+     if(codes.length<2)return;
+     nextBatchAfter=at+12000;
+     const sources=new Map(codes.map(code=>[code,Three.observedTick(s.lines[code])]));
+     let blanks=[];
+     // Freeze the latest possible exchange time at receipt. Waiting for
+     // the older request must not make a future time appear legitimate.
+     const result=Feeds.quotes(codes,day,{workers:1,onDenied:denied,markOmitted:true,
+       onBatch:(_,replacement,empty)=>{blanks=empty||[]}
+     }).then(quotes=>{
+       const n=clock();
+       return n.active&&n.day===day?{quotes,blanks,until:n.time}:null
+     }).catch(()=>null);
+     nextBatch={begin:at,codes:new Set(codes),sources,result}
+   },quoteInterval);
+   const task=Promise.resolve().then(async()=>{
+     if(!valid())return {};
+     if(!prefetched)return Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled,onDenied:denied});
+     const packet=await prefetched.result,part={};
+     if(!valid()||!packet||day!==s.day||clock().day!==day)return part;
+     const {quotes,blanks,until}=packet,empty=[];
+     for(const c of list){
+       if(!watched.has(c)||!urgent.has(c))continue;
+       if(blanks.includes(c)){empty.push(c);continue}
+       const q=quotes[c],l=s.lines[c],last=Three.observedTick(l);
+       if(!q||q.day!==day||q.code!==c||q.time>until)continue;
+       if(last&&q.time<last.time){
+         // The later request can see an earlier exchange tick. Retain
+         // that floor only inside a consistent, bounded interval. Never
+         // rewind the price or treat a snapshot as a transaction page.
+         const from=prefetched.sources.get(c)?.time;
+         if(from&&from<q.time&&last===l.tick&&last.time<='14:57:00'&&
+            !(from<'13:00:00'&&last.time>'11:30:00')&&Three.toSec(last.time)-Three.toSec(from)<=12&&
+            eq(q.prev,l.base)&&eq(q.down,l.down)&&eq(q.up,l.up)&&eq(q.price,l.down)&&
+            eq(q.low,l.down)&&eq(last.low,l.down)&&!conflicts(l,q.time,q.price))
+           mergeGap(c,l,from,last.time,[[q.time,q.price]],Date.now(),{snapshot:true});
+         continue
+       }
+       part[c]=q
+     }
+     deliver(part,false,empty);
+     return part
+   }).then(q=>{
      if(!valid())return;
      // Adapters predating the streaming callback return one aggregate.
      if(!streamed)deliver(q);
@@ -1319,7 +1382,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(n.active&&n.day===s.day&&(!quoteTime||index(n.hm)-index(quoteTime)>2))group.errors.push('报价时间待核验');
      if(automatic&&day===s.day)save()
    }).catch(()=>{if(valid()){group.quick=0;group.errors=['同日报价暂缺']}}).finally(()=>{
-     clearTimeout(slowCheck);if(outstanding?.size)onSettled(outstanding);
+     clearTimeout(keepSlot);clearTimeout(slowCheck);if(outstanding?.size)onSettled(outstanding);
      if(!valid())return;
      group.retryUntil=0;
      group.reading=null;group.codes.clear();
@@ -1342,7 +1405,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const delay=(repeat?early:quoteInterval-advance)-(Date.now()-begin);
        // With the previous request settled, start the overdue poll
        // before history storage and chart work can occupy the UI thread.
-       if(due&&delay<=0)pollQuotes(network?boardState():null,true,group);
+       if(nextBatch)pollQuotes(network?boardState():null,true,group,nextBatch);
+       else if(due&&delay<=0)pollQuotes(network?boardState():null,true,group);
        else group.timer=setTimeout(()=>pollQuotes(network?boardState():null,true,group),Math.max(due?1:250,delay))
      }
      if(automatic)tickStatus()

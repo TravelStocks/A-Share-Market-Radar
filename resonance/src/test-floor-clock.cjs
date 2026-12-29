@@ -69,6 +69,90 @@ async function publication(trigger,lag,role){
  assert.deepEqual(x.collisions,[]);assert.deepEqual(x.exceptions,[]);
  x.stream.stop()
 }
+// Cold launch, three corroborating exchange clocks. Hold back the
+// publication at +0.85 s, let the next normal slot carry the floor.
+// Both the late first response and the new response must survive.
+async function overlap(mode){
+ const rows=names.slice(0,3),code=rows[0].code,offset=2600;
+ const second=mode==='overtake'||mode==='reopen'?500:mode==='late'?4600:3300;
+ const firstHit=mode==='reopen';
+ const stamp=t=>t<1250||t===1250&&!firstHit?-offset:
+   t===1250||t===4250&&!firstHit?400:3400;
+ const x=rig({rows,offset,wait:90000,stamp,
+   delay:(_,t)=>t===1250?4600:t===4250?second:1250,
+   price:(t,c)=>c!==code?10:stamp(t)===400?9:9.01,
+   status:(_,t)=>mode==='denied'&&t===4250?429:200,
+   exchange:t=>mode==='yesterday'&&t===4250?'2026-12-24':day});
+ x.useTrades(()=>[]);
+ const plans=mode==='plan'||mode==='hold'?new Map([[code,{code,planLabel:mode==='hold'?'持仓':''}]]):new Map();
+ x.stream.guard(day,plans,plans.size?[]:[code]);
+ await x.until(3950);
+ if(mode==='unprotected')x.stream.guard(day,new Map(),[]);
+ await x.until(4900);
+ if(mode==='stop')x.stream.stop();
+ if(mode==='removed'){x.stream.urgent(rows.slice(1).map(x=>x.code));x.stream.watch(rows.slice(1))}
+ await x.until(5750);
+ assert(!x.observed.some(q=>q.price===9),'do not invert the publication order');
+ if(mode==='unprotected'){
+   assert.deepEqual(x.calls.map(x=>x.at),[0,1250]);x.stream.stop();return
+ }
+ await x.until(9050);
+ const hit=x.observed.filter(q=>q.c===code&&q.price===9);
+ assert.deepEqual(x.calls.filter(x=>x.codes.includes(code)).slice(0,3).map(r=>r.at),[0,1250,4250],mode);
+ assert.equal(x.peak,2,'at most two slots');
+ assert.equal(x.calls.filter(r=>r.at>=4250&&r.at<7250&&r.codes.includes(code)).length,1);
+ assert.deepEqual(x.exceptions,[]);
+ if(['removed','denied','yesterday','stop'].includes(mode))assert.equal(hit.length,0,mode);
+ else{
+   assert.equal(hit.length,1,mode);
+   assert.equal(hit[0].time,'10:00:03');
+   assert.equal(hit[0].at-400,Math.max(5450,3850+second));
+   assert.equal(hit[0].at-400>8000,mode==='late');
+   assert.equal(x.scan().state(3000).lock.time,'10:00:03');
+   if(firstHit)assert.equal(x.stream.session.lines[code].tick.price,9.01)
+ }
+ x.stream.stop()
+}
+async function ordering(mode){
+ const rows=names.slice(0,3),code=rows[0].code;
+ const reverse=['reverse','conflict','later'].includes(mode),future=mode==='future';
+ const missing=['blank','omitted','old','denied'].includes(mode);
+ const page=mode==='inflight'||mode==='mismatch';
+ const x=rig({rows,offset:2600,wait:90000,
+   delay:(_,t)=>!t?1250:t===1250?4600:t===4250?mode==='later'?1800:500:4600,
+   stamp:t=>!t?-2600:t===1250?reverse?3400:page?-2600:400:t===4250?reverse?400:future?5400:3400:6400,
+   price:(t,c)=>c!==code?10:!t?9.01:t===1250?9.01:page?9.04:9,
+   low:(t,c)=>c!==code?10:!t||t===1250&&(!reverse||mode==='conflict')?9.01:9,
+   blank:(c,t)=>mode==='blank'&&c===code&&t===4250,
+   omit:(c,t)=>mode==='omitted'&&c===code&&t===4250,
+   status:(_,t)=>mode==='denied'&&t===4250?429:200,
+   exchange:t=>mode==='old'&&t===4250?'2026-12-24':day});
+ x.stream.guard(day,new Map(),[code]);
+ x.useTrades((c,_,at)=>c!==code||at<4750?[]:missing?
+   ['101/10:00:06/9','100/10:00:03/9.01']:page?
+   ['102/10:00:06/'+(mode==='inflight'?'9.04':'9.05'),'101/10:00:03/9','100/10:00:00/9.01']:[]);
+ const recent=x.feeds.recent;
+ x.feeds.recent=async(...args)=>{const r=await recent(...args);await x.sleep(900);return r};
+ await x.until(7000);
+ const l=x.stream.session.lines[code];
+ assert.deepEqual(x.exceptions,[]);
+ const valid=['reverse','later','inflight','blank','omitted'].includes(mode);
+ if(valid&&missing){
+   const hit=x.observed.filter(q=>q.c===code&&q.price===9);
+   assert.equal(hit.length,1,mode);assert.equal(hit[0].time,'10:00:06');
+   assert.equal(hit[0].at-3400,3350);
+ }else if(valid){
+   assert.equal(x.recovered.length,1,mode);
+   assert.equal(x.recovered[0].time,'10:00:03');
+   assert.equal(x.scan().state(3000).lock.time,'10:00:03');
+   assert.equal(l.tick.time,'10:00:06');
+   assert.equal(l.tick.price,page?9.04:9.01)
+ }else{
+   assert(!x.recovered.length&&!x.observed.some(r=>r.price===9),mode);
+   assert(!x.scan().state(3000).lock,mode)
+ }
+ x.stream.stop()
+}
 async function snapshot(mode){
  const rows=names.slice(0,mode==='many'?8:1),code=rows[0].code,requests=[];
  const x=rig({rows,wait:90000,delay:(_,t)=>t<6000?1250:mode==='raced'?2300:4600,
@@ -131,5 +215,11 @@ async function snapshot(mode){
  const modes=['ok','other','prior','minute','noDate','future','frozen','invalid','origin','limit','upper','reopen',
    'low','nonprice','expired','error','limited','ordinary','stop','removed','unprotected','priorEvidence','conflictMain','raced','many'];
  for(const mode of modes)await snapshot(mode);
+ const races=['core','hold','plan','overtake','reopen','late','denied','removed','stop','yesterday','unprotected'];
+ for(const mode of races)await overlap(mode);
+ console.log(races.length+' consecutive-slot checks passed.');
+ for(const mode of ['reverse','later','conflict','future','blank','omitted','old','denied','inflight','mismatch'])
+   await ordering(mode);
+ console.log('10 out-of-order quote and trade checks passed.');
  console.log('79 cadence checks, 45 publication checks, '+modes.length+' secondary quote checks. Worst cadence input ms',Math.max(...elapsed))
 })().catch(e=>{console.error(e);process.exitCode=1});

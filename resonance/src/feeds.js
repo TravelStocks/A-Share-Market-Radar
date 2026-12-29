@@ -123,13 +123,14 @@
       !i||seq===page[i-1][0]+1&&time>=page[i-1][1]);
     return {code,day,count,complete,points:trades.map(([time,price])=>[time,price])};
   }
-  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled}={}) {
+  async function quotes(codes,day,{workers=3,onBatch,recovery,onSettled,onDenied,markOmitted=false}={}) {
     const key=dayKey(day),syms=[...new Set(codes.map(symbol))],out={};
     async function fetchBatch(batch,timeout,replacement=false) {
       let body;
       try {body=await read('https://qt.gtimg.cn/q='+batch.join(','),timeout,'gbk')}
       catch(error){
         // Never retry rate limits, access denials or other client errors.
+        if(error.status&&error.status<500)onDenied?.(error.status);
         return error.status&&error.status<500?[]:batch
       }
       finally{if(!replacement&&onSettled)onSettled(batch.map(sym=>sym.slice(2)))}
@@ -146,9 +147,14 @@
         part[code]={code,day,name:txt(f[1]),price:+f[3],prev:+f[4],open:pos(f[5]),high:pos(f[33]),low:pos(f[34]),
           up:pos(f[47]),down:pos(f[48]),time};
       }
+      const missing=batch.filter(sym=>!seen.has(sym));
+      // A scheduled batch queued behind another one has no retry. Let
+      // the trade checker know about blanks and genuinely absent rows,
+      // but never promote a rejected date or a denied request to a blank.
+      if(markOmitted&&Object.keys(part).length)blank.push(...missing.map(sym=>sym.slice(2)));
       Object.assign(out,part);
       if(onBatch&&(Object.keys(part).length||blank.length))onBatch(part,replacement,blank);
-      return batch.filter(sym=>!seen.has(sym))
+      return missing
     }
     await parallel(chunks(syms,80),Math.min(3,Math.max(1,workers)),async batch=>{
       const missing=await fetchBatch(batch,recovery?.timeout||4800);

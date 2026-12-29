@@ -205,4 +205,40 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
    PlanMonitor.reset();run(false,false,stage);assert.equal(run(true,false,stage).length,0)
  }
 }
+{
+ const people=[plan,{...plan,code:'000004',name:'持仓',planLabel:'持仓处理计划',heldOnly:true}];
+ const stocks=['002467','002017','000555'].map((code,j)=>({code,name:['二六三','东信和平','神州信息'][j]}));
+ const title=plan.theme,asof='09:30:15',day='2026-12-22';
+ const frame=(prices,stage='',outside=10.2,force=false)=>{
+   const lines={};
+   for(const [j,{code}] of [...stocks,...people].entries()){
+     if(prices[j]===null)continue;
+     const price=prices[j]??outside;
+     lines[code]={base:10,up:11,down:9,time:asof,frames3:[10,10,10,10,10,price],tick:{time:asof,price}}
+   }
+   const s={lines,day,asof,stamp:'09:30',up:[],down:[],yest:[]};
+   const m=Three.compile(s,false,false,null,[{title,stocks}],people);
+   const flows={groups:new Map([[title,{cores:[m.byCode.get('002467')]}]])};
+   const cycle=Cycle.compile(m,s,flows,Three,m.end,{read:()=>({stage})});
+   const risks=PlanRisk.compile(m,Three,people,cycle);
+   if(force)for(const p of people)risks.get(p.code).events=[{theme:title,c:p.code,severity:2,
+     time:asof,i:5,kind:'退潮预警',groupRetreat:true}];
+   Object.assign(scope,{s});return PlanMonitor.live(m,risks,Three)
+ };
+ for(const stage of ['','range','fall']){
+   PlanMonitor.reset();frame([9.01,9.4,9.45],stage);
+   assert.deepEqual(Array.from(frame([9,9.4,9.45],stage),e=>[e.c,e.kind,e.time,e.severity]),
+     people.map(p=>[p.code,'退潮预警',asof,stage?4:2]));
+   assert.equal(frame([9,9.4,9.45],stage).length,0)
+   PlanMonitor.reset();frame([null,9.4,9.45],stage);
+   assert.equal(frame([9,9.4,9.45],stage).length,2,'first missing quote joined '+stage);
+   assert.equal(frame([9,9.4,9.45],stage).length,0)
+ }
+ PlanMonitor.reset();frame([9,9.4,9.55]);
+ assert.equal(frame([9,9.4,9.45]).length,2,'peer revision completes a group retreat');
+ for(const revised of [9.01,9.03]){
+   PlanMonitor.reset();frame([9.01,9.4,9.45]);
+   assert.equal(frame([revised,9.4,9.45],'',9.9,true).length,0,'no relevant downside revision')
+ }
+}
 console.log('Plan and holding risk, independent themes, delayed quotes, recovery and intrabucket alerts passed.');

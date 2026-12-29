@@ -1,7 +1,7 @@
 // A plan's clock is independent of chart granularity. On an intraday seek
 // the pinned guard still follows the live feed. Dated archives use the cursor.
 const GuardPanel=(()=>{
- let book=null,items=[],open=false,alerts=[];
+ let book=null,items=[],open=false,alerts=[],monitorCycle=null;
  const source=p=>p.heldOnly?'持仓':p.planLabel?'持仓＋计划':'交易计划';
  function compile(native,checking){
    const plans=PlanMonitor.guarded,prior=book;
@@ -12,6 +12,13 @@ const GuardPanel=(()=>{
      native=Three.compile(s,false,false,historical?historical.tape:TRADE_TAPE,Watch.groups(),planStocks);
      nativeFlows=Relay.compile(native,Three,plans,native.end);
      fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end,Discipline.options(s.day,!!historical,s.day===Model.clock().day))
+   }
+   // Market charts do not own the plan's review roster. Keep its leader
+   // probes and synchronized team checks on the independent 3 s clock.
+   monitorCycle=fullCycle;
+   if(!historical){
+     const teams=fullCycle?[...fullCycle.groups.values()].map(g=>g.monitors):[];
+     stream.guard(s.day,plans,teams.flat().map(r=>r.code),teams)
    }
    if(!plans.size){
      items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle,checking);return
@@ -136,5 +143,5 @@ const GuardPanel=(()=>{
    setTimeout(pulse,1000-QuoteClock.now()%1000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat()})
  }
- return {init,compile,place,draw,take}
+ return {init,compile,place,draw,take,get monitorCycle(){return monitorCycle}}
 })();

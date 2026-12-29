@@ -209,9 +209,18 @@ const FastRisk=(()=>{
    const prev=quotes.get(c);
    if(prev&&prev.time>q.time)return;
    const first=prev?.time===q.time&&prev.price===q.price?prev.received:received;
-   quotes.set(c,{...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||Three.eq(q.price,q.down)});
-   const signal=detect(prev,q);
-   if(!signal||!prev&&Three.toSec(now.time)-Three.toSec(q.time)>5)return;
+   const atFloor=Three.eq(q.price,q.down);
+   const next={...q,received:first,floorSeen:prev?.floorSeen||Three.eq(q.low,q.down)||atFloor};
+   quotes.set(c,next);
+   // Joining a session with an old seal is not a newly timed touch.
+   // A stale first snapshot must not swallow the next fresh observation.
+   const firstFloor=atFloor&&(!prev||prev.awaitingFloor);
+   if(firstFloor){
+     const age=received+QuoteClock.shift()-midnight-Three.toSec(q.time)*1000;
+     if(age<0||age>deadline){next.awaitingFloor=true;return}
+   }
+   const signal=detect(firstFloor?null:prev,q);
+   if(!signal)return;
    if(signal.kind==='跌停'&&seal&&seal>prev.time&&seal<q.time)
      return display(session,c,{...q,time:seal},{...signal,confirmedSeal:true},received);
    if(tradeAt){
@@ -232,7 +241,8 @@ const FastRisk=(()=>{
    // backwards, or replay the sound already delivered for this observation.
    const previous=journal.findIndex(e=>e.c===c&&e.time===to&&e.kind==='触跌停已撬'&&e.observedOnly);
    if(previous!==-1)journal.splice(previous,1);
-   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:true,quiet:previous!==-1},proof?.received??Date.now())
+   return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:!proof?.snapshot,
+     snapshot:!!proof?.snapshot,quiet:previous!==-1},proof?.received??Date.now())
  }
  function turn(session,c,from,to,price,prints,received){
    const latest=quotes.get(c);
@@ -257,10 +267,10 @@ const FastRisk=(()=>{
    const source=plan?.planLabel|| (plan?'交易计划':core?'题材核心':rank?'情绪核心':theme);
    const size=signal.rate==null?Three.pct(q.price,q.prev):signal.rate;
    const locked=signal.rank===4&&typeof cycle!=='undefined'&&s===session?areas.filter(area=>{
-     const g=cycle?.groups.get(area);
+     const g=(cycle||GuardPanel.monitorCycle)?.groups.get(area);
      return g?.monitors.some(r=>r.code===c)&&['range','fall'].includes(g.policy.stage)
    }):[];
-   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
+   const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(signal.snapshot?' · 报价核实 · 现 ':q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
    const age=received+QuoteClock.shift()-midnight-eventTime*1000;
@@ -284,7 +294,7 @@ const FastRisk=(()=>{
    }));
    if(active.items.length>3)bar.append(' 等 '+active.items.length+' 只');
    bar.hidden=false;
-   if(locked.includes(theme))CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind,received);
+   if(locked.includes(theme)&&reviewMode)CyclePanel.floor(theme,c,name,q.time,signal.observedOnly,signal.kind,received);
    clearTimeout(expires);
    expires=setTimeout(()=>{bar.hidden=true;active=null},12000);
    measure(q.time,signal.kind,name,received,node,signal.observedOnly,{kind:signal.kind,c,planLabel:plan?.planLabel||(plan?'交易计划':''),fast:true},!!(signal.confirmedSeal||signal.verified));
@@ -302,7 +312,7 @@ const FastRisk=(()=>{
      if(notices.length){announced(notices);presentAlerts(notices)}
    }
    // Price-limit and 5% transitions have their own full board notices.
-   if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified){
+   if(signal.rank===3||signal.rank===1||signal.observedOnly||signal.verified||signal.snapshot){
      const e={kind:signal.kind,c,name,j:3,time:q.time,theme:areas.includes(theme)?theme:areas[0],planLabel:plan?.planLabel||(plan?'交易计划':''),
        type:'watch',rate:signal.rate,span:signal.span,reason,source:reason,drop:signal.observedOnly||signal.verified&&!signal.later?null:-size,
        fast:true,hot:!!rank,rank,observedOnly:!!signal.observedOnly};

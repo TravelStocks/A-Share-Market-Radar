@@ -17,7 +17,8 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    await p.addScriptTag({content:src+`
      const $=id=>document.getElementById(id),theme='甲',s={day:'2026-12-25'};
      const historical=null,seek=null,PlanMonitor={guarded:new Map()},Relay={isCore:()=>true};
-     const alertSound={notify(){}},icon=()=>'',esc=v=>v||'',toast=()=>{};
+     window.sounds=[];
+     const alertSound={notify(list){sounds.push(...list.map(e=>e.kind))}},icon=()=>'',esc=v=>v||'',toast=()=>{};
      const stocks=['甲一','甲二','甲三','甲四'].map((name,i)=>({code:String(600000+i),name}));
      FastRisk.configure([{title:theme,stocks}],[]);
      window.quote=(i,second,price)=>FastRisk.sample(s,stocks[i].code,
@@ -183,6 +184,21 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
       assert.deepEqual([check.within5,check.within7,check.met,check.count,check.latePaint,check.missed,check.missing],
         legacy===8000?[1,3,5,7,1,1,0]:[1,3,5,6,1,0,1])
     }
+   // A seal visible when opening the dashboard is never a timed hit.
+   // A stale first record is followed by a fresh seal or a genuine reopen.
+   await p.clock.setSystemTime(new Date('2026-12-31T01:31:10.001Z'));
+   await p.evaluate(()=>{s.day='2026-12-31';sounds.length=0;quote(0,65,9);quote(1,62,9);quote(2,62,9)});
+   assert.match(await p.locator('#fastLine').innerText(),/迟到报价.*已在跌停.*首触时刻待核/);
+   assert.deepEqual(await p.evaluate(()=>sounds),['已在跌停']);
+   await p.evaluate(()=>{quote(1,68,9);quote(1,69,9);quote(2,68,9.1);quote(2,69,9.2)});
+   assert.deepEqual(await p.evaluate(()=>sounds),['已在跌停','已在跌停']);
+   await p.clock.setSystemTime(new Date('2026-12-31T01:31:11Z'));
+   await p.evaluate(()=>quote(3,63,9));
+   await tick(50);
+   assert.deepEqual(await p.evaluate(()=>sounds),['已在跌停','已在跌停','已在跌停']);
+   const first=(await stats()).rows.filter(r=>r.kind==='已在跌停');
+   assert.deepEqual(first.map(r=>r.input),[5001,2001,8000]);
+   assert(first.every(r=>r.observedOnly&&r.total==null));
    assert.deepEqual(errors,[]);
    console.log('Occluded, replaced, pending, late, repeated and queued alerts passed.');
  }finally{await browser.close()}

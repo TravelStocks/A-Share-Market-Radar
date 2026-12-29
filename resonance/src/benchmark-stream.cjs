@@ -300,7 +300,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000);
        // The outage control withholds the decisive price until the next
        // request, preserving its original exchange timestamp on release.
-       const source=(cold==='outage'||cold==='withheld'||cold==='nearDeadline')&&slots>=0?(slots===0?-1:0):
+       const source=['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
        const stamp=lag=>new RealDate(goal+28800000+source*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
@@ -326,7 +326,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
        await new Promise((resolve,reject)=>{
-         const id=setTimeout(resolve,slowReply&&slots===0?slowReply:cold==='withheld'&&slots>0?3300:cold==='nearDeadline'&&slots>0?1920:inject&&fault==='stall'?4500:delay);
+         const id=setTimeout(resolve,slowReply&&slots===0?slowReply:cold==='pastDeadline'&&slots>0?4600:cold==='withheld'&&slots>0?3300:cold==='nearDeadline'&&slots>0?1920:inject&&fault==='stall'?4500:delay);
          opts.signal.addEventListener('abort',()=>{
            clearTimeout(id);entry.aborted=now()-goal;reject(new DOMException('timeout','AbortError'))
          },{once:true})
@@ -396,7 +396,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          setTimeout(check,5500)
        }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
-           (cold==='outage'||cold==='withheld'||cold==='nearDeadline')&&'14:16:39 报 16.60 元']]){
+           ['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
          const el=document.getElementById(id);
          const shown=()=>{
@@ -567,9 +567,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        // 8 s SLA and that a known-late feed is never counted as a win.
        const quote=result.calls.find(r=>r.focus&&r.slots===0);
        const received=result.calls.find(r=>r.focus&&r.source===0)?.received;
-       const late=scenario.cold==='withheld',repeat=late||scenario.cold==='outage'||scenario.cold==='nearDeadline';
+       const late=scenario.cold==='pastDeadline',repeat=late||['withheld','outage','nearDeadline'].includes(scenario.cold);
        assert(quote.received-quote.poll>=scenario.slowReply-10);
-       const tight=['lock','late','cold','outage','withheld','nearDeadline'].includes(scenario.key);
+       const tight=repeat||['lock','late','cold'].includes(scenario.key);
        // Exact timer offsets are covered by test-floor-clock. In a real
        // browser, chart work can delay the callback. Keep all of that
        // delay in the 8 s timer and require the right exchange interval.
@@ -577,8 +577,10 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(repeat){
          assert.equal(quote.source,-1);
          const second=result.calls.find(r=>r.focus&&r.source===0);
-         assert(second.poll>=quote.received&&received>quote.received);
-         assert(result.fastLine.submitted>=received&&result.phaseState.submitted>=received);
+         assert(second.poll>=quote.poll+2990&&second.poll<quote.received);
+         assert.equal(result.calls.filter(x=>x.focus&&x.slots===1).length,1);
+         const evidence=Math.max(received,quote.received);
+         assert(result.fastLine.submitted>=evidence&&result.phaseState.submitted>=evidence);
          assert.match(result.quoteCaution.caption,/风险待核[\s\S]*常山北明[\s\S]*距跌停 0\.01 元/);
          assert(result.quoteCaution.submitted>=2000&&result.quoteCaution.paint<Math.min(received,7000));
          assert(!result.ledger.some(r=>r.kind==='风险待核'));
@@ -593,7 +595,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const report=await p.locator('#reportContent').innerText();
        assert.match(report,/8 秒内 \d+\/\d+/);
        assert.match(report,late?/到达已超时 [1-9]/:fast?/5 秒内 [1-9]/:row.total>7000?/超过 7 秒至 8 秒 [1-9]/:/超过 5 秒至 7 秒 [1-9]/);
-       if(scenario.cold==='nearDeadline')assert(row.total>7000&&row.total<=8000);
+       if(scenario.cold==='withheld')assert(row.total>7000&&row.total<=8000);
        if(!late)assert.doesNotMatch(report,/到达已超时 [1-9]/);
        if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,
          'window-'+scenario.key+'.png')});
@@ -758,7 +760,14 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }
    const evidence=touch?result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&r.received>=2000):
      scenario?.phaseLag?result.repairs.find(r=>r.c===scenario.code&&r.hasTarget&&r.at>=0):before;
-   const advanced=!fault&&!touch&&!scenario?.phaseLag&&kind==='周期禁做'&&evidence?.poll<2000;
+   const advanced=!fault&&!touch&&!scenario?.phaseLag&&
+     (kind==='周期禁做'||kind==='集体退潮'&&stock==='二六三')&&evidence?.poll<2000;
+   if(advanced&&kind==='集体退潮'){
+     const {prints,saved,target}=fixture(day,time,scenario);
+     const previous=prints['002467'].find(r=>r.t===target-3);
+     assert(Math.abs(previous.price-saved.lines['002467'].down-.01)<1e-8);
+     assert.equal(prints['002467'].find(r=>r.t===target).price,saved.lines['002467'].down)
+   }
    if(advanced)assert(evidence.source===0&&evidence.poll>=790&&evidence.received-evidence.poll>=1240);
    assert(evidence&&evidence.received>=(touch?2000:scenario?.phaseLag?450:advanced?2030:2500),'expected the triggering evidence for '+kind);
    if(fault){
@@ -867,7 +876,16 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
    }
    if(mode==='dated'){
-     if(kind==='回流启动'){
+     if(day==='2026-12-29'){
+       if(kind==='核心回落'){
+         assert.match(result.phaseState.caption,/常山北明 15 秒 -0\.82%/);
+         assert(await p.locator('#riskList [data-kind="核心回落"]').filter({hasText:time}).count()>0)
+       }else{
+         for(const name of ['常山北明','拓维信息','华胜天成'])assert(result.phaseState.caption.includes(name));
+         if(kind==='回流启动')assert.match(result.phaseState.caption,/急涨核心 1 只，需 2 只/)
+       }
+       assert(!result.strongShown);
+     }else if(kind==='回流启动'){
        for(const name of ['常山北明','拓维信息','华胜天成'])assert(result.phaseState.caption.includes(name));
        assert.match(result.phaseState.caption,/1\/3 只高于昨收/);
        assert(!result.strongShown)
@@ -928,8 +946,9 @@ if(require.main===module)(async()=>{
    }else if(mode==='window'){
      for(const [key,item,slowReply] of [['quantum',cases[0],3100],['lock',cases.at(-1),3350],['late',cases.at(-1),4600],
          ['quantum-long',cases[0],4600],['cold',cases.at(-1),4600],['stale',cases.at(-1),4600],['sparse',cases.at(-1),4600],
-         ['outage',cases.at(-1),4600],['nearDeadline',cases.at(-1),4600],['withheld',cases.at(-1),4600]]){
-       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline'].includes(key)?key:key==='cold'}]))
+         ['outage',cases.at(-1),4600],['nearDeadline',cases.at(-1),4600],['withheld',cases.at(-1),4600],
+         ['pastDeadline',cases.at(-1),4600]]){
+       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline','pastDeadline'].includes(key)?key:key==='cold'}]))
      }
    }else if(mode==='blackout'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','last','repeat','blank','opened']){
@@ -961,7 +980,11 @@ if(require.main===module)(async()=>{
    }else if(mode==='dated'){
      for(const item of [
        ['2026-12-28','09:35:39','量子科技与网络安全','集体退潮','二六三'],
-       ['2026-12-28','10:27:15','华为算力','回流启动']
+       ['2026-12-28','10:27:15','华为算力','回流启动'],
+       ['2026-12-29','09:30:30','华为算力','题材启动'],
+       ['2026-12-29','09:30:48','华为算力','核心回落'],
+       ['2026-12-29','10:18:18','华为算力','题材启动'],
+       ['2026-12-29','10:29:42','华为算力','回流启动']
      ])if(!selected||selected===item[1])results.push(await run(browser,item))
    }else if(mode==='background'){
      for(const item of cases){

@@ -1,6 +1,28 @@
 // Use the exchange clocks of the actual participants. A peer or a rear
 // constituent can complete a signal after the global market clock advances.
 const RiskLink=(()=>{
+ // Only an already monitored group with a recent peer quote can have
+ // a missing first quote. A roster edit or a historical import cannot.
+ function gaps(market,session){
+   const missing=new Map();
+   for(const [title,sets] of market.groups){
+     const rows=sets[3];
+     if(!rows.some(r=>{
+       const q=Three.observedTick(session.lines[r.code]);
+       return q?.price>0&&q.time<=market.latest&&Three.toSec(market.latest)-Three.toSec(q.time)<=5
+     }))continue;
+     for(const {code} of rows)if(!Three.observedTick(session.lines[code])){
+       if(!missing.has(code))missing.set(code,new Set());
+       missing.get(code).add(title)
+     }
+   }
+   return missing
+ }
+ function filled(prior,e,c,session){
+   if(!prior.gaps?.get(c)?.has(e.theme))return false;
+   const line=session.lines[c],q=Three.observedTick(line);
+   return q?.time===e.time&&q.price>0&&q.price<line.base
+ }
  const participants=(e,market)=>e.c?[e.c]:[e.focus,...[e.theme,e.peer].filter(Boolean)
      .flatMap(area=>(market.groups.get(area)?.[3]||[]).map(r=>r.code))];
  function repairedAt(e,market,prior,repairs){
@@ -13,13 +35,13 @@ const RiskLink=(()=>{
    }
    return at
  }
- function fresh(e,market,prior,times,corrected){
+ function fresh(e,market,prior,times,corrected,session){
    if(e.time>prior.latest)return true;
    const ids=participants(e,market);
    const start=Three.at(Three.index(e.time,true))-2;
    return ids.some(c=>{
      const before=prior.times.get(c),after=times.get(c);
-     if(corrected&&after===e.time&&corrected.has(c))return true;
+     if(corrected&&after===e.time&&(corrected.has(c)||filled(prior,e,c,session)))return true;
      return before&&after&&after>before&&before<e.time&&Three.toSec(after)>=start
    })
  }
@@ -84,5 +106,5 @@ const RiskLink=(()=>{
    }
    return {groups,events}
  }
- return {fresh,scan,repairedAt}
+ return {fresh,scan,repairedAt,gaps,filled}
 })();

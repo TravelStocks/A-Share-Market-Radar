@@ -120,7 +120,7 @@ const RiskWatch=(()=>{
      const repaired=signalStyle(e.kind).risk&&RiskLink.repairedAt(e,market,prior,repairs);
      const released=e.kind==='强回流'&&prior.verifying.get(e.theme)===e.time&&prior.releasable.has(e.theme+'/'+e.time)&&
        phases.groups.get(e.theme)?.states[market.end]?.since===e.time;
-     if(repaired||released||RiskLink.fresh(e,market,prior,times,signalStyle(e.kind).risk&&corrected))
+     if(repaired||released||RiskLink.fresh(e,market,prior,times,signalStyle(e.kind).risk&&corrected,s))
        live.push(repaired?{...e,repairedAt:repaired}:e)
    }
    if(ongoing&&!preview&&!prior.preview)for(const g of active){
@@ -129,7 +129,7 @@ const RiskWatch=(()=>{
        time:Model.clock().time,percent:g.percent,reason:g.reason+' · '+names(g.codes,portfolio)})
    }
    snapshot={themes,phases,flows,verifying,unverified,releasable,positions,plans,portfolio,preview,exposure,active,day,archive,config,seen,linked,linkedCycles,
-     online:!!info.network,latest:market.latest,end:market.end,times,repairs,quotes};
+     online:!!info.network,latest:market.latest,end:market.end,times,repairs,quotes,gaps:archive?null:RiskLink.gaps(market,s)};
    RiskReport.update({market,flows,cycle,risks,plans,log,phases,verifying})
  }
  function extra(code,areas,i){
