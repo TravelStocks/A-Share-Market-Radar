@@ -10,6 +10,23 @@ const Guard=(()=>{
    const age=t-Three.toSec(time);
    return age<0?Infinity:age
  }
+ // Consult the same exchange-timed print as the phase detector. If both
+ // clocks stop, keep the last price explicitly in the past tense. Never
+ // use a minute close, a prior session or a nominal board limit here.
+ function quote(now,day,line){
+   const tick=Three.observedTick(line),time=tick?.time||line?.time;
+   const age=now?quoteAge(now,day,time,0):null;
+   const out={time,age};
+   if(!Number.isFinite(age)||age<5||!(tick?.price>0&&line.base>0))return out;
+   const price=tick.price,delta=price-line.down;
+   const near=line.down>0&&line.down<line.base&&delta>=0&&delta<=line.base*.01+1e-8;
+   if(near||price<=line.base*.95+1e-8){
+     out.risk=near?delta===0?'上次在跌停价':'距跌停 '+delta.toFixed(2)+' 元':
+       '跌幅 '+(-Three.pct(price,line.base)).toFixed(2)+'%';
+     out.price=price;out.near=near
+   }
+   return out
+ }
  function scan(market,s,plan,cycle,risk){
    const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
    const track=Cycle.tracker(row,market,s);
@@ -95,19 +112,23 @@ const Guard=(()=>{
    }
    return {rows,day:s.day,end:market.end,latest:market.latest}
  }
- function at(book,i,now,lines,extra){
+ function at(book,i,now,lines,extra,health){
    const items=book.rows.map(({plan,states,themes})=>{
      const state=states[i],held=!!plan.planLabel;
      // Existing floor, discipline and deep-water warnings keep precedence
      // over supplementary warnings of the same rank.
      const causes=extra?state.causes.concat(extra(plan.code,themes,i)).sort((a,b)=>b.rank-a.rank):state.causes;
-     const time=now?lines[plan.code]?.time:state.lastQuote;
-     const age=now?quoteAge(now,book.day,time):null;
-     const stale=age!=null&&age>=staleAfter;
-     const quoteMissing=stale||state.missing,missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
-     return {...state,causes,plan,held,stale,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
+     const observation=now?health?.get(plan.code)||quote(now,book.day,lines[plan.code]):{time:state.lastQuote,age:null};
+     const {time,age}=observation;
+     const stale=observation.delayed??(age!=null&&age>=staleAfter&&quoteAge(now,book.day,time)!=null);
+     const overdue=observation.overdue??(Number.isFinite(age)&&age>=5);
+     // The notification grace period is not permission to show a price
+     // from before lunch (or a future timestamp) as a live observation.
+     const quoteMissing=age===Infinity||stale||overdue||state.missing;
+     const missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
+     return {...state,causes,plan,held,stale,overdue,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }
- return {compile,at,quoteAge,staleAfter}
+ return {compile,at,quote,quoteAge,staleAfter}
 })();

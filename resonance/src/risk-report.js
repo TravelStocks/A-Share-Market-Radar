@@ -2,18 +2,30 @@
 // Historical reports are cursor-bounded and never write the live ledger.
 const RiskReport=(()=>{
  let data=null,health=null,stale=new Set(),key='',tab='feed',saved=null;
- const waiting=new Map();
+ const waiting=new Map(),warned=new Set(),chimes=new Map();
  const unique=rows=>[...new Map(rows.map(r=>[r.code,r])).values()];
  function update(input){
    data=input;
-   if(!data){health=null;$('feedAlert').hidden=true;return}
+   if(!data){health=null;$('feedAlert').hidden=$('quoteCaution').hidden=true;return}
    const {market,plans,flows}=input;
    const people=[...plans.values()];
    data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
      ['核心',unique([...data.cycle.groups.values()].flatMap(g=>g.monitors))]];
    data.roster=unique([...data.pools.flatMap(x=>x[1]),...[...market.groups.values()].flatMap(g=>g[3])]);
    const session=s.day+'/'+!!historical;
-   if(key!==session){key=session;stale.clear();waiting.clear();saved=null}
+   if(key!==session){key=session;stale.clear();waiting.clear();warned.clear();chimes.clear();saved=null}
+   // Use the plan monitor's actual memberships, including secondary
+   // themes. Never infer a position from a core's popularity or name.
+   data.related=new Map();
+   for(const p of unique([...data.pools[0][1],...data.pools[1][1]])){
+     for(const area of data.risks.get(p.code)?.themes||[]){
+       for(const r of data.cycle.groups.get(area)?.monitors||[]){
+         if(r.code===p.code)continue;
+         if(!data.related.has(r.code))data.related.set(r.code,new Map());
+         data.related.get(r.code).set(p.code,p)
+       }
+     }
+   }
  }
  function check(now,i){
    const {market,pools,cycle}=data;
@@ -22,7 +34,7 @@ const RiskReport=(()=>{
    const status=new Map(),lost=[];
    for(const r of data.roster){
      const line=s.lines[r.code],row=market.byCode.get(r.code);
-     const age=live?Guard.quoteAge(now,s.day,Three.observedTick(line)?.time||line?.time,0):null;
+     const observation=Guard.quote(live?now:null,s.day,line),{age}=observation;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
      const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);
@@ -32,11 +44,12 @@ const RiskReport=(()=>{
      const usable=age!=null?age<5&&line?.time&&!!row?.base:quoted;
      const why=age===Infinity?'等待本时段报价':delayed?'停更 '+age+' 秒':
        usable?'可核':age!=null?'延迟 '+age+' 秒':row?.p[i]>0?'缺秒级报价':'缺价';
-     status.set(r.code,{name:r.name,code:r.code,usable,delayed,overdue,why})
+     status.set(r.code,{...observation,name:r.name,code:r.code,usable,delayed,overdue,why})
    }
+   const calibrating=live&&QuoteClock.calibrating();
    const buckets=pools.map(([label,list])=>{
      const rows=list.map(p=>status.get(p.code));
-     for(const r of rows)if(r.delayed&&!stale.has(r.code)){
+     for(const r of rows)if(r.delayed&&!calibrating&&!stale.has(r.code)){
        stale.add(r.code);lost.push({...r,label})
      }
      return {label,rows,good:rows.filter(r=>r.usable).length}
@@ -57,8 +70,27 @@ const RiskReport=(()=>{
    });
    const important=unique(buckets.flatMap(b=>b.rows));
    const late=important.filter(r=>r.delayed),overdue=important.filter(r=>r.overdue);
+   const gapsAtRisk=overdue.filter(r=>r.risk).map(r=>{
+     const p=data.plans.get(r.code),related=[...data.related.get(r.code)?.values()||[]];
+     const label=p?.planLabel?p.heldOnly?'持仓':'持仓＋计划':p?'交易计划':'核心';
+     const role=p?.planLabel?0:p?1:related.length?2:3;
+     const link=related.map(x=>(x.planLabel?'持仓 ':'计划 ')+x.name);
+     return {...r,label,role,link,detail:r.time+' 报 '+r.price.toFixed(2)+' 元 · '+r.risk+' · '+r.age+' 秒无新报价'}
+   }).sort((a,b)=>a.role-b.role||Number(b.near)-Number(a.near)||b.age-a.age);
+   // A data gap is never a floor event. Use the lower urgency sound
+   // only once on a sustained gap. Do not restart on each 3 s poll.
+   for(const code of warned)if(!status.get(code)?.overdue)warned.delete(code);
+   let sound=false;
+   for(const r of gapsAtRisk){
+     if(r.age<6||calibrating||warned.has(r.code))continue;
+     warned.add(r.code);
+     if(!r.delayed&&Date.now()-(chimes.get(r.code)??-Infinity)>=60000){
+       chimes.set(r.code,Date.now());sound=true
+     }
+   }
+   if(sound&&!lost.length)alertSound.notify([{kind:'报价停更'}]);
    return {buckets,groups,time,gaps:[...status.values()].filter(r=>!r.usable).length,
-     late,delayed:late.length,overdue,status}
+     late,delayed:late.length,overdue,gapsAtRisk,status}
  }
  function report(){
    if(data.cached?.asof===health.time)return data.cached;
@@ -80,21 +112,28 @@ const RiskReport=(()=>{
  const line=(label,val,alarm=false)=>'<div class="reportLine'+(alarm?' incomplete':'')+'"><span>'+esc(label)+'</span><b>'+esc(val)+'</b></div>';
  function feed(){
    const metrics=FastRisk.stats();
-   const timer=x=>x==null?'未测':(x/1000).toFixed(2)+' 秒';
+   const timer=x=>x==null?'未测':(x/1000).toFixed(x%10&&[5000,7000,8000].some(t=>Math.abs(x-t)<5)?3:2)+' 秒';
    const cover=historical?.source==='cloud'?'<h3>重点股 · 档案覆盖</h3>'+
      ['000158','002261','600410','002467'].map(c=>{
        const tape=!!historical.tape?.stocks[c]?.length;
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
-   return cover+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
-     (metrics.count?line('5 秒内 '+metrics.within5+' 条 · 超过 5 秒至 7 秒 '+(metrics.met-metrics.within5)+' 条',
-       '超过 7 秒 '+(metrics.count-metrics.met)+' 条',metrics.met<metrics.count):'')+
-     '<p>从满足条件的行情时标算到页面连续两帧可见。行情到达用时依赖本机时钟，提交显示后用浏览器计时。到达超过 7 秒，或前台开启提醒且超过 7 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
+   const gap=health.gapsAtRisk.length?'<h3>高风险报价待核</h3>'+
+     health.gapsAtRisk.map(r=>line(r.label+' · '+r.name,r.detail,true)+
+       (r.link.length?'<p>关联'+esc(r.link.join('、'))+'</p>':'')).join('')+
+       '<p>以上为最后一次可核实的报价，不推断当前封板或修复。原有风险继续保留。</p>':'';
+   return cover+gap+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
+     line('当前计时依据',QuoteClock.label())+
+     '<p>官网用本站多次响应的时间核对电脑时钟，偏差明显时按较晚的时间估计延迟。核时不会修改系统时间，也不会按报价延迟倒推。未核对时按本机计时。</p>'+
+     (metrics.count?line('5 秒内 '+metrics.within5+' 条','超过 5 秒至 7 秒 '+(metrics.within7-metrics.within5)+' 条')+
+       line('超过 7 秒至 8 秒 '+(metrics.met-metrics.within7)+' 条',
+       '超过 8 秒 '+(metrics.count-metrics.met)+' 条',metrics.met<metrics.count):'')+
+     '<p>从满足条件的行情时标算到页面连续两帧可见。提交显示后用浏览器计时，核时不会改写旧记录。到达超过 8 秒，或前台开启提醒且超过 8 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。风险待核不计为已确认。</p>'+
      (metrics.rows.some(r=>r.verified)?'<p>标有“分笔核实”的信号，到达用时包含等待成交明细的时间。上屏用时从行情触发时刻起算，含到达用时。</p>':'')+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>FastRisk.deadline):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
-     (metrics.missed?line('前台超过 7 秒未确认上屏',metrics.missed+' 条',true):'')+
+     (metrics.missed?line('前台超过 8 秒未确认上屏',metrics.missed+' 条',true):'')+
      (metrics.count>metrics.met?line('已知延迟','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint-metrics.missed),true):'')+
      metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':
        '（'+(r.verified?'分笔核实 · ':'')+'到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>FastRisk.deadline||r.total==null)).join('')))+
@@ -109,8 +148,9 @@ const RiskReport=(()=>{
  function summary(r){
    const lead=r.lead,fake=r.fake;
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
-     (r.latency?line((r.latency.deadline===7000?'7':'5')+' 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',
+     (r.latency?line((r.latency.deadline||5000)/1000+' 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',
        r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
+     (r.latency?.within7!=null?line('超过 7 秒至 8 秒上屏',(r.latency.met-r.latency.within7)+' 条'):'')+
      (r.latency?.within5!=null?line('其中 5 秒内上屏',r.latency.within5+' 条'):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
@@ -146,25 +186,39 @@ const RiskReport=(()=>{
    if(!data)return;
    const i=historical&&top<max?Three.index(times[top]):data.market.end;
    health=check(now,i);
-   const banner=$('feedAlert');
-   const lost=health.delayed?health.late:health.overdue;
-   banner.hidden=!lost.length;
-   if(lost.length)banner.textContent=(health.delayed?'报价停更':'5 秒无新报价')+' · '+lost.slice(0,2).map(r=>r.name).join('、')+
-     (lost.length>2?'等 '+lost.length+' 只':'')+'　待核 ↗';
+   const banner=$('feedAlert'),gap=$('quoteCaution'),atRisk=health.gapsAtRisk,first=atRisk[0];
+   gap.hidden=!first;
+   if(first){
+     // Keep a holding or plan first, without hiding a near-limit core
+     // on the selected chart during a simultaneous provider outage.
+     const focus=reviewMode&&data.cycle.groups.get(theme)?.monitors;
+     const selected=focus&&atRisk.find(r=>focus.some(x=>x.code===r.code));
+     const rows=selected&&selected!==first?[first,selected]:[first];
+     set('quoteCaution','<b>风险待核</b>'+rows.map(r=>'<span><strong>'+esc(r.label+' · '+r.name)+'</strong>　'+
+       esc(r.detail)+(r.link.length?'　关联'+esc(r.link[0])+(r.link.length>1?'等 '+r.link.length+' 只':''):'')+'</span>').join('')+
+       '<em>'+(atRisk.length>1?'共 '+atRisk.length+' 只 · ':'')+'核查 ↗</em>')
+   }
+   const describe=(title,list)=>list.length?title+' · '+list.slice(0,2).map(r=>r.name).join('、')+
+     (list.length>2?'等 '+list.length+' 只':''):'';
+   banner.hidden=!health.overdue.length;
+   if(!banner.hidden)banner.textContent=[describe('报价停更',health.late),
+     describe('5 秒无新报价',health.overdue.filter(r=>!r.delayed))].filter(Boolean).join('　')+'　待核 ↗';
    const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
    el.classList.toggle('incomplete',!!(health.gaps||pending));
    const metrics=FastRisk.stats();
    set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
      (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
      (pending?'<span>首板待核 '+pending+' 组</span>':'')+
-     (metrics.text?'<span>'+metrics.text+'</span>':''));
-   const {met,count,missing,within5}=metrics,signature=[met,count,missing,within5].join('/');
+     (metrics.text?'<span>'+metrics.text+'</span>':'')+
+     (!historical&&QuoteClock.shift()?'<span>'+QuoteClock.label()+'</span>':''));
+   const {met,count,missing,within5,within7}=metrics,signature=[met,count,missing,within5,within7].join('/');
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
        s.day>Watch.day&&data.stored!==signature){
      data.stored=signature;
-     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,deadline:FastRisk.deadline}:null})
+     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,within7,deadline:FastRisk.deadline}:null})
    }
-   if($('riskReport').open&&tab!=='history')render()
+   if($('riskReport').open&&tab!=='history')render();
+   return health.status
  }
  function open(section){
    if(section==='phases'&&tab!==section)PhasePanel.start();
@@ -176,7 +230,7 @@ const RiskReport=(()=>{
  }
  function init(){
    PhasePanel.init(render);
-   $('feedStatus').onclick=$('feedAlert').onclick=()=>open('feed');
+   $('feedStatus').onclick=$('feedAlert').onclick=$('quoteCaution').onclick=()=>open('feed');
    $('reportOpen').onclick=()=>open('stats');
    $('closeReport').onclick=()=>$('riskReport').close();
    for(const b of $('reportTabs').children)b.onclick=()=>open(b.dataset.report)
@@ -188,7 +242,10 @@ const RiskReport=(()=>{
    const g=data.cycle.groups.get(title);
    if(!g)return [];
    const list=full?data.market.groups.get(title)[3]:g.monitors;
-   return list.filter(r=>health.status.get(r.code)?.overdue)
+   return list.filter(r=>{
+     const x=health.status.get(r.code);
+     return x?.overdue||x?.age===Infinity
+   })
  }
  return {update,draw,init,expired}
 })();

@@ -10,7 +10,7 @@ const HotCore=(()=>{
  }
  function schedule(){
    clearTimeout(timer);
-   const now=new Date(Date.now()+28800000);
+   const now=new Date(QuoteClock.now()+28800000);
    let next=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),9,15)-now.getTime();
    if(next<=0)next+=86400000;
    if(!historical&&!snapshot)next=Math.min(next,60000);

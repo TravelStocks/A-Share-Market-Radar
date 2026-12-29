@@ -18,7 +18,7 @@ async function cadence(offset,mode){
  x.stream.guard(day,plans,plans.size||mode==='ordinary'?[]:[code]);
  await x.until(13000);
  const calls=x.calls.filter(x=>x.codes.includes(code)).map(x=>x.at);
- const advance=eligible?Math.max(0,offset-2000):0;
+ const advance=eligible&&offset>=2000?Math.min(1750,offset-800):0;
  assert.deepEqual(calls.slice(0,3),[0,3000,6000-advance],mode+'/'+offset);
  if(mode==='tail')assert.deepEqual(x.calls.filter(k=>k.codes.includes(names[0].code)).map(k=>k.at),[0,3000,6000,9000,12000]);
  const hits=x.observed.filter(q=>q.c===code&&q.time==='10:00:06');
@@ -40,10 +40,33 @@ async function corroboration(mode){
    blank:(c,t)=>t===0&&(mode==='alone'?c!==code:c===rows[1].code&&['missing','short'].includes(mode))});
  x.stream.guard(day,new Map(),[code]);
  await x.until(6300);
- const shift=['ok','stale','missing','alone'].includes(mode)?600:0;
+ const shift=mode==='ok'?1750:['stale','missing','alone'].includes(mode)?600:0;
  assert.deepEqual(x.calls.map(c=>c.at),[0,3000-shift,6000-shift],mode);
  assert(!x.observed.some(q=>q.price===9));
  assert.deepEqual(x.collisions,[]);
+ x.stream.stop()
+}
+// The faster request may beat publication. Recover the real trigger
+// even if the board opens again before the following 3 s snapshot.
+async function publication(trigger,lag,role){
+ const rows=names.slice(0,1),code=rows[0].code,offset=2200;
+ const stamp=t=>Math.floor((t+offset-(t+offset>=trigger&&t+offset<trigger+3000?lag:200))/3000)*3000-offset;
+ const x=rig({rows,offset,wait:90000,stamp,
+   price:t=>stamp(t)+offset===trigger?9:9.01,
+   low:t=>stamp(t)+offset>=trigger?9:9.01,
+   delay:(_,t)=>stamp(t)+offset===trigger?4500:1250});
+ const plans=role==='core'?new Map():new Map([[code,{code,planLabel:role==='hold'?'持仓':''}]]);
+ x.stream.guard(day,plans,plans.size?[]:[code]);
+ x.useTrades(()=>[]);
+ await x.until(trigger+8000);
+ const hits=x.observed.filter(q=>q.c===code&&q.price===9);
+ assert.equal(hits.length,1,[trigger,lag,role]);
+ const elapsed=hits[0].at+offset-trigger;
+ assert.equal(elapsed,lag<=800?5300:6550);
+ const polls=x.calls.filter(r=>r.codes.includes(code)).map(r=>r.at+offset-trigger);
+ assert.deepEqual(polls.filter(t=>t>=0&&t<3000),lag<=800?[800]:[800,2050]);
+ assert.equal(x.scan().state(trigger+3000).lock.time,'10:00:'+String(trigger/1000).padStart(2,'0'));
+ assert.deepEqual(x.collisions,[]);assert.deepEqual(x.exceptions,[]);
  x.stream.stop()
 }
 async function snapshot(mode){
@@ -103,8 +126,10 @@ async function snapshot(mode){
    }
  }
  for(const mode of ['ok','short','stale','missing','invalid','frozen','alone'])await corroboration(mode);
+ for(const trigger of [6000,9000,12000])for(const lag of [500,800,1100,1500,2000])
+   for(const role of ['core','hold','plan'])await publication(trigger,lag,role);
  const modes=['ok','other','prior','minute','noDate','future','frozen','invalid','origin','limit','upper','reopen',
    'low','nonprice','expired','error','limited','ordinary','stop','removed','unprotected','priorEvidence','conflictMain','raced','many'];
  for(const mode of modes)await snapshot(mode);
- console.log('79 cadence checks, '+modes.length+' secondary quote checks. Worst protected input ms',Math.max(...elapsed))
+ console.log('79 cadence checks, 45 publication checks, '+modes.length+' secondary quote checks. Worst cadence input ms',Math.max(...elapsed))
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -5,7 +5,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const deadline=7000;
+ const deadline=8000;
  const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
  let saveTimer,visibilityEpoch=0;
  function persist(){
@@ -70,7 +70,7 @@ const FastRisk=(()=>{
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
        records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
-         // A prior five-second timeout alone cannot prove a seven-second
+         // A prior five- or seven-second timeout cannot prove an eight-second
          // miss. Actual arrival and paint times remain usable across versions.
          missed:r.missed===true&&prior.deadline===deadline,via,verified:r.verified===true&&r.input!=null})
      }
@@ -140,7 +140,7 @@ const FastRisk=(()=>{
  function measure(time,kind,name,received,line,observedOnly=false,event,verified=false){
    // Only the exchange-to-browser interval needs the wall clock. After
    // submission measure with the monotonic clock even across a clock sync.
-   const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),start=performance.now();
+   const origin=midnight+Three.toSec(time)*1000-QuoteClock.shift(),submitted=Date.now(),start=performance.now();
    const dayAt=day,epoch=visibilityEpoch,input=received>=origin?received-origin:null;
    if(origin>submitted&&input==null)return;
    const age=Math.max(submitted-origin,input??0);
@@ -263,7 +263,7 @@ const FastRisk=(()=>{
    const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
-   const age=received-midnight-eventTime*1000;
+   const age=received+QuoteClock.shift()-midnight-eventTime*1000;
    if(age<0)return;
    const label=age>5000?'迟到报价':'即时风险';
    const bar=$('fastLine');
@@ -361,8 +361,9 @@ const FastRisk=(()=>{
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
-   const within5=valid.filter(r=>r.total<=5000&&!(r.input>5000)).length;
-   const met=valid.filter(r=>r.total<=deadline&&!(r.input>deadline)).length;
+   const within=ms=>valid.filter(r=>r.total<=ms&&!(r.input>ms)).length;
+   const within5=within(5000),within7=within(7000);
+   const met=within(deadline);
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>deadline&&r.total==null).length;
    const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>deadline)&&r.total==null).length;
    const count=valid.length+unseenLate+missed,missing=records.length-count;
@@ -370,8 +371,8 @@ const FastRisk=(()=>{
    const p95=totals[Math.ceil(totals.length*.95)-1]??null;
    const lateInput=valid.filter(r=>r.input>deadline).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>deadline&&r.input!=null&&r.input<=deadline).length;
-   const text=[count?'7 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,within5,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
+   const text=[count?deadline/1000+' 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
+   return {rows:records,met,within5,within7,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
  function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
  return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}

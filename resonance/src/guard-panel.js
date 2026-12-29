@@ -48,7 +48,7 @@ const GuardPanel=(()=>{
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
-   const quote=late?(Number.isFinite(x.age)?'停更 '+x.age+' 秒':'等待本时段报价'):x.quoteMissing?'报价待核':pct(price);
+   const quote=x.age===Infinity?'等待本时段报价':late||x.overdue?(late?'停更 ':'延迟 ')+x.age+' 秒':x.quoteMissing?'报价待核':pct(price);
    const shown=new Set();
    const reasons=causes.map(a=>{
      const area=!a.area?'':shown.has(a.area)?esc(a.area)+'　':'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　';
@@ -78,7 +78,7 @@ const GuardPanel=(()=>{
    $('guardRows').hidden=!open;
    el.hidden=!book&&!historical&&!reviewMode;
    RiskWatch.draw();
-   RiskReport.draw(now);
+   const health=RiskReport.draw(now);
    if(!book){
      const next=historical?[]:PlanMonitor.upcoming();
      el.dataset.band=paused?'warn':'observe';
@@ -89,7 +89,7 @@ const GuardPanel=(()=>{
      return
    }
    const slot=historical&&top<max?Three.index(times[top]):book.end;
-   items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra);
+   items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra,health);
    const unresolved=items.filter(x=>x.rank),unknown=items.filter(x=>x.missing);
    const pins=items.filter(x=>x.rank||x.missing);
    const late=items.filter(x=>x.stale);
@@ -130,10 +130,10 @@ const GuardPanel=(()=>{
    // Quote timestamps have second precision. Check at the exchange clock
    // boundary, independently of poll callbacks, even if a request hangs.
    function pulse(){
-     setTimeout(pulse,1000-Date.now()%1000);
+     setTimeout(pulse,1000-QuoteClock.now()%1000);
      heartbeat()
    }
-   setTimeout(pulse,1000-Date.now()%1000);
+   setTimeout(pulse,1000-QuoteClock.now()%1000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat()})
  }
  return {init,compile,place,draw,take}

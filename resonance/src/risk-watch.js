@@ -208,7 +208,7 @@ const RiskWatch=(()=>{
    if(!state||!positive.has(state.kind))return state;
    const missing=RiskReport.expired(title,state.kind==='强回流');
    if(!missing.length)return state;
-   return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 超过 5 秒未更新，暂停确认走强',leaders:state.leaders}
+   return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 缺本时段报价或满 5 秒未更新，暂停确认走强',leaders:state.leaders}
  }
  function discard(e){
    if(!positive.has(e.kind)||e.type!=='watch'||historical||seek!=null)return false;

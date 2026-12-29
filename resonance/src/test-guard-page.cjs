@@ -11,6 +11,11 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.clock.pauseAt(new Date('2026-12-22T01:34:41Z'));
   await p.route('**/*',r=>{
    const u=new URL(r.request().url()),file=u.pathname.slice('/resonance/'.length)||'index.html';
+   if(u.origin==='https://travelstocks.github.io'&&file==='index.html'){
+     const html=fs.readFileSync(path.join(root,file),'utf8');
+     return r.fulfill({contentType:'text/html; charset=utf-8',body:html.replace('const alertSound=createAlertSound();',
+       'const alertSound=createAlertSound(); alertSound.notify=events=>window.sounds.push(...events.map(e=>e.kind));')})
+   }
    if(u.origin==='https://radar.test'&&['index.html','history/index.json','history/2026-12-22.json.gz'].includes(file))
      return r.fulfill({path:path.join(root,file),contentType:file.endsWith('html')?'text/html; charset=utf-8':file.endsWith('gz')?'application/octet-stream':'application/json'});
    return r.abort()
@@ -18,6 +23,18 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.addInitScript(()=>{
    const day='2026-12-22',time=()=>new Date(Date.now()+28800000).toISOString().slice(11,19);
    window.prices={};window.freeze={};window.delays={};
+   if(location.hostname==='travelstocks.github.io'){
+     window.sounds=[];window.reads=0;
+     window.fetch=async (url,options)=>{
+       if(options?.method!=='HEAD'||!String(url).startsWith('history/index.json?clock='))throw Error('offline test');
+       window.reads++;
+       const now=Date.now()-6600;
+       return new Response(null,{headers:{Date:new Date(now).toUTCString(),Age:'150',
+         'X-Timer':'S'+(now/1000).toFixed(6)+',VS0,VE1'}})
+     };
+     window.delays=new Proxy({}, {get:(obj,c)=>6600+(obj[c]||0)});
+     prices['600519']=9.01
+   }
    const quoteTime=c=>new Date(Date.now()+28800000-(delays[c]||0)).toISOString().slice(11,19);
    localStorage.setItem('a-share-holding-plan-2026-12-21-v1',JSON.stringify([
     {stock:'贵州茅台',stopLoss:'低于演示价 <img src=x>'},{stock:'海能达',theme:'量子科技'}]));
@@ -49,7 +66,11 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await click('#largeAlerts');await click('[data-channel="hot"]');
   await click('[data-theme="机器人"]');await click('[data-step="60"]');
   assert.match(await read(pin),/自身跌停/);
-  await p.evaluate(()=>{freeze['600519']=true});await tick(18000);
+  await p.evaluate(()=>{freeze['600519']=true});await tick(5600);
+  assert.match(await read('#quoteCaution'),/风险待核[\s\S]*持仓 · 贵州茅台[\s\S]*上次在跌停价/);
+  assert.match(await read(row),/延迟/);
+  assert.match(await read(pin),/跌停未修复[\s\S]*待核/);
+  await tick(12400);
   assert.match(await read(row),/停更/);assert.match(await read(pin),/待核/);
   assert.equal(await $('#guardRows .lag').count(),1,'other quotes keep moving');
   assert.match(await read('#feedAlert'),/报价停更.*贵州茅台/);
@@ -66,6 +87,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   assert.match(await read(pin),/跌停未修复/);
   assert.doesNotMatch(await read(row),/停更/);
   assert(!await $('#feedAlert').isVisible());
+  assert(!await $('#quoteCaution').isVisible());
   await tick(61000);assert.match(await read(pin),/深水/);
   await click('#guardLatest');await click('[data-guard-view="600519"]');
   assert.equal(await read('#subject'),'量子科技');
@@ -74,7 +96,24 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   assert.match(await read(pin),/持仓回撤/);assert.doesNotMatch(await read(pin),/深水/);
   await move({'600519':9.95});
   assert.equal(await $(pin).count(),0);
+  await p.evaluate(()=>{freeze['600519']=true});await tick(15100);
+  assert(!await $('#quoteCaution').isVisible(),'ordinary stale prices do not imply downside risk');
+  await move({'002268':9.09});
+  await p.evaluate(()=>{freeze['002268']=true});await tick(5600);
+  assert.match(await read('#feedAlert'),/报价停更.*贵州茅台.*5 秒无新报价.*电科网安/);
+  assert.match(await read('#quoteCaution'),/交易计划 · 电科网安[\s\S]*距跌停 0\.09 元[\s\S]*关联持仓 海能达/);
+  await click('#quoteCaution');
+  assert.match(await read('#reportContent'),/高风险报价待核[\s\S]*电科网安[\s\S]*海能达/);
+  await click('#closeReport');
+  for(const width of [1440,390,320]){
+    await p.setViewportSize({width,height:850});
+    assert(await $('#quoteCaution').evaluate(el=>el.clientWidth>=el.scrollWidth-1));
+    if(width!==320)await snap('#guard','risk-gap-'+width)
+  }
+  await p.setViewportSize({width:1610,height:1000});
+  await p.evaluate(()=>{delete freeze['600519'];delete freeze['002268']});
   await move({'002268':9});await tick(800);
+  assert(!await $('#quoteCaution').isVisible());
   assert.match(await guard(),/未解除/);await click('#guardToggle');
   assert.match(await read('[data-guard-pin="002583"]'),/2 个题材/);
   await click('[data-guard-view="002583"][data-guard-area="网络安全"]');
@@ -117,6 +156,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.goto(base+'?date=2026-12-22');await tick(1100);
   await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
   assert.match(await guard(),/档案回放.*实时已暂停/);
+  assert(!await $('#quoteCaution').isVisible());
   await $('#track').press('Home');
   assert.doesNotMatch(await guard(),/停更/);
   assert.equal(await $('#guardPins [data-rank="5"]').count(),0);
@@ -145,6 +185,22 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   const records=await p.evaluate(()=>JSON.parse(localStorage.getItem('theme-radar.risk-stats.v1')));
   assert.equal(records.length,1);
   assert(!records[0].rows,'do not persist individual stocks in the daily summary');
+  // Machine is 6.6 s fast. A fresh near-floor holding must not cause a
+  // stale-feed chime during clock acquisition, or mask a later real hit.
+  await p.clock.setSystemTime(new Date('2026-12-22T01:36:00Z'));
+  await p.goto('https://travelstocks.github.io/resonance/');
+  await tick(4700);
+  assert.match(await read('#feedStatus'),/网页核时 −[56]\./);
+  assert(!await $('#quoteCaution').isVisible());
+  assert(!(await p.evaluate(()=>sounds)).includes('报价停更'),'fresh quote while calibrating');
+  await move({'600519':9});
+  assert.match(await read(pin),/自身跌停/);
+  await click('#feedStatus');
+  assert.match(await read('#reportContent'),/8 秒内 [1-9][\s\S]*网页核时/);
+  await click('#closeReport');
+  await p.evaluate(()=>{freeze['600519']=true});await tick(7000);
+  assert.match(await read('#quoteCaution'),/贵州茅台[\s\S]*上次在跌停价/);
+  assert.equal(await p.evaluate(()=>sounds.filter(k=>k==='报价停更').length),1);
   assert.deepEqual(errors,[]);
   console.log('Guard: pinning, dedup, per-stock freeze, full stall, intraday seek, market view, archives, recovery and mobile passed.')
  }finally{await browser.close()}

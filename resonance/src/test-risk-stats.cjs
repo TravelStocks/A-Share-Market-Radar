@@ -114,6 +114,11 @@ assert.equal(RiskStats.save({...together,latency:{...latency,within5:5}}),false)
 assert.equal(RiskStats.save({...together,latency:{...latency,deadline:6000}}),false);
 assert.equal(RiskStats.save({...together,latency}),true);
 assert.deepEqual({...RiskStats.history()[0].latency},latency);
+const next={...latency,deadline:8000,within7:3};
+for(const within7 of [null,2,5,3.5])assert.equal(RiskStats.save({...together,latency:{...next,within7}}),false);
+assert.equal(RiskStats.save({...together,day:'2026-03-01',latency:next}),true);
+assert.deepEqual({...RiskStats.history().find(r=>r.day==='2026-03-01').latency},next);
+assert.deepEqual({...RiskStats.history().find(r=>r.day===day).latency},latency);
 assert.equal(RiskStats.save({...report,day:'2026-02-30'}),false);
 for(let i=0;i<62;i++)RiskStats.save({...report,day:new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10)});
 assert.equal(RiskStats.history().length,60);

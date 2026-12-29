@@ -670,6 +670,13 @@ body.watching:not(.big) #graph{height:clamp(240px,27vh,398px)}
 /* The risk inventory stays in the desk, above both the chart and its log. */
 #guard{--accent:#68d3cc;--wash:#10232e;--rim:#274856;position:sticky;top:0;z-index:4;flex:none;min-width:0;margin-bottom:9px;border-radius:8px;border:1px solid var(--rim);background:var(--wash);color:var(--sub);font-size:12px;box-shadow:0 4px 16px #050a1129;container:guard / inline-size}
 #fastLine{color:#25130a;background:#ffb26c;font-weight:700;padding:6px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;border-radius:6px 6px 0 0}
+#quoteCaution{display:flex;width:100%;padding:6px 12px;align-items:baseline;gap:2px 12px;flex-wrap:wrap;background:#402b1b;border-left:4px solid #ffad63;color:#ffe2bb;font-size:13px;line-height:1.5;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#quoteCaution b{font-size:14px;color:#ffbc74}
+#quoteCaution strong{color:#fff1e2}
+#quoteCaution span{font-variant-numeric:tabular-nums}
+#quoteCaution em{margin-left:auto;font-style:normal;color:#ffd59a}
+#quoteCaution:hover{background:#513521}
+@container guard (max-width:490px){#quoteCaution{padding:5px 7px;gap:1px 8px;font-size:12px}#quoteCaution b{font-size:13px}}
 #burstLine{display:flex;align-items:baseline;gap:10px;padding:6px 10px;background:#171f2a;color:#ffcb92;border-bottom:1px solid var(--rim);border-radius:6px 6px 0 0}
 #burstLine>b{flex:none;font-size:13px}
 #burstItems{min-width:0;display:flex;gap:4px;flex-wrap:wrap;max-height:min(112px,19dvh);overflow:auto;overflow-anchor:none}
@@ -1236,6 +1243,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  <div class="desk">
    <section id="guard" hidden aria-label="持仓和交易计划风控">
     <div id="fastLine" role="alert" hidden></div>
+    <button id="quoteCaution" hidden aria-haspopup="dialog" aria-controls="riskReport"></button>
     <div id="burstLine" hidden>
      <b>同时触发 <span id="burstCount"></span></b>
      <div id="burstItems" role="alert" aria-label="同时触发的实时信号"></div>
@@ -9054,6 +9062,82 @@ const REVIEW_SEED={
   window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote};
 })();
 
+// Page-only clock. A delayed quote is never a time reference. Estimate
+// the server offset from separate, same-origin HTTP responses.
+// Keep the later edge of the intersection for conservative latency.
+const QuoteClock=(()=>{
+ let anchor=null,started=false,busy=false,last=0;
+ function bounds(samples){
+   if(samples.length<3||new Set(samples.map(r=>r.stamp)).size<2)return;
+   let low=-Infinity,high=Infinity;
+   for(const {sent,received,stamp} of samples){
+     if(![sent,received,stamp].every(Number.isFinite)||stamp%1000||received<sent||received-sent>1500)return;
+     low=Math.max(low,stamp-received);
+     high=Math.min(high,stamp+1000-sent)
+   }
+   if(high<low||high-low>1250||Math.max(Math.abs(high),Math.abs(low))>30000)return;
+   return {low,high,shift:high< -1500||low>1500?high:0}
+ }
+ function shift(){
+   if(!anchor)return 0;
+   const ms=Date.now()-anchor.local;
+   if(ms<0||ms>600000||Math.abs(ms-(performance.now()-anchor.mono))>500){
+     anchor=null;return 0
+   }
+   return anchor.shift
+ }
+ const now=()=>Date.now()+shift();
+ async function sync(){
+   if(busy||document.hidden)return;
+   shift();
+   const elapsed=performance.now()-last;
+   if(last&&elapsed>=0&&elapsed<(anchor?300000:60000))return;
+   last=performance.now();busy=true;
+   const samples=[],requests=new Set(),local=Date.now(),mono=performance.now();
+   try{
+     for(let i=0;i<5&&!document.hidden;i++){
+       const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),1600);
+       const sent=Date.now();
+       try{
+         const r=await fetch('history/index.json?clock='+sent+'-'+i,{method:'HEAD',mode:'same-origin',
+           credentials:'omit',cache:'no-store',redirect:'error',signal:ctrl.signal});
+         const received=Date.now(),stamp=Date.parse(r.headers.get('Date'));
+         if(!r.ok||r.redirected||r.status!==200)return;
+         // A cached file can still have a fresh response date. Require
+         // a distinct CDN request timestamp close to Date on cache hits.
+         // Never add Age (the age of the stored file) to a wall clock.
+         const edge=/^S(\d{10}\.\d{1,6}),/.exec(r.headers.get('X-Timer')||'')?.[1];
+         const fresh=edge&&!requests.has(edge)&&Math.abs(Number(edge)*1000-stamp)<2000;
+         if(edge)requests.add(edge);
+         if((edge?fresh:r.headers.get('Age')==='0')&&Number.isFinite(stamp)&&received-sent<=1500)
+           samples.push({sent,received,stamp})
+       }catch(error){
+         // Allow a slow cold connection, never retry an access denial.
+         if(error.name!=='AbortError')return
+       }finally{clearTimeout(timeout)}
+       if(Math.abs(Date.now()-local-(performance.now()-mono))>300)return;
+       const ok=bounds(samples);
+       if(ok){anchor={...ok,local,mono};return}
+       if(samples.length+4-i<3)return;
+       if(i<4)await new Promise(resolve=>setTimeout(resolve,320))
+     }
+   }catch{}finally{busy=false}
+ }
+ function start(){
+   if(started||location.origin!=='https://travelstocks.github.io')return;
+   started=true;sync();setInterval(sync,60000);
+   document.addEventListener('visibilitychange',sync)
+ }
+ function label(){
+   const delta=shift();
+   return delta?'网页核时 '+(delta>0?'+':'−')+(Math.abs(delta)/1000).toFixed(2)+' 秒':
+     anchor?'本机时间已核对':busy?'正在核时':'本机时间未核对'
+ }
+ // Gate only the stale-quote chime during the first clock probes. Never
+ // hold a price signal, visual caution or the actual latency timer.
+ function calibrating(){return busy&&!anchor&&performance.now()-last<2000}
+ return {start,now,shift,label,bounds,calibrating}
+})();
 /* Keep the minute feed intact. Build a separate, right-closed trading clock for display. */
 function createModel(step=60){
 const fine=step<60,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
@@ -9108,7 +9192,7 @@ function observedAt(r,i,t){
  if(i>0&&i!==mid+1&&recent(r,i-1,t))return {price:r.p[i-1],last:r.history?t:r.bucket[i-1]};
  return null
 }
-const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
+const clock=()=>{const d=new Date(QuoteClock.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
 function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
  const minuteStamp=seconds(s.stamp||'09:30');
@@ -10437,7 +10521,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
  const quoteInterval=Three.step*1000;
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0,retryUntil:0,
-   nearClock:new Map(),adjustAfter:0});
+   nearClock:new Map(),adjustAfter:0,edge:null});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
  let protectedDay='',protectedCodes=[],coreCodes=[],inspectDay='',inspectCodes=[];
@@ -10991,7 +11075,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  function atClose(day,c,l,from,to,options,close){
    const source=l.tick,previous=deferred.get(c);
    if(previous?.source===source&&(!options.wave||previous.wave))return;
-   const delay=Three.toSec(close)*1000+150-(Date.now()+28800000)%86400000;
+   const delay=Three.toSec(close)*1000+150-(QuoteClock.now()+28800000)%86400000;
    if(delay>2150)return;
    if(previous)clearTimeout(previous.timer);
    const timer=setTimeout(()=>{
@@ -11598,7 +11682,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  function phaseAdvance(group,day,begin,quotes){
    const prior=group.nearClock,seen=group.nearClock=new Map();
    if(!quotes||day!==s.day||protectedDay!==day||begin<group.adjustAfter)return 0;
-   const budget=7000-4800-200,start=(begin+28800000)%86400000;
+   const budget=2000,start=(begin+QuoteClock.shift()+28800000)%86400000;
+   group.edge=null;
    let advance=0,clocks;
    for(const c of new Set([...protectedCodes,...coreCodes])){
      const q=quotes[c],l=s.lines[c];
@@ -11632,8 +11717,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          clocks.set(r.time,(clocks.get(r.time)||0)+1)
        }
      }
-     if(prev?prev.l===l&&stamp-prev.stamp===quoteInterval:clocks.get(q.time)>=3)
-       advance=Math.max(advance,age%quoteInterval-budget)
+     if(prev?prev.l===l&&stamp-prev.stamp===quoteInterval:clocks.get(q.time)>=3){
+       // One cent above the floor and the next exchange tick already
+       // due in transit. Reserve another round-trip for a repeated old
+       // quote. Only use a corroborated fresh clock, never a stale batch.
+       const elapsed=Date.now()-begin;
+       const tight=age<quoteInterval&&q.price-q.down<=.0100001&&elapsed>=600&&
+         age+elapsed>=quoteInterval&&elapsed<quoteInterval;
+       const shift=age%quoteInterval-(tight?800:budget);
+       if(tight&&shift>advance)group.edge={c,l,expected:begin+quoteInterval-age};
+       advance=Math.max(advance,shift)
+     }
    }
    if(advance>0)group.adjustAfter=begin+12000;
    return advance
@@ -11719,7 +11813,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        })
      }
    }:null;
-   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},1550);
+   // Pull the primary query forward without querying the trade page
+   // before the same publication window as an ordinary adjusted poll.
+   const edge=fast&&automatic&&begin<group.adjustAfter&&group.edge;
+   const phase=edge?(begin-edge.expected)%quoteInterval:0;
+   const early=edge&&phase>=0&&phase<2000?2000-phase:0;
+   const slowDelay=1550+early;
+   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},slowDelay);
    const task=Promise.resolve().then(()=>valid()?Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled}):{}).then(q=>{
      if(!valid())return;
      // Adapters predating the streaming callback return one aggregate.
@@ -11741,7 +11841,24 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const now=clock();
      if(now.active&&day===now.day){
        const advance=fast&&automatic?phaseAdvance(group,day,begin,phaseQuotes):0;
-       group.timer=setTimeout(()=>pollQuotes(network?boardState():null,true,group),Math.max(250,quoteInterval-advance-(Date.now()-begin)))
+       const hot=fast&&automatic&&begin<group.adjustAfter&&group.edge;
+       const q=hot&&phaseQuotes?.[hot.c];
+       const validEdge=q&&q.code===hot.c&&q.day===day&&day===protectedDay&&watched.has(hot.c)&&
+         (protectedCodes.includes(hot.c)||coreCodes.includes(hot.c))&&s.lines[hot.c]===hot.l&&
+         q.time===hot.l.tick?.time&&Three.observedTick(hot.l)===hot.l.tick&&eq(q.price,hot.l.tick.price)&&
+         eq(q.prev,hot.l.base)&&eq(q.down,hot.l.down)&&q.price>hot.l.down&&q.price-hot.l.down<=.0100001;
+       // If we reached the server before it published the next tick,
+       // fall back once to the previous schedule. Keep this protection
+       // on subsequent ticks too. Do not chase a frozen clock.
+       const repeat=validEdge&&edge===hot&&early&&
+         (begin+QuoteClock.shift()+28800000)%86400000-Three.toSec(q.time)*1000===quoteInterval+phase;
+       const due=validEdge&&(advance||repeat);
+       if(edge&&(!validEdge||repeat))group.edge=null;
+       const delay=(repeat?early:quoteInterval-advance)-(Date.now()-begin);
+       // With the previous request settled, start the overdue poll
+       // before history storage and chart work can occupy the UI thread.
+       if(due&&delay<=0)pollQuotes(network?boardState():null,true,group);
+       else group.timer=setTimeout(()=>pollQuotes(network?boardState():null,true,group),Math.max(due?1:250,delay))
      }
      if(automatic)tickStatus()
    });
@@ -13819,8 +13936,12 @@ const PhaseScan=(()=>{
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
-     if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
+     if(rising&&t>rising.until)wave=rising=null;
+     // A floor at the close of this cell must not erase a preceding
+     // split. Inspect the earlier prints with their peak book intact,
+     // then retire the wave and its book together before confirmation.
      const inside=between(i,start,t)||(f.enough&&fromPeak(i,t));
+     if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
      const turn=rising?reversal(i):null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);
@@ -14237,8 +14358,10 @@ const RiskStats=(()=>{
    return !!r&&r.closed===true&&r.asof==='15:00:00'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&
      Number.isFinite(Date.parse(r.day))&&new Date(r.day).toISOString().startsWith(r.day)&&
      (r.latency==null||[r.latency.met,r.latency.count,r.latency.missing].every(count)&&r.latency.met<=r.latency.count&&
-       (r.latency.deadline==null&&r.latency.within5==null||
-        r.latency.deadline===7000&&count(r.latency.within5)&&r.latency.within5<=r.latency.met))&&
+       (r.latency.deadline==null&&r.latency.within5==null&&r.latency.within7==null||
+        r.latency.deadline===7000&&count(r.latency.within5)&&r.latency.within5<=r.latency.met&&r.latency.within7==null||
+        r.latency.deadline===8000&&count(r.latency.within5)&&count(r.latency.within7)&&
+          r.latency.within5<=r.latency.within7&&r.latency.within7<=r.latency.met))&&
      [r.total,r.unique,r.duplicates,r.missing,r.pending,r.short,r.gaps,r.unpriced,
        r.lead?.n,r.lead?.hits,r.fake?.n,r.fake?.hits].every(count)&&metric(r.lead.avg)&&
      Array.isArray(r.windows)&&r.windows.length===3&&r.windows.every((w,i)=>w?.minutes===spans[i]&&
@@ -14352,7 +14475,7 @@ const PhasePanel=(()=>{
    if(r.observedOnly)return '<div class="proofTime">原始时刻待核，未计上屏用时</div>';
    const late=r.missed||r.input>FastRisk.deadline||r.total>FastRisk.deadline;
    const ms=v=>v==null?'未测':(v/1000).toFixed(3)+' 秒';
-   return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 7 秒':'实时记录')+
+   return '<div class="proofTime'+(late?' incomplete':'')+'">'+(late?'超过 '+FastRisk.deadline/1000+' 秒':'实时记录')+
      (r.verified?'　分笔核实':'')+'　到达 '+ms(r.input)+'　上屏 '+(r.missed?'未确认':ms(r.total))+
      (r.total!=null&&r.input!=null?'　到达后用时 '+ms(r.total-r.input):'')+'</div>'
  }
@@ -14431,18 +14554,30 @@ const PhasePanel=(()=>{
 // Historical reports are cursor-bounded and never write the live ledger.
 const RiskReport=(()=>{
  let data=null,health=null,stale=new Set(),key='',tab='feed',saved=null;
- const waiting=new Map();
+ const waiting=new Map(),warned=new Set(),chimes=new Map();
  const unique=rows=>[...new Map(rows.map(r=>[r.code,r])).values()];
  function update(input){
    data=input;
-   if(!data){health=null;$('feedAlert').hidden=true;return}
+   if(!data){health=null;$('feedAlert').hidden=$('quoteCaution').hidden=true;return}
    const {market,plans,flows}=input;
    const people=[...plans.values()];
    data.pools=[['持仓',people.filter(p=>p.planLabel)],['计划',people.filter(p=>!p.heldOnly)],
      ['核心',unique([...data.cycle.groups.values()].flatMap(g=>g.monitors))]];
    data.roster=unique([...data.pools.flatMap(x=>x[1]),...[...market.groups.values()].flatMap(g=>g[3])]);
    const session=s.day+'/'+!!historical;
-   if(key!==session){key=session;stale.clear();waiting.clear();saved=null}
+   if(key!==session){key=session;stale.clear();waiting.clear();warned.clear();chimes.clear();saved=null}
+   // Use the plan monitor's actual memberships, including secondary
+   // themes. Never infer a position from a core's popularity or name.
+   data.related=new Map();
+   for(const p of unique([...data.pools[0][1],...data.pools[1][1]])){
+     for(const area of data.risks.get(p.code)?.themes||[]){
+       for(const r of data.cycle.groups.get(area)?.monitors||[]){
+         if(r.code===p.code)continue;
+         if(!data.related.has(r.code))data.related.set(r.code,new Map());
+         data.related.get(r.code).set(p.code,p)
+       }
+     }
+   }
  }
  function check(now,i){
    const {market,pools,cycle}=data;
@@ -14451,7 +14586,7 @@ const RiskReport=(()=>{
    const status=new Map(),lost=[];
    for(const r of data.roster){
      const line=s.lines[r.code],row=market.byCode.get(r.code);
-     const age=live?Guard.quoteAge(now,s.day,Three.observedTick(line)?.time||line?.time,0):null;
+     const observation=Guard.quote(live?now:null,s.day,line),{age}=observation;
      if(age!==Infinity)waiting.delete(r.code);
      else if(!waiting.has(r.code))waiting.set(r.code,Date.now());
      const overdue=age!=null&&age>=5&&(age!==Infinity||Date.now()-waiting.get(r.code)>=5000);
@@ -14461,11 +14596,12 @@ const RiskReport=(()=>{
      const usable=age!=null?age<5&&line?.time&&!!row?.base:quoted;
      const why=age===Infinity?'等待本时段报价':delayed?'停更 '+age+' 秒':
        usable?'可核':age!=null?'延迟 '+age+' 秒':row?.p[i]>0?'缺秒级报价':'缺价';
-     status.set(r.code,{name:r.name,code:r.code,usable,delayed,overdue,why})
+     status.set(r.code,{...observation,name:r.name,code:r.code,usable,delayed,overdue,why})
    }
+   const calibrating=live&&QuoteClock.calibrating();
    const buckets=pools.map(([label,list])=>{
      const rows=list.map(p=>status.get(p.code));
-     for(const r of rows)if(r.delayed&&!stale.has(r.code)){
+     for(const r of rows)if(r.delayed&&!calibrating&&!stale.has(r.code)){
        stale.add(r.code);lost.push({...r,label})
      }
      return {label,rows,good:rows.filter(r=>r.usable).length}
@@ -14486,8 +14622,27 @@ const RiskReport=(()=>{
    });
    const important=unique(buckets.flatMap(b=>b.rows));
    const late=important.filter(r=>r.delayed),overdue=important.filter(r=>r.overdue);
+   const gapsAtRisk=overdue.filter(r=>r.risk).map(r=>{
+     const p=data.plans.get(r.code),related=[...data.related.get(r.code)?.values()||[]];
+     const label=p?.planLabel?p.heldOnly?'持仓':'持仓＋计划':p?'交易计划':'核心';
+     const role=p?.planLabel?0:p?1:related.length?2:3;
+     const link=related.map(x=>(x.planLabel?'持仓 ':'计划 ')+x.name);
+     return {...r,label,role,link,detail:r.time+' 报 '+r.price.toFixed(2)+' 元 · '+r.risk+' · '+r.age+' 秒无新报价'}
+   }).sort((a,b)=>a.role-b.role||Number(b.near)-Number(a.near)||b.age-a.age);
+   // A data gap is never a floor event. Use the lower urgency sound
+   // only once on a sustained gap. Do not restart on each 3 s poll.
+   for(const code of warned)if(!status.get(code)?.overdue)warned.delete(code);
+   let sound=false;
+   for(const r of gapsAtRisk){
+     if(r.age<6||calibrating||warned.has(r.code))continue;
+     warned.add(r.code);
+     if(!r.delayed&&Date.now()-(chimes.get(r.code)??-Infinity)>=60000){
+       chimes.set(r.code,Date.now());sound=true
+     }
+   }
+   if(sound&&!lost.length)alertSound.notify([{kind:'报价停更'}]);
    return {buckets,groups,time,gaps:[...status.values()].filter(r=>!r.usable).length,
-     late,delayed:late.length,overdue,status}
+     late,delayed:late.length,overdue,gapsAtRisk,status}
  }
  function report(){
    if(data.cached?.asof===health.time)return data.cached;
@@ -14509,21 +14664,28 @@ const RiskReport=(()=>{
  const line=(label,val,alarm=false)=>'<div class="reportLine'+(alarm?' incomplete':'')+'"><span>'+esc(label)+'</span><b>'+esc(val)+'</b></div>';
  function feed(){
    const metrics=FastRisk.stats();
-   const timer=x=>x==null?'未测':(x/1000).toFixed(2)+' 秒';
+   const timer=x=>x==null?'未测':(x/1000).toFixed(x%10&&[5000,7000,8000].some(t=>Math.abs(x-t)<5)?3:2)+' 秒';
    const cover=historical?.source==='cloud'?'<h3>重点股 · 档案覆盖</h3>'+
      ['000158','002261','600410','002467'].map(c=>{
        const tape=!!historical.tape?.stocks[c]?.length;
        return line(STOCK_NAMES[c]+'　'+c,tape?'分笔':s.lines[c]?'仅分钟，无法确认秒级时点':'缺行情',!tape)
      }).join(''):'';
-   return cover+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
-     (metrics.count?line('5 秒内 '+metrics.within5+' 条 · 超过 5 秒至 7 秒 '+(metrics.met-metrics.within5)+' 条',
-       '超过 7 秒 '+(metrics.count-metrics.met)+' 条',metrics.met<metrics.count):'')+
-     '<p>从满足条件的行情时标算到页面连续两帧可见。行情到达用时依赖本机时钟，提交显示后用浏览器计时。到达超过 7 秒，或前台开启提醒且超过 7 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。</p>'+
+   const gap=health.gapsAtRisk.length?'<h3>高风险报价待核</h3>'+
+     health.gapsAtRisk.map(r=>line(r.label+' · '+r.name,r.detail,true)+
+       (r.link.length?'<p>关联'+esc(r.link.join('、'))+'</p>':'')).join('')+
+       '<p>以上为最后一次可核实的报价，不推断当前封板或修复。原有风险继续保留。</p>':'';
+   return cover+gap+(historical?'':('<h3>信号上屏　'+(metrics.text||'等待实时信号')+'</h3>'+
+     line('当前计时依据',QuoteClock.label())+
+     '<p>官网用本站多次响应的时间核对电脑时钟，偏差明显时按较晚的时间估计延迟。核时不会修改系统时间，也不会按报价延迟倒推。未核对时按本机计时。</p>'+
+     (metrics.count?line('5 秒内 '+metrics.within5+' 条','超过 5 秒至 7 秒 '+(metrics.within7-metrics.within5)+' 条')+
+       line('超过 7 秒至 8 秒 '+(metrics.met-metrics.within7)+' 条',
+       '超过 8 秒 '+(metrics.count-metrics.met)+' 条',metrics.met<metrics.count):'')+
+     '<p>从满足条件的行情时标算到页面连续两帧可见。提交显示后用浏览器计时，核时不会改写旧记录。到达超过 8 秒，或前台开启提醒且超过 8 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。风险待核不计为已确认。</p>'+
      (metrics.rows.some(r=>r.verified)?'<p>标有“分笔核实”的信号，到达用时包含等待成交明细的时间。上屏用时从行情触发时刻起算，含到达用时。</p>':'')+
      (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>FastRisk.deadline):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
-     (metrics.missed?line('前台超过 7 秒未确认上屏',metrics.missed+' 条',true):'')+
+     (metrics.missed?line('前台超过 8 秒未确认上屏',metrics.missed+' 条',true):'')+
      (metrics.count>metrics.met?line('已知延迟','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint-metrics.missed),true):'')+
      metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':
        '（'+(r.verified?'分笔核实 · ':'')+'到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>FastRisk.deadline||r.total==null)).join('')))+
@@ -14538,8 +14700,9 @@ const RiskReport=(()=>{
  function summary(r){
    const lead=r.lead,fake=r.fake;
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
-     (r.latency?line((r.latency.deadline===7000?'7':'5')+' 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',
+     (r.latency?line((r.latency.deadline||5000)/1000+' 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',
        r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
+     (r.latency?.within7!=null?line('超过 7 秒至 8 秒上屏',(r.latency.met-r.latency.within7)+' 条'):'')+
      (r.latency?.within5!=null?line('其中 5 秒内上屏',r.latency.within5+' 条'):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
@@ -14575,25 +14738,39 @@ const RiskReport=(()=>{
    if(!data)return;
    const i=historical&&top<max?Three.index(times[top]):data.market.end;
    health=check(now,i);
-   const banner=$('feedAlert');
-   const lost=health.delayed?health.late:health.overdue;
-   banner.hidden=!lost.length;
-   if(lost.length)banner.textContent=(health.delayed?'报价停更':'5 秒无新报价')+' · '+lost.slice(0,2).map(r=>r.name).join('、')+
-     (lost.length>2?'等 '+lost.length+' 只':'')+'　待核 ↗';
+   const banner=$('feedAlert'),gap=$('quoteCaution'),atRisk=health.gapsAtRisk,first=atRisk[0];
+   gap.hidden=!first;
+   if(first){
+     // Keep a holding or plan first, without hiding a near-limit core
+     // on the selected chart during a simultaneous provider outage.
+     const focus=reviewMode&&data.cycle.groups.get(theme)?.monitors;
+     const selected=focus&&atRisk.find(r=>focus.some(x=>x.code===r.code));
+     const rows=selected&&selected!==first?[first,selected]:[first];
+     set('quoteCaution','<b>风险待核</b>'+rows.map(r=>'<span><strong>'+esc(r.label+' · '+r.name)+'</strong>　'+
+       esc(r.detail)+(r.link.length?'　关联'+esc(r.link[0])+(r.link.length>1?'等 '+r.link.length+' 只':''):'')+'</span>').join('')+
+       '<em>'+(atRisk.length>1?'共 '+atRisk.length+' 只 · ':'')+'核查 ↗</em>')
+   }
+   const describe=(title,list)=>list.length?title+' · '+list.slice(0,2).map(r=>r.name).join('、')+
+     (list.length>2?'等 '+list.length+' 只':''):'';
+   banner.hidden=!health.overdue.length;
+   if(!banner.hidden)banner.textContent=[describe('报价停更',health.late),
+     describe('5 秒无新报价',health.overdue.filter(r=>!r.delayed))].filter(Boolean).join('　')+'　待核 ↗';
    const el=$('feedStatus'),pending=health.groups.filter(g=>g.pending).length;
    el.classList.toggle('incomplete',!!(health.gaps||pending));
    const metrics=FastRisk.stats();
    set('feedStatus','<b>行情完整度</b>'+health.buckets.map(b=>'<span>'+b.label+' '+ratio(b.good,b.rows.length)+'</span>').join('')+
      (health.delayed?'<strong>停更 '+health.delayed+' 只</strong>':health.gaps?'<strong>秒级待核 '+health.gaps+' 只</strong>':'')+
      (pending?'<span>首板待核 '+pending+' 组</span>':'')+
-     (metrics.text?'<span>'+metrics.text+'</span>':''));
-   const {met,count,missing,within5}=metrics,signature=[met,count,missing,within5].join('/');
+     (metrics.text?'<span>'+metrics.text+'</span>':'')+
+     (!historical&&QuoteClock.shift()?'<span>'+QuoteClock.label()+'</span>':''));
+   const {met,count,missing,within5,within7}=metrics,signature=[met,count,missing,within5,within7].join('/');
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
        s.day>Watch.day&&data.stored!==signature){
      data.stored=signature;
-     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,deadline:FastRisk.deadline}:null})
+     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,within7,deadline:FastRisk.deadline}:null})
    }
-   if($('riskReport').open&&tab!=='history')render()
+   if($('riskReport').open&&tab!=='history')render();
+   return health.status
  }
  function open(section){
    if(section==='phases'&&tab!==section)PhasePanel.start();
@@ -14605,7 +14782,7 @@ const RiskReport=(()=>{
  }
  function init(){
    PhasePanel.init(render);
-   $('feedStatus').onclick=$('feedAlert').onclick=()=>open('feed');
+   $('feedStatus').onclick=$('feedAlert').onclick=$('quoteCaution').onclick=()=>open('feed');
    $('reportOpen').onclick=()=>open('stats');
    $('closeReport').onclick=()=>$('riskReport').close();
    for(const b of $('reportTabs').children)b.onclick=()=>open(b.dataset.report)
@@ -14617,7 +14794,10 @@ const RiskReport=(()=>{
    const g=data.cycle.groups.get(title);
    if(!g)return [];
    const list=full?data.market.groups.get(title)[3]:g.monitors;
-   return list.filter(r=>health.status.get(r.code)?.overdue)
+   return list.filter(r=>{
+     const x=health.status.get(r.code);
+     return x?.overdue||x?.age===Infinity
+   })
  }
  return {update,draw,init,expired}
 })();
@@ -14832,7 +15012,7 @@ const RiskWatch=(()=>{
    if(!state||!positive.has(state.kind))return state;
    const missing=RiskReport.expired(title,state.kind==='强回流');
    if(!missing.length)return state;
-   return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 超过 5 秒未更新，暂停确认走强',leaders:state.leaders}
+   return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 缺本时段报价或满 5 秒未更新，暂停确认走强',leaders:state.leaders}
  }
  function discard(e){
    if(!positive.has(e.kind)||e.type!=='watch'||historical||seek!=null)return false;
@@ -14970,6 +15150,23 @@ const Guard=(()=>{
    const age=t-Three.toSec(time);
    return age<0?Infinity:age
  }
+ // Consult the same exchange-timed print as the phase detector. If both
+ // clocks stop, keep the last price explicitly in the past tense. Never
+ // use a minute close, a prior session or a nominal board limit here.
+ function quote(now,day,line){
+   const tick=Three.observedTick(line),time=tick?.time||line?.time;
+   const age=now?quoteAge(now,day,time,0):null;
+   const out={time,age};
+   if(!Number.isFinite(age)||age<5||!(tick?.price>0&&line.base>0))return out;
+   const price=tick.price,delta=price-line.down;
+   const near=line.down>0&&line.down<line.base&&delta>=0&&delta<=line.base*.01+1e-8;
+   if(near||price<=line.base*.95+1e-8){
+     out.risk=near?delta===0?'上次在跌停价':'距跌停 '+delta.toFixed(2)+' 元':
+       '跌幅 '+(-Three.pct(price,line.base)).toFixed(2)+'%';
+     out.price=price;out.near=near
+   }
+   return out
+ }
  function scan(market,s,plan,cycle,risk){
    const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
    const track=Cycle.tracker(row,market,s);
@@ -15055,21 +15252,25 @@ const Guard=(()=>{
    }
    return {rows,day:s.day,end:market.end,latest:market.latest}
  }
- function at(book,i,now,lines,extra){
+ function at(book,i,now,lines,extra,health){
    const items=book.rows.map(({plan,states,themes})=>{
      const state=states[i],held=!!plan.planLabel;
      // Existing floor, discipline and deep-water warnings keep precedence
      // over supplementary warnings of the same rank.
      const causes=extra?state.causes.concat(extra(plan.code,themes,i)).sort((a,b)=>b.rank-a.rank):state.causes;
-     const time=now?lines[plan.code]?.time:state.lastQuote;
-     const age=now?quoteAge(now,book.day,time):null;
-     const stale=age!=null&&age>=staleAfter;
-     const quoteMissing=stale||state.missing,missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
-     return {...state,causes,plan,held,stale,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
+     const observation=now?health?.get(plan.code)||quote(now,book.day,lines[plan.code]):{time:state.lastQuote,age:null};
+     const {time,age}=observation;
+     const stale=observation.delayed??(age!=null&&age>=staleAfter&&quoteAge(now,book.day,time)!=null);
+     const overdue=observation.overdue??(Number.isFinite(age)&&age>=5);
+     // The notification grace period is not permission to show a price
+     // from before lunch (or a future timestamp) as a live observation.
+     const quoteMissing=age===Infinity||stale||overdue||state.missing;
+     const missing=quoteMissing||state.checks.length>0||causes.some(c=>c.unknown);
+     return {...state,causes,plan,held,stale,overdue,time,age,missing,quoteMissing,rank:causes[0]?.rank||0,unlinked:!themes.length}
    });
    return items.sort((a,b)=>b.rank-a.rank||Number(b.held)-Number(a.held)||Number(b.missing)-Number(a.missing))
  }
- return {compile,at,quoteAge,staleAfter}
+ return {compile,at,quote,quoteAge,staleAfter}
 })();
 
 // A plan's clock is independent of chart granularity. On an intraday seek
@@ -15122,7 +15323,7 @@ const GuardPanel=(()=>{
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
-   const quote=late?(Number.isFinite(x.age)?'停更 '+x.age+' 秒':'等待本时段报价'):x.quoteMissing?'报价待核':pct(price);
+   const quote=x.age===Infinity?'等待本时段报价':late||x.overdue?(late?'停更 ':'延迟 ')+x.age+' 秒':x.quoteMissing?'报价待核':pct(price);
    const shown=new Set();
    const reasons=causes.map(a=>{
      const area=!a.area?'':shown.has(a.area)?esc(a.area)+'　':'<button data-guard-view="'+p.code+'" data-guard-area="'+esc(a.area)+'" title="查看该题材分时">'+esc(a.area)+' ↗</button>　';
@@ -15152,7 +15353,7 @@ const GuardPanel=(()=>{
    $('guardRows').hidden=!open;
    el.hidden=!book&&!historical&&!reviewMode;
    RiskWatch.draw();
-   RiskReport.draw(now);
+   const health=RiskReport.draw(now);
    if(!book){
      const next=historical?[]:PlanMonitor.upcoming();
      el.dataset.band=paused?'warn':'observe';
@@ -15163,7 +15364,7 @@ const GuardPanel=(()=>{
      return
    }
    const slot=historical&&top<max?Three.index(times[top]):book.end;
-   items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra);
+   items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra,health);
    const unresolved=items.filter(x=>x.rank),unknown=items.filter(x=>x.missing);
    const pins=items.filter(x=>x.rank||x.missing);
    const late=items.filter(x=>x.stale);
@@ -15204,10 +15405,10 @@ const GuardPanel=(()=>{
    // Quote timestamps have second precision. Check at the exchange clock
    // boundary, independently of poll callbacks, even if a request hangs.
    function pulse(){
-     setTimeout(pulse,1000-Date.now()%1000);
+     setTimeout(pulse,1000-QuoteClock.now()%1000);
      heartbeat()
    }
-   setTimeout(pulse,1000-Date.now()%1000);
+   setTimeout(pulse,1000-QuoteClock.now()%1000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat()})
  }
  return {init,compile,place,draw,take}
@@ -15368,7 +15569,7 @@ const HotCore=(()=>{
  }
  function schedule(){
    clearTimeout(timer);
-   const now=new Date(Date.now()+28800000);
+   const now=new Date(QuoteClock.now()+28800000);
    let next=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),9,15)-now.getTime();
    if(next<=0)next+=86400000;
    if(!historical&&!snapshot)next=Math.min(next,60000);
@@ -15885,7 +16086,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const deadline=7000;
+ const deadline=8000;
  const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
  let saveTimer,visibilityEpoch=0;
  function persist(){
@@ -15950,7 +16151,7 @@ const FastRisk=(()=>{
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
        records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
-         // A prior five-second timeout alone cannot prove a seven-second
+         // A prior five- or seven-second timeout cannot prove an eight-second
          // miss. Actual arrival and paint times remain usable across versions.
          missed:r.missed===true&&prior.deadline===deadline,via,verified:r.verified===true&&r.input!=null})
      }
@@ -16020,7 +16221,7 @@ const FastRisk=(()=>{
  function measure(time,kind,name,received,line,observedOnly=false,event,verified=false){
    // Only the exchange-to-browser interval needs the wall clock. After
    // submission measure with the monotonic clock even across a clock sync.
-   const origin=midnight+Three.toSec(time)*1000,submitted=Date.now(),start=performance.now();
+   const origin=midnight+Three.toSec(time)*1000-QuoteClock.shift(),submitted=Date.now(),start=performance.now();
    const dayAt=day,epoch=visibilityEpoch,input=received>=origin?received-origin:null;
    if(origin>submitted&&input==null)return;
    const age=Math.max(submitted-origin,input??0);
@@ -16143,7 +16344,7 @@ const FastRisk=(()=>{
    const reason=source+' · '+name+' '+(signal.span?signal.span+' 秒 ':'')+signal.kind+(q.backup?' · 备用快照 · 现 ':signal.confirmedSeal||signal.verified&&!signal.later?' · 成交核实 · 现 ':' ')+size.toFixed(2)+'%'+
      (signal.later?' · 补查 '+q.price.toFixed(2)+' → '+signal.later.time+' 报 '+signal.later.price.toFixed(2):'')+
      (signal.observedOnly?' · 首触时刻待核':'')+(locked.length?' · '+locked.join('、')+' 当日禁做':'');
-   const age=received-midnight-eventTime*1000;
+   const age=received+QuoteClock.shift()-midnight-eventTime*1000;
    if(age<0)return;
    const label=age>5000?'迟到报价':'即时风险';
    const bar=$('fastLine');
@@ -16241,8 +16442,9 @@ const FastRisk=(()=>{
  function stats(){
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
-   const within5=valid.filter(r=>r.total<=5000&&!(r.input>5000)).length;
-   const met=valid.filter(r=>r.total<=deadline&&!(r.input>deadline)).length;
+   const within=ms=>valid.filter(r=>r.total<=ms&&!(r.input>ms)).length;
+   const within5=within(5000),within7=within(7000);
+   const met=within(deadline);
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>deadline&&r.total==null).length;
    const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>deadline)&&r.total==null).length;
    const count=valid.length+unseenLate+missed,missing=records.length-count;
@@ -16250,8 +16452,8 @@ const FastRisk=(()=>{
    const p95=totals[Math.ceil(totals.length*.95)-1]??null;
    const lateInput=valid.filter(r=>r.input>deadline).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>deadline&&r.input!=null&&r.input<=deadline).length;
-   const text=[count?'7 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,within5,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
+   const text=[count?deadline/1000+' 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
+   return {rows:records,met,within5,within7,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
  function clear(){suspend();active=null;quotes.clear();$('fastLine').hidden=true}
  return {deadline,configure,detect,sample,recovered,turn,stats,announced,mounted,pruneBurst,clear,get events(){return !historical&&day===s.day?journal:[]}}
@@ -16926,7 +17128,7 @@ function help(){
      '<p><b>核心缓慢转弱</b>　回落超过 15 秒时，如果核心已回吐本轮涨幅的一半以上，且相对本轮高点累计回撤至少 0.8% 和 3 分，同样提示核心回落。恰好守住一半时不触发这条累计回撤规则。</p>'+
      '<p><b>触跌停已撬</b>　首次发现日低触板，或已触板的优先股距离跌停不超过昨收的 2% 时，额外核对两次报价之间的成交。同时最多核对两只，持仓和计划优先。成交核实后按成交时刻记录，只有日低或分钟价时，首触时刻待核。再触板或跌回修复门槛以内，60 秒重新计时。个股修复不会撤销当日锁定。</p>'+
      '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
-     '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。报价超过 5 秒标为迟到。信号上屏目标为 7 秒，行情完整度中另列 5 秒内的条数。</p>'+
+     '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。报价超过 5 秒标为迟到。信号上屏目标为 8 秒，行情完整度中另列 5 秒内、超过 5 秒至 7 秒、超过 7 秒至 8 秒的条数。</p>'+
      '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。同一格内先跌停再撬板，按可核实的成交先后判断是否曾同时深水。个股撬板修复独立计时。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。</p>'+
      '<p><b>跨题材核查</b>　切换图表后，其他复盘题材仍监测分歧与回流。启动初期及强回流的 9 秒确认期内，持仓、计划和当前题材优先核查。与急跌、临近跌停共用最多 5 个并发名额。成交缺口未核实时，该组暂缓确认强回流，负面预警正常触发。</p>'+
      '<p>历史回放优先使用归档中的上一交易日复盘梯队。前日名单待核时只显示固定观察组。演练的自选修改与实时名单分开保存。日期列表分列复盘股分笔、仅分钟和缺行情数量，分钟价不能证明精确触发秒数。</p></div>'+window.radarHelp()
@@ -16937,7 +17139,8 @@ function help(){
    '<p><b>风险传导</b>　核心急跌、另一核心跌停、首板集体炸板、疑似分流或反弹背离中至少两项叠加，或出现退潮加速时，点名关联持仓与计划。急跌收复跌幅一半并维持 15 秒后解除该项观察。跌停修复和仓位纪律独立执行。</p>'+
    '<p><b>风控复盘</b>　点击行情完整度旁的「风控复盘」核对预警后的 1、3、5 分钟最大回撤。当天收到收盘行情后按执行名单在本机保存最近 60 日汇总，页面关闭期间不采集。历史回放按当前名单重算，不能用于推断实盘命中率。</p>'+
    '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
-   '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。连续交易时单只报价落后 15 秒标为待核，断流不算修复。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
+   '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
+   '<p><b>风险待核</b>　连续交易时，持仓、计划或核心股满 5 秒没有新报价即待核。上次报价跌幅达到 5% 或距跌停不超过昨收的 1% 时，顶部点名并注明上次报价时间。开启声音后，满 6 秒轻提示，同股一分钟内最多一次。满 15 秒单独提醒停更。缺数不算修复，待核不触发禁做，也不计入正式信号的 8 秒统计。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+
@@ -17068,6 +17271,7 @@ function viewArchive(record){
    stream.start()
  }
 }
+QuoteClock.start();
 HotCore.init();Watch.init();CyclePanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});
 

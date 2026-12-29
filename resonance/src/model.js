@@ -1,3 +1,79 @@
+// Page-only clock. A delayed quote is never a time reference. Estimate
+// the server offset from separate, same-origin HTTP responses.
+// Keep the later edge of the intersection for conservative latency.
+const QuoteClock=(()=>{
+ let anchor=null,started=false,busy=false,last=0;
+ function bounds(samples){
+   if(samples.length<3||new Set(samples.map(r=>r.stamp)).size<2)return;
+   let low=-Infinity,high=Infinity;
+   for(const {sent,received,stamp} of samples){
+     if(![sent,received,stamp].every(Number.isFinite)||stamp%1000||received<sent||received-sent>1500)return;
+     low=Math.max(low,stamp-received);
+     high=Math.min(high,stamp+1000-sent)
+   }
+   if(high<low||high-low>1250||Math.max(Math.abs(high),Math.abs(low))>30000)return;
+   return {low,high,shift:high< -1500||low>1500?high:0}
+ }
+ function shift(){
+   if(!anchor)return 0;
+   const ms=Date.now()-anchor.local;
+   if(ms<0||ms>600000||Math.abs(ms-(performance.now()-anchor.mono))>500){
+     anchor=null;return 0
+   }
+   return anchor.shift
+ }
+ const now=()=>Date.now()+shift();
+ async function sync(){
+   if(busy||document.hidden)return;
+   shift();
+   const elapsed=performance.now()-last;
+   if(last&&elapsed>=0&&elapsed<(anchor?300000:60000))return;
+   last=performance.now();busy=true;
+   const samples=[],requests=new Set(),local=Date.now(),mono=performance.now();
+   try{
+     for(let i=0;i<5&&!document.hidden;i++){
+       const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),1600);
+       const sent=Date.now();
+       try{
+         const r=await fetch('history/index.json?clock='+sent+'-'+i,{method:'HEAD',mode:'same-origin',
+           credentials:'omit',cache:'no-store',redirect:'error',signal:ctrl.signal});
+         const received=Date.now(),stamp=Date.parse(r.headers.get('Date'));
+         if(!r.ok||r.redirected||r.status!==200)return;
+         // A cached file can still have a fresh response date. Require
+         // a distinct CDN request timestamp close to Date on cache hits.
+         // Never add Age (the age of the stored file) to a wall clock.
+         const edge=/^S(\d{10}\.\d{1,6}),/.exec(r.headers.get('X-Timer')||'')?.[1];
+         const fresh=edge&&!requests.has(edge)&&Math.abs(Number(edge)*1000-stamp)<2000;
+         if(edge)requests.add(edge);
+         if((edge?fresh:r.headers.get('Age')==='0')&&Number.isFinite(stamp)&&received-sent<=1500)
+           samples.push({sent,received,stamp})
+       }catch(error){
+         // Allow a slow cold connection, never retry an access denial.
+         if(error.name!=='AbortError')return
+       }finally{clearTimeout(timeout)}
+       if(Math.abs(Date.now()-local-(performance.now()-mono))>300)return;
+       const ok=bounds(samples);
+       if(ok){anchor={...ok,local,mono};return}
+       if(samples.length+4-i<3)return;
+       if(i<4)await new Promise(resolve=>setTimeout(resolve,320))
+     }
+   }catch{}finally{busy=false}
+ }
+ function start(){
+   if(started||location.origin!=='https://travelstocks.github.io')return;
+   started=true;sync();setInterval(sync,60000);
+   document.addEventListener('visibilitychange',sync)
+ }
+ function label(){
+   const delta=shift();
+   return delta?'网页核时 '+(delta>0?'+':'−')+(Math.abs(delta)/1000).toFixed(2)+' 秒':
+     anchor?'本机时间已核对':busy?'正在核时':'本机时间未核对'
+ }
+ // Gate only the stale-quote chime during the first clock probes. Never
+ // hold a price signal, visual caution or the actual latency timer.
+ function calibrating(){return busy&&!anchor&&performance.now()-last<2000}
+ return {start,now,shift,label,bounds,calibrating}
+})();
 /* Keep the minute feed intact. Build a separate, right-closed trading clock for display. */
 function createModel(step=60){
 const fine=step<60,perMinute=60/step,mid=120*perMinute,N=2*(mid+1),last=N-1;
@@ -52,7 +128,7 @@ function observedAt(r,i,t){
  if(i>0&&i!==mid+1&&recent(r,i-1,t))return {price:r.p[i-1],last:r.history?t:r.bucket[i-1]};
  return null
 }
-const clock=()=>{const d=new Date(Date.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
+const clock=()=>{const d=new Date(QuoteClock.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
 function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
  const minuteStamp=seconds(s.stamp||'09:30');

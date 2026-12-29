@@ -9,6 +9,21 @@ assert.equal(age('11:35:00','11:29:58'),null);
 assert.equal(age('13:00:12','11:29:58'),null);
 assert.equal(age('13:00:20','11:29:58'),Infinity);
 assert.equal(age('15:00:03','14:59:12'),null);
+{
+ const tick={time:'10:00:00',price:9.01},line={tick,time:tick.time,base:10,down:9};
+ const read=t=>Guard.quote(clock(t),day,line);
+ assert(!read('10:00:04').risk);
+ assert.match(read('10:00:05').risk,/距跌停 0\.01 元/);
+ assert(!read('11:30:01').risk&&!read('13:00:07').risk&&!read('15:00:01').risk);
+ assert(!Guard.quote(clock('10:00:30'),'2026-12-21',line).risk);
+ assert(!Guard.quote(clock('10:00:30'),day,{...line,tick:null,p:[9]}).risk);
+ line.confirmedPrint={source:tick,time:'10:00:12',price:9.42};
+ assert.equal(read('10:00:16').age,4);
+ assert(!read('10:00:16').risk);
+ assert.match(read('10:00:17').risk,/跌幅 5\.80%/);
+ line.tick={time:'10:00:19',price:9.6};line.time=line.tick.time;
+ assert(!read('10:00:28').risk);
+}
 const lead={code:'600001',name:'测试甲',role:'中军'},other={code:'600002',name:'测试乙',role:'后排'};
 const stock={code:'600003',name:'持仓',theme:'组一',heldOnly:true,planLabel:'持仓处理计划'};
 {
@@ -135,6 +150,15 @@ function build(lines,stocks=[lead,other],plans=[stock]){
  const list=Guard.at(book,60,clock('09:33:16'),{600001:{time:'09:33:16'},600003:{time:'09:33:00'}});
  assert.equal(list[0].plan.code,stock.code);
  assert(list[0].stale&&!list[1].stale);
+ const tick={time:'09:33:00',price:9.4},lines={600003:{tick,time:tick.time,confirmedPrint:{source:tick,time:'09:33:12',price:9.3}}};
+ const live=t=>Guard.at(book,60,clock(t),lines).find(r=>r.held);
+ assert.equal(live('09:33:16').time,'09:33:12');
+ assert(!live('09:33:16').stale&&!live('09:33:16').overdue);
+ assert(live('09:33:17').overdue&&live('09:33:17').quoteMissing&&!live('09:33:17').stale);
+ assert.equal(live('09:33:17').causes[0].id,'deep');
+ const pending=new Map([[stock.code,{time:tick.time,age:Infinity,overdue:false,delayed:false}]]);
+ const afternoon=Guard.at(book,60,clock('13:05:00'),lines,null,pending).find(r=>r.held);
+ assert(afternoon.quoteMissing&&afternoon.missing&&!afternoon.stale&&!afternoon.overdue);
  assert(!Guard.at(book,60,null,{})[0].stale)
 }
 {

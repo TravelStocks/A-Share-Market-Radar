@@ -6,7 +6,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  let loadingTrades=false,storageFull=false,archiveError=false,started=false,watchDirty=false;
  const quoteInterval=Three.step*1000;
  const lane=()=>({reading:null,timer:0,errors:[],codes:new Set(),day:'',quick:0,retryAfter:0,retryUntil:0,
-   nearClock:new Map(),adjustAfter:0});
+   nearClock:new Map(),adjustAfter:0,edge:null});
  const priority=lane(),following=lane(),marketLane=lane(),lanes=[priority,following,marketLane];
  let lastPoll=0,epoch=0,watched=new Map(),urgent=new Set(),sampleErrorUntil=0;
  let protectedDay='',protectedCodes=[],coreCodes=[],inspectDay='',inspectCodes=[];
@@ -560,7 +560,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  function atClose(day,c,l,from,to,options,close){
    const source=l.tick,previous=deferred.get(c);
    if(previous?.source===source&&(!options.wave||previous.wave))return;
-   const delay=Three.toSec(close)*1000+150-(Date.now()+28800000)%86400000;
+   const delay=Three.toSec(close)*1000+150-(QuoteClock.now()+28800000)%86400000;
    if(delay>2150)return;
    if(previous)clearTimeout(previous.timer);
    const timer=setTimeout(()=>{
@@ -1167,7 +1167,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  function phaseAdvance(group,day,begin,quotes){
    const prior=group.nearClock,seen=group.nearClock=new Map();
    if(!quotes||day!==s.day||protectedDay!==day||begin<group.adjustAfter)return 0;
-   const budget=7000-4800-200,start=(begin+28800000)%86400000;
+   const budget=2000,start=(begin+QuoteClock.shift()+28800000)%86400000;
+   group.edge=null;
    let advance=0,clocks;
    for(const c of new Set([...protectedCodes,...coreCodes])){
      const q=quotes[c],l=s.lines[c];
@@ -1201,8 +1202,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          clocks.set(r.time,(clocks.get(r.time)||0)+1)
        }
      }
-     if(prev?prev.l===l&&stamp-prev.stamp===quoteInterval:clocks.get(q.time)>=3)
-       advance=Math.max(advance,age%quoteInterval-budget)
+     if(prev?prev.l===l&&stamp-prev.stamp===quoteInterval:clocks.get(q.time)>=3){
+       // One cent above the floor and the next exchange tick already
+       // due in transit. Reserve another round-trip for a repeated old
+       // quote. Only use a corroborated fresh clock, never a stale batch.
+       const elapsed=Date.now()-begin;
+       const tight=age<quoteInterval&&q.price-q.down<=.0100001&&elapsed>=600&&
+         age+elapsed>=quoteInterval&&elapsed<quoteInterval;
+       const shift=age%quoteInterval-(tight?800:budget);
+       if(tight&&shift>advance)group.edge={c,l,expected:begin+quoteInterval-age};
+       advance=Math.max(advance,shift)
+     }
    }
    if(advance>0)group.adjustAfter=begin+12000;
    return advance
@@ -1288,7 +1298,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        })
      }
    }:null;
-   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},1550);
+   // Pull the primary query forward without querying the trade page
+   // before the same publication window as an ordinary adjusted poll.
+   const edge=fast&&automatic&&begin<group.adjustAfter&&group.edge;
+   const phase=edge?(begin-edge.expected)%quoteInterval:0;
+   const early=edge&&phase>=0&&phase<2000?2000-phase:0;
+   const slowDelay=1550+early;
+   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},slowDelay);
    const task=Promise.resolve().then(()=>valid()?Feeds.quotes(list,day,{workers,onBatch:deliver,recovery,onSettled}):{}).then(q=>{
      if(!valid())return;
      // Adapters predating the streaming callback return one aggregate.
@@ -1310,7 +1326,24 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const now=clock();
      if(now.active&&day===now.day){
        const advance=fast&&automatic?phaseAdvance(group,day,begin,phaseQuotes):0;
-       group.timer=setTimeout(()=>pollQuotes(network?boardState():null,true,group),Math.max(250,quoteInterval-advance-(Date.now()-begin)))
+       const hot=fast&&automatic&&begin<group.adjustAfter&&group.edge;
+       const q=hot&&phaseQuotes?.[hot.c];
+       const validEdge=q&&q.code===hot.c&&q.day===day&&day===protectedDay&&watched.has(hot.c)&&
+         (protectedCodes.includes(hot.c)||coreCodes.includes(hot.c))&&s.lines[hot.c]===hot.l&&
+         q.time===hot.l.tick?.time&&Three.observedTick(hot.l)===hot.l.tick&&eq(q.price,hot.l.tick.price)&&
+         eq(q.prev,hot.l.base)&&eq(q.down,hot.l.down)&&q.price>hot.l.down&&q.price-hot.l.down<=.0100001;
+       // If we reached the server before it published the next tick,
+       // fall back once to the previous schedule. Keep this protection
+       // on subsequent ticks too. Do not chase a frozen clock.
+       const repeat=validEdge&&edge===hot&&early&&
+         (begin+QuoteClock.shift()+28800000)%86400000-Three.toSec(q.time)*1000===quoteInterval+phase;
+       const due=validEdge&&(advance||repeat);
+       if(edge&&(!validEdge||repeat))group.edge=null;
+       const delay=(repeat?early:quoteInterval-advance)-(Date.now()-begin);
+       // With the previous request settled, start the overdue poll
+       // before history storage and chart work can occupy the UI thread.
+       if(due&&delay<=0)pollQuotes(network?boardState():null,true,group);
+       else group.timer=setTimeout(()=>pollQuotes(network?boardState():null,true,group),Math.max(due?1:250,delay))
      }
      if(automatic)tickStatus()
    });

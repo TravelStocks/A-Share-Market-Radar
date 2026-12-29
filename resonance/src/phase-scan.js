@@ -403,8 +403,12 @@ const PhaseScan=(()=>{
        a?.checks?.some(x=>x.risk||x.repaired&&(!x.known||!x.above))||pressure?.states[i]?.length;
      // Losing the positive label must not stop the fall detector one
      // sample before it crosses the alert threshold.
-     if(rising&&(t>rising.until||a?.lock||a?.retreat||a?.level===2))rising=null;
+     if(rising&&t>rising.until)wave=rising=null;
+     // A floor at the close of this cell must not erase a preceding
+     // split. Inspect the earlier prints with their peak book intact,
+     // then retire the wave and its book together before confirmation.
      const inside=between(i,start,t)||(f.enough&&fromPeak(i,t));
+     if(a?.lock||a?.retreat||a?.level===2)wave=rising=null;
      recheck=null;
      const turn=rising?reversal(i):null;
      if(rising&&!turn)peaks(i,rising.k,rising.peaks);

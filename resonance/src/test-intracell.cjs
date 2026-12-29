@@ -1,15 +1,15 @@
 // Same time-ordered prices through snapshots, gap repairs and historical
 // change tapes. Prices here are synthetic, including those for named stocks.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const code=['model','relay','cycle','theme-risk','phase-scan','risk-link']
+const code=['model','relay','cycle','theme-risk','phase-scan','risk-link','guard','plan-risk']
  .map(n=>fs.readFileSync(path.join(__dirname,n+'.js'),'utf8')).join('\n');
-const {Three,Relay,Cycle,ThemeRisk,PhaseScan,RiskLink}=new Function(code+
- ';return {Three,Relay,Cycle,ThemeRisk,PhaseScan,RiskLink}')();
+const {Three,Relay,Cycle,ThemeRisk,PhaseScan,RiskLink,Guard,PlanRisk}=new Function(code+
+ ';return {Three,Relay,Cycle,ThemeRisk,PhaseScan,RiskLink,Guard,PlanRisk}')();
 const day='2026-12-25',title='华为算力',h=t=>Three.hms(34200+t);
 const anchors=[['000158','常山北明'],['002261','拓维信息'],['600410','华胜天成']]
  .map(([code,name])=>({code,name,priority:'leader'}));
 const all=anchors.concat(Array.from({length:4},(_,i)=>({code:String(601711+i),name:'后排'+i,core:false})));
-function scan(move,{until=36,source='live',stocks=anchors,extra=[],minutes=false,shift=0}={}){
+function scan(move,{until=36,source='live',stocks=anchors,extra=[],minutes=false,shift=0,stage}={}){
  const lines={},tape={day,stocks:{}};
  for(const [j,r] of stocks.entries()){
    const line=lines[r.code]={base:10,up:11,down:9,open:10,frames3:[],delays3:[],extra3:[],recentEdges:[],p:[]};
@@ -28,17 +28,48 @@ function scan(move,{until=36,source='live',stocks=anchors,extra=[],minutes=false
  }
  const session={lines,day,asof:h(until),stamp:h(until).slice(0,5),up:[],down:[],yest:[]};
  const market=Three.compile(session,false,false,source==='tape'?tape:null,[{title,stocks}]);
- const flows=Relay.compile(market,Three,new Map()),cycle=Cycle.compile(market,session,flows,Three,market.end);
+ const flows=Relay.compile(market,Three,new Map()),cycle=Cycle.compile(market,session,flows,Three,market.end,{read:()=>({stage})});
  const pressure=ThemeRisk.compile(market,flows);
- const phase=PhaseScan.compile(market,flows,cycle,pressure,{priorSplit:()=>true}).groups.get(title);
+ const phase=PhaseScan.compile(market,flows,cycle,pressure,{priorSplit:()=>true,
+   locked:(area,i)=>!!cycle.native.state(area,i)?.retreat||stage==='fall'}).groups.get(title);
  const plans=new Map([['x',{code:'x'}]]),risks=new Map([['x',{themes:[title]}]]);
  const linked=RiskLink.scan(market,flows,cycle,pressure,plans,risks).groups.get(title);
- return {...phase,market,linked,cycle,events:phase.events.map(e=>[e.kind,e.time])}
+ return {...phase,market,session,linked,cycle,events:phase.events.map(e=>[e.kind,e.time])}
 }
 const spike=(j,t)=>t<15?10:j||t===15?10.12:t===16?10.50:t===17?10.30:10.60;
 const start=['回流启动',h(15)],failure=['核心回落',h(17)];
 for(const source of ['live','repair','tape']){
  const input={source,extra:[16,17]};
+ // The last tick in the cell vetoes a provisional or confirmed rebound.
+ // Earlier prints must still be inspected before releasing its peak data.
+ for(const stop of [18,27])for(const stage of ['rise','range','fall']){
+   const last=stage==='rise'?[9,9.4,9.45]:[9,10.13,10.13];
+   const move=(j,t)=>t<15?10:t<stop-2?10.12:t<stop?10.13:last[j];
+   for(const until of [stop,stop+6]){
+     const r=scan(move,{source,stage,extra:[stop-2,stop-1],until});
+     const expected=stage==='rise'?'集体退潮':'周期禁做';
+     assert.deepEqual(r.cycle.events.filter(e=>e.kind===expected).map(e=>e.time),[h(stop)]);
+     if(stage==='fall')assert(!r.events.some(([k])=>k==='回流启动'||k==='强回流'));
+     else assert.equal(r.states[stop/3-1].kind,stop===18?'回流启动':'强回流');
+     assert(!['回流启动','强回流'].includes(r.states[r.market.end]?.kind));
+     if(stage!=='rise')assert(r.events.some(([k,t])=>k==='题材分歧'&&t===h(stop)))
+     const plans=new Map([[anchors[1].code,{...anchors[1],heldOnly:true,planLabel:'持仓处理计划'}],
+       [anchors[2].code,anchors[2]]]);
+     const risks=PlanRisk.compile(r.market,Three,[...plans.values()],r.cycle.native);
+     const book=Guard.compile(r.market,r.session,plans,r.cycle.native,risks);
+     const pinned=Guard.at(book,r.market.end,null,r.session.lines);
+     assert.equal(pinned.length,2);
+     for(const item of pinned){
+       assert.equal(item.rank,stage==='rise'?3:5);
+       const alerts=risks.get(item.plan.code).events.filter(e=>e.time===h(stop));
+       assert(alerts.some(e=>e.kind==='退潮预警'&&e.severity===(stage==='rise'?2:4)));
+     }
+   }
+ }
+ const rearThenFloor=scan((j,t)=>t<15?10:t<17?10.30:t===17&&j>=3?10.02:t>=18&&!j?9:10.30,
+   {...input,stocks:all,stage:'range',until:21});
+ assert.deepEqual(rearThenFloor.events,[start,['题材分歧',h(17)]]);
+ assert.equal(rearThenFloor.cycle.native.state(title,7).lock.time,h(18));
  // The following second may erase the price, never the observed split.
  const opposed=(j,t)=>t===16?[9.88,10.12,10][j]:10;
  for(const until of [15,16,17,18,24,36]){

@@ -300,7 +300,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000);
        // The outage control withholds the decisive price until the next
        // request, preserving its original exchange timestamp on release.
-       const source=cold==='outage'&&slots>=0?(slots===0?-1:0):
+       const source=(cold==='outage'||cold==='withheld'||cold==='nearDeadline')&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
        const stamp=lag=>new RealDate(goal+28800000+source*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
        const rows=[],syms=String(url).split('=')[1].split(',');
@@ -326,7 +326,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
        await new Promise((resolve,reject)=>{
-         const id=setTimeout(resolve,slowReply&&slots===0?slowReply:inject&&fault==='stall'?4500:delay);
+         const id=setTimeout(resolve,slowReply&&slots===0?slowReply:cold==='withheld'&&slots>0?3300:cold==='nearDeadline'&&slots>0?1920:inject&&fault==='stall'?4500:delay);
          opts.signal.addEventListener('abort',()=>{
            clearTimeout(id);entry.aborted=now()-goal;reject(new DOMException('timeout','AbortError'))
          },{once:true})
@@ -395,7 +395,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          }
          setTimeout(check,5500)
        }
-       for(const [id,word] of [['phaseState',kind],['fastLine',stock]]){
+       for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
+           (cold==='outage'||cold==='withheld'||cold==='nearDeadline')&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
          const el=document.getElementById(id);
          const shown=()=>{
@@ -499,22 +500,23 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // The subsequent full chart repaint can delay its timer.
          assert(result.fastLine.paint<quote.poll&&alert.paint<quote.poll)
        }else{
-         assert(quote.poll>=1990&&quote.poll<2300);
+         // As in --window, keep layout delay in the end-to-end timing.
+         assert(quote.poll>=1990&&quote.poll<3000);
          assert(backup[0].at>quote.poll+1900)
        }
        for(const item of [result.fastLine,alert]){
-         assert(item.submitted>=backup[0].received&&item.paint<=7000);
+         assert(item.submitted>=backup[0].received&&item.paint<=8000);
          assert(item.caption.includes(time)&&item.caption.includes(stock))
        }
        assert.match(result.fastLine.caption,/备用快照/);
        assert.doesNotMatch(result.fastLine.caption,/成交核实/);
-       assert(row.total<=7000&&row.input>=backup[0].received);
-       assert.equal(result.ledger.filter(x=>x.kind==='跌停'&&!x.verified&&x.total<=7000).length,1);
+       assert(row.total<=8000&&row.input>=backup[0].received);
+       assert.equal(result.ledger.filter(x=>x.kind==='跌停'&&!x.verified&&x.total<=8000).length,1);
        if(kind==='集体退潮'){
          // Peer quotes are six seconds old. Only the arriving group can
          // prove the retreat, even though the core floor is already known.
          assert(alert.submitted>=quote.received&&row.input>=quote.received);
-         assert.equal(result.ledger.filter(x=>x.kind==='退潮预警'&&x.input>=quote.received&&x.total>0&&x.total<=7000).length,2)
+         assert.equal(result.ledger.filter(x=>x.kind==='退潮预警'&&x.input>=quote.received&&x.total>0&&x.total<=8000).length,2)
        }else assert(alert.paint<quote.received);
        const rail=p.locator('#riskList [data-kind="'+kind+'"]').filter({hasText:time}).filter({hasText:theme});
        assert.equal(await rail.count(),1);
@@ -540,7 +542,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const proof=result.repairs.find(c=>c.c===scenario.code&&c.hasTarget);
        const target=scenario.chart?result.background:result.phaseState;
        assert(quote.received-quote.poll>=4590&&proof?.at>=quote.poll+1500&&proof.received<quote.received);
-       assert(quote.poll>=1990&&quote.poll<2300,'expected phase adjustment before the delayed packet');
+       assert(quote.poll>=790&&quote.poll<2300,'expected phase adjustment before the delayed packet');
        for(const item of [result.fastLine,target]){
          assert(item?.submitted>=proof.received&&item.paint<=7000&&item.paint<quote.received);
          assert(item.caption.includes(time)&&item.caption.includes(stock))
@@ -562,22 +564,36 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      if(mode==='window'){
        // Keep the faster regression checks below. Separately verify the
-       // 7 s SLA and that a known-late feed is never counted as a win.
+       // 8 s SLA and that a known-late feed is never counted as a win.
        const quote=result.calls.find(r=>r.focus&&r.slots===0);
        const received=result.calls.find(r=>r.focus&&r.source===0)?.received;
-       const late=scenario.cold==='outage';
+       const late=scenario.cold==='withheld',repeat=late||scenario.cold==='outage'||scenario.cold==='nearDeadline';
        assert(quote.received-quote.poll>=scenario.slowReply-10);
-       assert(quote.poll>=1990&&quote.poll<2300,'unexpected quote phase');
-       if(late)assert(quote.source===-1&&received>7000&&result.fastLine.submitted>=received);
-       assert(received>5000&&row.input>=received&&row.total>=row.input);
+       const tight=['lock','late','cold','outage','withheld','nearDeadline'].includes(scenario.key);
+       // Exact timer offsets are covered by test-floor-clock. In a real
+       // browser, chart work can delay the callback. Keep all of that
+       // delay in the 8 s timer and require the right exchange interval.
+       assert(tight?quote.poll>=790&&quote.poll<2000:quote.poll>=1990&&quote.poll<3000,'unexpected quote phase');
+       if(repeat){
+         assert.equal(quote.source,-1);
+         const second=result.calls.find(r=>r.focus&&r.source===0);
+         assert(second.poll>=quote.received&&received>quote.received);
+         assert(result.fastLine.submitted>=received&&result.phaseState.submitted>=received);
+         assert.match(result.quoteCaution.caption,/风险待核[\s\S]*常山北明[\s\S]*距跌停 0\.01 元/);
+         assert(result.quoteCaution.submitted>=2000&&result.quoteCaution.paint<Math.min(received,7000));
+         assert(!result.ledger.some(r=>r.kind==='风险待核'));
+       }
+       const fast=scenario.key==='lock';
+       assert((received>5000)!==fast&&row.input>=received&&row.total>=row.input);
        for(const ms of [row.total,result.fastLine?.paint,result.phaseState?.paint])
-         assert(ms>5000&&(ms>7000)===late,JSON.stringify({ms,late}));
-       assert.match(result.fastLine.caption,/迟到报价/);
+         assert(ms>0&&(ms>5000)!==fast&&(ms>8000)===late,JSON.stringify({ms,late}));
+       assert.match(result.fastLine.caption,fast?/即时风险/:/迟到报价/);
        assert(result.fastLine.caption.includes(stock)&&result.phaseState.caption.includes(time));
        await p.locator('#feedStatus').click();
        const report=await p.locator('#reportContent').innerText();
-       assert.match(report,/7 秒内 \d+\/\d+/);
-       assert.match(report,late?/到达已超时 [1-9]/:/超过 5 秒至 7 秒 [1-9]/);
+       assert.match(report,/8 秒内 \d+\/\d+/);
+       assert.match(report,late?/到达已超时 [1-9]/:fast?/5 秒内 [1-9]/:row.total>7000?/超过 7 秒至 8 秒 [1-9]/:/超过 5 秒至 7 秒 [1-9]/);
+       if(scenario.cold==='nearDeadline')assert(row.total>7000&&row.total<=8000);
        if(!late)assert.doesNotMatch(report,/到达已超时 [1-9]/);
        if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,
          'window-'+scenario.key+'.png')});
@@ -742,7 +758,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    }
    const evidence=touch?result.repairs.find(r=>r.c==='000158'&&r.hasTarget&&r.rows===2&&r.received>=2000):
      scenario?.phaseLag?result.repairs.find(r=>r.c===scenario.code&&r.hasTarget&&r.at>=0):before;
-   assert(evidence&&evidence.received>=(touch?2000:scenario?.phaseLag?450:2500),'expected the triggering evidence for '+kind);
+   const advanced=!fault&&!touch&&!scenario?.phaseLag&&kind==='周期禁做'&&evidence?.poll<2000;
+   if(advanced)assert(evidence.source===0&&evidence.poll>=790&&evidence.received-evidence.poll>=1240);
+   assert(evidence&&evidence.received>=(touch?2000:scenario?.phaseLag?450:advanced?2030:2500),'expected the triggering evidence for '+kind);
    if(fault){
      assert.equal(result.failure,fault);
      const bad=result.calls.find(x=>x.slots===0);
@@ -909,8 +927,9 @@ if(require.main===module)(async()=>{
      }
    }else if(mode==='window'){
      for(const [key,item,slowReply] of [['quantum',cases[0],3100],['lock',cases.at(-1),3350],['late',cases.at(-1),4600],
-         ['quantum-long',cases[0],4600],['cold',cases.at(-1),4600],['stale',cases.at(-1),4600],['sparse',cases.at(-1),4600],['outage',cases.at(-1),4600]]){
-       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage'].includes(key)?key:key==='cold'}]))
+         ['quantum-long',cases[0],4600],['cold',cases.at(-1),4600],['stale',cases.at(-1),4600],['sparse',cases.at(-1),4600],
+         ['outage',cases.at(-1),4600],['nearDeadline',cases.at(-1),4600],['withheld',cases.at(-1),4600]]){
+       if(!selected||selected===key)results.push(await run(browser,[...item,{key,slowReply,cold:['stale','sparse','outage','withheld','nearDeadline'].includes(key)?key:key==='cold'}]))
      }
    }else if(mode==='blackout'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','last','repeat','blank','opened']){
