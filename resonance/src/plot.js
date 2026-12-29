@@ -76,8 +76,8 @@ function graphView(goto){
   }
   for(const r of S.lines){
     if(r.code===S.pin)continue;
-    const opacity=S.pin ?  .15:S.lines.length>40?.19:S.lines.length>12?.42:.77;
-    curve(r.v,r.color,1.25,opacity);
+    const opacity=S.pin ? .15:S.lines.length>40?.19:S.lines.length>12?.38:.68;
+    curve(r.v,r.color,1.2,opacity);
     if(n===0&&num(r.v[0])&&!S.pin)dot(X(0),Y(r.v[0]),r.color,2.6);
     if(S.lines.length<20&&r.j!==1&&num(r.v[r.first])&&r.first>=start&&r.first<=n&&!S.pin)dot(X(r.first),Y(r.v[r.first]),r.color,2.8)
   }
@@ -85,7 +85,7 @@ function graphView(goto){
   for(const j of [2,0,1,3]){
     if(!S.on[j])continue;
     const a=S.stats[j].avg,col=tones[j];
-    curve(a,'#0d1722',4.6,.77);curve(a,col,2.5,S.pin ? .66:1);
+    curve(a,'#0d1722',3.8,.8);curve(a,col,2,S.pin ? .66:1);
     if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
   }
   for(const e of S.signals){

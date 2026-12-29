@@ -84,8 +84,15 @@ const RiskRail=(()=>{
  function item(e,id){
    const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
    const title=[area,e.c,e.reason||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
+   // Keep every timestamp seekable. Only shorten adjacent repeats of
+   // the same plan warning or limit, never a different source or price.
+   const newer=shown[id-1];
+   const repeat=newer&&e.c&&(e.kind==='退潮预警'||risk==='limit')&&
+     newer.c===e.c&&newer.kind===e.kind&&newer.type===e.type&&newer.theme===e.theme&&
+     newer.planLabel===e.planLabel&&newer.hot===e.hot&&newer.rank===e.rank&&newer.market===e.market&&
+     !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&signalValue(newer)===value;
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
-     '" data-risk="'+risk+'" title="'+esc(title)+'">'+
+     '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':'')+'>'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
      '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+'<span>'+esc(area)+'</span>'+icon('right',13)+'</span>'+

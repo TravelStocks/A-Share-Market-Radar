@@ -408,7 +408,8 @@ function render(){
    if(count<rows.length)sub=count+'/'+rows.length+' 家有报价';
    if(j===3&&!rows.length)sub='请添加个股';
    const label=globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j];
-   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card '+(on[j]?'':'off')+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(stat.avg.slice(0,top+1),c,true,j)+'</button>'
+   const state=(on[j]?'':' off')+(rows.length?'':' noSamples');
+   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(stat.avg.slice(0,top+1),c,true,j)+'</button>'
  }).join(''));
  const breadth=stats[3]||stats[0],{a,b,c,d,dominant}=breadth.same[top],flag=breadth.moves[top];
  set('breadth',c?'近 5 分钟　<b class="pos">'+a+'</b> 同涨　<b class="neg">'+b+'</b> 同跌　共 '+c+' 家':'近 5 分钟 · 等待可比样本');

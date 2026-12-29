@@ -34,6 +34,22 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   await channel('hot');
   assert.equal(await rows.count(),0);
   await channel('all');
+  // Compact repeats retain their own time and jump target. Hidden
+  // duplicate labels must stay in the list's scroll container.
+  const again=$('#riskList .riskRepeat').first();
+  await again.waitFor();
+  assert(await again.evaluate(row=>{
+   const previous=row.previousElementSibling;
+   return previous.dataset.stock===row.dataset.stock&&previous.dataset.kind===row.dataset.kind&&
+     row.querySelector('time').innerText!==previous.querySelector('time').innerText&&
+     row.getBoundingClientRect().height<previous.getBoundingClientRect().height
+  }));
+  assert(await p.evaluate(()=>document.documentElement.scrollHeight<=document.querySelector('#radarPage').offsetHeight+2));
+  const repeatedTime=await again.locator('time').innerText();
+  await again.focus();await p.keyboard.press('Enter');
+  await $('#spotlight').waitFor();
+  assert.equal(await $('#moment').innerText(),repeatedTime);
+  await click('#clearFlash');
   // Inject an explicitly simulated early list for the UI interaction
   // tests. It takes precedence over the late, dated publication.
   await p.evaluate(r=>localStorage.setItem('theme-radar.hot.v1',JSON.stringify(r)),

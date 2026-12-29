@@ -47,13 +47,15 @@
     <div class="guardHead">
      <button id="guardToggle" aria-expanded="false" aria-controls="guardRows"><i data-icon="warning"></i><strong>持仓风控</strong><span id="guardCount"></span><i data-icon="chev"></i></button>
      <div id="guardPins"></div>
-     <span id="guardMode"></span><button id="guardLatest" hidden>回到实时</button>
+     <div class="guardClock"><span id="guardMode"></span><button id="guardLatest" hidden>回到实时</button></div>
      <button id="openRiskSettings" aria-haspopup="dialog" aria-controls="riskSettings"><i data-icon="edit"></i>风控设置</button>
     </div>
-    <div id="riskWatch" aria-label="四项风险监测"></div>
-    <div id="riskTools" hidden>
-     <button id="feedStatus" aria-haspopup="dialog" aria-controls="riskReport"></button>
-     <button id="reportOpen" aria-haspopup="dialog" aria-controls="riskReport">风控复盘 <i data-icon="right"></i></button>
+    <div class="guardStats">
+     <div id="riskWatch" aria-label="四项风险监测"></div>
+     <div id="riskTools" hidden>
+      <button id="feedStatus" aria-haspopup="dialog" aria-controls="riskReport"></button>
+      <button id="reportOpen" aria-haspopup="dialog" aria-controls="riskReport">风控复盘 <i data-icon="right"></i></button>
+     </div>
     </div>
     <div id="guardRows" hidden></div>
    </section>
