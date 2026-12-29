@@ -653,11 +653,12 @@ body.watching:not(.big) #graph{height:clamp(240px,50dvh - 207px,416px)}
 .planStock.alarm:is(:hover,.pinned,:focus-within){border-color:#ffad73;background:#372620}
 /* Align the two plan lists when both have positions to compare. */
 @media(min-width:1280px){
- #mainchart :is(.heldRow,#plans){
+ #mainchart .heldRow,#mainchart #plans{
   display:grid;grid-template-columns:124px minmax(0,1fr) 78px;gap:12px;padding-inline:16px
  }
  #mainchart .planHeading{justify-self:start}
  #mainchart .heldRow:has(.heldEmpty){grid-template-columns:auto minmax(0,1fr) 78px}
+ #mainchart .heldRow:has(.heldEmpty) .planHeading small{white-space:nowrap}
  #mainchart :is(#heldList,.planList){width:min(100%,940px);justify-self:center}
  #mainchart .heldRow a{justify-self:end}
 }

@@ -138,11 +138,16 @@ async function exercise(browser,correction){
    await seek(41);assert.match(await read('#phaseState'),/集体退潮[\s\S]*二六三[\s\S]*3\/6/);
    assert.match(await read('#cycleBar'),/仓位＜2成/);
    assert.match(await read('#riskList [data-kind="集体退潮"] >> nth=0'),/09:32:03/);
+   const note=await read('#riskList [data-kind="集体退潮"] >> nth=0');
+   assert.equal(note.split('关联计划').length,2,'one plan label per theme alert');
+   assert.match(note,/海能达、电科网安/);
    await seek(300);assert.match(await read('#cycleBar'),/整组禁做/);
    await seek(40);assert.equal(await $('#riskList [data-kind="集体退潮"]').count(),0);
    await seek(41);
-   for(const width of [1440,1024,390,320]){
+   for(const width of [1440,1280,1024,390,320]){
      await p.setViewportSize({width,height:890});
+     if(width>=1280)assert(await $('.heldRow:has(.heldEmpty) .planHeading small').evaluate(el=>
+       el.offsetHeight<parseFloat(getComputedStyle(el).lineHeight)*1.5),'empty portfolio date stays on one line');
      const bad=await $('html,#guard,#phaseState,#cycleBar,#riskList,#feedStatus').evaluateAll(es=>es.filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.id));
      assert.deepEqual(bad,[],width+'px '+JSON.stringify(bad));
      if(process.env.RADAR_SHOTS&&[1440,390].includes(width))await $('#mainchart').screenshot({path:path.join(process.env.RADAR_SHOTS,'goal-'+width+'.png')})

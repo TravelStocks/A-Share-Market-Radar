@@ -85,7 +85,7 @@ const RiskRail=(()=>{
    const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
    // Keep the complete record for replay. Print the source once, beside
    // the timestamp, and keep the affected stock names with the evidence.
-   const source=area===e.name?'':area;
+   const source=e.planLabel&&e.name===e.theme?e.planLabel:area===e.name?'':area;
    const evidence=source&&e.reason?.startsWith(source+' ')?e.reason.slice(source.length+1):e.reason;
    const title=[source,e.c,evidence||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    // Keep every timestamp seekable. Only shorten adjacent repeats of
