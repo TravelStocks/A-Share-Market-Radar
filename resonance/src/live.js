@@ -460,7 +460,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!eq(prev,l.down))recovered(c,hit,last,{time:last,price:prev,received})
    }else{
      const q={time:last,price:prev,prev:l.base,down:l.down,up:l.up};
-     if(onSample?.(s,c,q,undefined,received)===true)waitForPaint()
+     if(onSample?.(s,c,q,undefined,received)===true)waitForPaint();
+     // The raw quote may have been flat. A new, verified drop can now
+     // qualify for a backup even if the next snapshot never arrives.
+     stalledFloors(now.day,[c])
    }
    return true
  }
@@ -674,6 +677,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
    }
  }
+ // A verified intermediate print advances the comparison time without
+ // replacing its HTTP owner. A changed owner cancels a scheduled check.
+ // If another print arrives in flight, only a strictly later seal counts.
+ function floorBasis(l,owner){
+   const raw=l?.tick;
+   if(!raw||raw.time!==l.time||raw.time!==owner?.time||!eq(raw.price,owner.price))return;
+   const seen=Three.observedTick(l);
+   if(l.up>l.base&&l.base>l.down&&l.down>0&&seen.price>l.down&&seen.price<=l.up&&raw.price>l.down)
+     return seen
+ }
  // The other provider can prove a recent seal while quotes and trades
  // from the first one are frozen. Keep the last raw quote as owner.
  // A missing stock proves nothing, in particular never a reopening.
@@ -681,12 +694,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const current=s,id=epoch,start=Date.now(),now=clock(),owners=[];
    if(paused||day!==now.day||day!==s.day||!now.active||day!==protectedDay)return;
    for(const c of new Set([...protectedCodes,...coreCodes])){
-     const l=s.lines[c],q=l?.tick;
-     if(!q||!watched.has(c)||q.time!==l.time||q!==Three.observedTick(l)||
-        q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
-        !(l.up>l.base&&l.base>l.down&&q.price<=l.up&&q.price>l.down&&l.down>0))continue;
+     const l=s.lines[c],q=l?.tick,seen=floorBasis(l,q);
+     if(!seen||!watched.has(c)||q.time<'09:30:00'||now.time>'14:57:00'||
+        q.time<'13:00:00'&&now.time>'11:30:00')continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age>12||age<0||stalled&&age<5)continue;
+     if(Three.toSec(now.time)-Three.toSec(seen.time)>12||now.time<seen.time||stalled&&age<5)continue;
      owners.push({c,l,q})
    }
    if(!owners.length||stalled&&!owners.some(({c,l,q})=>{
@@ -699,17 +711,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
         !n.active||s.day!==day||n.day!==day||protectedDay!==day||n.time>'14:57:00')return;
      let changed=false;
      for(const {c,l,q} of owners){
-       const seal=packet.seals.get(c),tick=l.tick;
+       const seal=packet.seals.get(c),seen=floorBasis(l,q);
        if(!seal||s.lines[c]!==l||!watched.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
-          tick!==Three.observedTick(l)||tick?.time!==q.time||!eq(tick.price,q.price))continue;
+          !seen)continue;
        const {time,price,pct}=seal;
-       if(time<=q.time||time>n.time||q.time<'13:00:00'&&time>'11:30:00'||
-          Three.toSec(time)-Three.toSec(q.time)>12||Three.toSec(n.time)-Three.toSec(time)>6||
+       if(time<=seen.time||time>n.time||q.time<'13:00:00'&&time>'11:30:00'||
+          Three.toSec(time)-Three.toSec(seen.time)>12||Three.toSec(n.time)-Three.toSec(time)>6||
           !eq(price,l.down)||Math.abs(pct-Three.pct(price,l.base))>.001||conflicts(l,time,price))continue;
        const edges=new Map(l.recentEdges||[]);
        edges.set(time,price);
        l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
-       publishClose(c,l,tick,time,price,packet.received,undefined,true);
+       publishClose(c,l,l.tick,time,price,packet.received,undefined,true);
        changed=true
      }
      if(changed)setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
@@ -725,7 +737,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // very same tick. Only an actual change can retire its backup.
    const valid=(c,l,q)=>current===s&&id===epoch&&!paused&&s.day===day&&protectedDay===day&&
      watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
-     s.lines[c]===l&&l.tick?.time===q.time&&eq(l.tick.price,q.price)&&Three.observedTick(l)===l.tick;
+     s.lines[c]===l&&floorBasis(l,q);
    const read=secondary?Feeds.minuteFloor:Feeds.floorQuote;
    if(!read||!candidates.length)return;
    setTimeout(()=>{
@@ -735,11 +747,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      for(const {c,l,q} of candidates){
        if(floorChecks.size>=2||floorStarts.length>=2)break;
        const key=secondary?'minute:'+c:c;
-       if(!valid(c,l,q)||pending.has(day+c)||floorChecks.has(key))continue;
+       const seen=valid(c,l,q);
+       if(!seen||seen.price-l.down>l.base*.01+1e-8||pending.has(day+c)||floorChecks.has(key))continue;
        if(secondary){
          const age=Three.toSec(now.time)-Three.toSec(q.time);
-         if(age<7||age>12||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
-            !(q.price>l.down&&q.price-l.down<=l.base*.01+1e-8))continue
+         if(age<7||Three.toSec(now.time)-Three.toSec(seen.time)>12||
+            now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue
        }else if(start<(floorAfter.get(c)||0))continue;
        floorChecks.add(key);floorStarts.push(start);
        if(!secondary){
@@ -776,10 +789,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(again||!Number.isFinite(refreshAt))return;
        const wait=Math.max(0,refreshAt-Date.now()+5);
        const due=QuoteClock.now()+wait;
-       const retry=items.filter(({c,q,l})=>Three.observedTick(l)===l.tick&&
-         (!packet||packet.received<start||!packet.seals.has(c))&&
-         due-Date.parse(day+'T'+q.time+'+08:00')<10000);
-       if(retry.length)setTimeout(()=>check(retry,true),wait)
+       const retry=items.filter(({c,q,l})=>{
+         const seen=floorBasis(l,q);
+         return seen&&(!packet||packet.received<start||!packet.seals.has(c))&&
+           due-Date.parse(day+'T'+seen.time+'+08:00')<(seen===l.tick?10000:12000)
+       });
+       // A cached answer predating this check is not the first read.
+       // Keep one real follow-up within the original freshness window.
+       if(retry.length)setTimeout(()=>check(retry,!packet||packet.received>=start),wait)
      })
    }
    setTimeout(()=>check(pending?batch.filter(x=>pending.has(x.c)):batch,false),delay)
@@ -794,11 +811,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const selected=new Set(codes),batches=new Map();
    for(const c of new Set([...protectedCodes,...coreCodes])){
      if(!selected.has(c)||!watched.has(c))continue;
-     const l=s.lines[c],q=l?.tick;
-     if(!q||q!==Three.observedTick(l)||q.time!==l.time||q.time<'09:30:00'||
-        q.time<'13:00:00'&&now.time>'11:30:00'||!(l.down>0&&q.price>l.down))continue;
+     const l=s.lines[c],q=l?.tick,seen=floorBasis(l,q);
+     if(!seen||q.time<'09:30:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age<(pending?0:Three.step)||age>12)continue;
+     if(age<(pending?0:Three.step)||Three.toSec(now.time)-Three.toSec(seen.time)>12)continue;
      // If already overdue at dispatch, allow the primary response to
      // settle (including a rejection or a correction) before probing.
      const delay=pending&&age>5?1550:500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
@@ -809,7 +825,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // both lanes, keeping the per-stock budget for near-floor names only.
    for(const [delay,batch] of batches){
      if(Feeds.floorPool)checkSeals(day,batch,delay,pending);
-     if(!pending)checkFloorQuotes(day,batch.filter(({l,q})=>q.price-l.down<=l.base*.01+1e-8),delay)
+     if(!pending)checkFloorQuotes(day,batch.filter(({l})=>Three.observedTick(l).price-l.down<=l.base*.01+1e-8),delay)
    }
  }
  // A repeated quote is often a new object. Track an actual lookup by
@@ -841,8 +857,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const l=s.lines[c],q=l?.tick,observed=Three.observedTick(l);
      if(!q||q.time!==l.time||!(l.down>0&&observed.price>l.down&&q.price>l.down)||
         q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue;
-     const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age<Three.step||age>12)continue;
+     if(Three.toSec(now.time)-Three.toSec(q.time)<Three.step||
+        Three.toSec(now.time)-Three.toSec(observed.time)>12)continue;
      candidates.push({c,l,q,...stallOrder(day,c,l)})
    }
    candidates.sort(firstStall);
@@ -905,11 +921,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // roster only. Use the shared probe budget, never retry that snapshot.
    const stalled=[];
    if(protectedDay===day)for(const c of new Set([...protectedCodes,...coreCodes])){
-     const prev=before.get(c),l=current.lines[c],q=l?.tick;
+     // A verified group close serves as the next gap boundary above.
+     // For detecting a stalled transport, compare its raw owner instead.
+     const boundary=before.get(c),prev=boundary?.group?boundary.source:boundary;
+     const l=current.lines[c],q=l?.tick,seen=Three.observedTick(l);
      if(!prev||!q||q.time!==prev.time||q.price!==prev.price||!watched.has(c)||
-        !(l.down>0&&q.price>l.down&&Three.observedTick(l)?.price>l.down)||repairing.has(c))continue;
-     const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age<Three.step||age>12||q.time<'09:30:00'||now.time>'14:57:00'||
+        !(l.down>0&&q.price>l.down&&seen?.price>l.down)||repairing.has(c))continue;
+     if(Three.toSec(now.time)-Three.toSec(q.time)<Three.step||
+        Three.toSec(now.time)-Three.toSec(seen.time)>12||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
      stalled.push(c);
      probe(day,c,l,q.time,now.time,{stalled:true,...stallOrder(day,c,l)})
@@ -1038,6 +1057,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            setTimeout(()=>{if(valid())save()},100);
          return
        }
+       // A split check can ask for a whole cell while its snapshot
+       // stalls. Such a page cannot align a fractional close, but a
+       // verified adverse trade should still reach the priority line.
+       if(split&&align&&Three.toSec(to)-Three.toSec(from)===Three.step&&
+          rescueRisk({c,l,from,price:source.price,trades:reply,received,until:clock().time})){
+         setTimeout(()=>{if(valid())save()},100);
+         return
+       }
        const merged=align?alignCell(c,l,source,from,to,reply,received):
          mergeGap(c,l,from,to,reply.points,received,{near:!split,impulse,inclusive:split});
        if(!split&&!nearLimit&&verifyPage(c,l,to,reply,received,through,source)||merged)
@@ -1111,6 +1138,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          }
          l.recentEdges=[...edgeMap].sort(([a],[b])=>a.localeCompare(b));
          if(fresh.length)receipt(l,received,fresh);
+         // A chart hydration can win the race with the next priority
+         // check. Use the same strict trade validation for a fresh drop.
+         if(!hit&&latest&&latest.price<observed.price&&fresh.includes(latest.time)&&
+            protectedDay===day&&(protectedCodes.includes(c)||coreCodes.includes(c)))
+           rescueRisk({c,l,from:source.time,price:source.price,trades,received,until});
          // Both prints can arrive before the next snapshot. Their own
          // timestamps bound the touch and break. Never advance l.time.
          if(hit&&Three.toSec(until)-Three.toSec(hit)<=5&&
@@ -1175,18 +1207,30 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        r.verifiedAt=Date.now();
      }
  }
+ // The line belongs to a single exchange day. Never replace an existing
+ // reference with a contradictory packet or infer a missing price band.
+ function consistentLimits(line,prev,up,down){
+   return (!up||up>prev&&(!line?.up||eq(up,line.up)))&&
+     (!down||down>0&&down<prev&&(!line?.down||eq(down,line.down)))
+ }
  function putQuotes(map,prior,repair){
    let maxTime='';
    const now=clock(),live=now.active&&s.day===now.day;
    const ups=new Map(s.up.map(r=>[r.code,r])),downs=new Map(s.down.map(r=>[r.code,r])),market=marketCodes();
-   for(const [c,q] of Object.entries(map)){
+   for(const [c,packet] of Object.entries(map)){
      if(!market.has(c)&&!watched.has(c))continue;
+     const existing=s.lines[c];
+     if(!packet||!consistentLimits(existing,packet.prev,packet.up,packet.down))continue;
+     // Keep the callback, board state and chart on the same limits. Do
+     // not modify the original row used to verify provider timing.
+     const q=(!packet.down&&existing?.down||!packet.up&&existing?.up)?
+       {...packet,down:packet.down||existing.down,up:packet.up||existing.up}:packet;
      if(!q?.time||!Number.isFinite(q.price)||q.price<=0||!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
        q.time<'09:25:00'||q.time>(s.day===now.day?now.time:'23:59:59'))continue;
      // Ignore inconsistent packets before updating the freshness clock.
      // No stated limits is a valid case and cannot imply a nominal 10% band.
-     const lower=q.down||s.lines[c]?.down,upper=q.up||s.lines[c]?.up;
-     if(lower>0&&q.price<lower-1e-6||upper>0&&q.price>upper+1e-6||lower>0&&upper>0&&lower>=upper)continue;
+     const {down:lower,up:upper}=q;
+     if(lower>0&&q.price<lower-1e-6||upper>0&&q.price>upper+1e-6)continue;
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
      const known=Three.observedTick(l);
      if(l.time&&l.time>q.time||known?.time>q.time||!eq(l.base,q.prev)||
@@ -1283,7 +1327,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        });
        if(paused||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
        const l=s.lines[c]??={base:m.prev,p:Array(242).fill(null)};
-       if(!eq(l.base,m.prev))continue;
+       if(!eq(l.base,m.prev)||!consistentLimits(l,m.prev,m.limitUp,m.limitDown))continue;
        let changed=!!(m.limitUp&&m.limitUp!==l.up||m.limitDown&&m.limitDown!==l.down);
        l.up=m.limitUp||l.up;l.down=m.limitDown||l.down;
        let latest=-1;

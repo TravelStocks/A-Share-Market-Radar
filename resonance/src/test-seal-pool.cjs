@@ -181,7 +181,124 @@ async function turnover(mode,price){
  if(price>9.1)assert.deepEqual(single,[],trace);
  assert.deepEqual(x.exceptions,[],trace);x.stream.stop()
 }
+// A non-floor trade is new evidence, not a reason to abandon the pool.
+// Only a later seal can escalate it, even if the read is already in flight.
+async function stepDown(mode){
+ const calls=[],reads=[],code=rows[0].code;
+ const race=mode==='race'||mode==='overtaken',backup=['snapshot','alternate','snapshot-old'].includes(mode);
+ const quote=async(sym,at,sleep)=>{
+   reads.push(at);
+   const secondary=reads.length>1,key='20261225',qt=Array(49).fill('');
+   Object.assign(qt,{2:code,3:'9',4:'10',30:key+(mode==='snapshot-old'?'100005':'100007'),33:'10',34:'9',47:'11',48:'9'});
+   const data=secondary?{date:key,data:[]}:[{date:key,data:[]}];
+   await sleep(250);
+   const ok=mode!=='alternate'||secondary;
+   return {ok:true,json:async()=>({code:0,data:ok?{[sym]:{qt:{[sym]:qt},data}}:{}})}
+ };
+ const x=rig({rows:rows.slice(0,1),wait:90000,price:()=>10,stamp:t=>mode==='fresh'&&t>=9000?t:Math.min(3000,t),
+   delay:()=>850,blank:(_,t)=>mode==='blank'&&t>=6000,
+   dayQuote:backup?quote:null,minuteQuote:backup?quote:null,
+   downPool:async(url,at,sleep)=>{
+     calls.push(at);
+     const lbt=mode==='old'?100004:mode==='concurrent'?100005:mode==='second'?100009:100007;
+     const pool=backup||mode==='second'&&calls.length===1?[]:[{c:code,m:1,n:'样本甲',p:9000,zdp:-10,lbt,oc:0,fba:320000}];
+     await sleep(1400);
+     return {ok:true,json:async()=>({rc:0,data:{qdate:20261225,tc:pool.length,pool}})}
+   }});
+ const guarded=['held','plan'].includes(mode);
+ x.stream.guard(day,new Map(guarded?[[code,{code,planLabel:mode==='held'?'持仓':''}]]:[]),guarded?[]:[code]);
+ x.useTrades((c,q,t)=>t<6000||race!==(t>=9000)?[]:
+   ['101/10:00:0'+(mode==='overtaken'?8:5)+'/9.05','100/10:00:03/10']);
+ await x.until(8700);
+ if(mode==='stop')x.stream.stop();
+ if(mode==='removed')x.stream.watch([]);
+ if(mode==='unprotected')x.stream.guard(day,new Map(),[]);
+ if(mode==='conflict')x.stream.session.lines[code].recentEdges.push(['10:00:07',9.03]);
+ await x.until(15900);
+ const success=['pool','blank','held','plan','race','second','snapshot','alternate'].includes(mode);
+ const hits=x.observed.filter(q=>q.price===9),line=x.stream.session.lines[code];
+ const trace=JSON.stringify({mode,calls,reads,hits});
+ assert.equal(x.observed.filter(q=>q.price===9.05).length,1,trace);
+ assert.equal(hits.length,Number(success),trace);
+ assert(calls.length>=1,trace);
+ for(let i=1;i<calls.length;i++)assert(calls[i]-calls[i-1]>=3000,trace);
+ if(backup)assert.equal(reads.length,mode==='snapshot'?1:2,trace);
+ if(success){
+   const sec=mode==='second'?9:7;
+   assert.equal(hits[0].time,'10:00:0'+sec,trace);
+   assert(hits[0].at>=sec*1000&&hits[0].at-sec*1000<=8000,trace);
+   assert.equal(x.scan().state(9000).lock.time,hits[0].time);
+   if(!backup)assert.equal(line.tick.time,'10:00:03');
+   assert.equal(x.Three.observedTick(line).price,9);
+ }else assert(!line.downSeenAt,trace);
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
+// A synchronized close may be newer than every snapshot. The next
+// blank still needs downside verification, including on another chart.
+async function afterGroup(sec,blank){
+ const code=rows[0].code,calls=[];
+ const x=rig({rows,wait:90000,stamp:t=>Math.min(t,3000),delay:()=>850,
+   blank:(_,t)=>blank&&t>=6000,
+   downPool:async(url,at,sleep)=>{
+     calls.push(at);
+     const pool=at>=sec*1000?[{c:code,m:1,n:'样本甲',p:9000,zdp:-10,lbt:100000+sec,oc:0,fba:320000}]:[];
+     await sleep(400);
+     return {ok:true,json:async()=>({rc:0,data:{qdate:20261225,tc:pool.length,pool}})}
+   }});
+ x.stream.guard(day,new Map(),rows.map(r=>r.code),[rows]);
+ x.useTrades((c,q,t)=>t>=6000&&t<9000?['2/10:00:06/10.09','1/10:00:03/10']:[]);
+ await x.until(8900);
+ const line=x.stream.session.lines[code];
+ assert.equal(x.Three.observedTick(line).group,true);
+ await x.until(23500);
+ const hits=x.observed.filter(q=>q.price===9);
+ assert.equal(hits.length,sec===6?0:1,JSON.stringify({sec,blank,calls}));
+ if(hits.length){
+   assert.equal(hits[0].time,'10:00:'+String(sec).padStart(2,'0'));
+   assert(hits[0].at>=sec*1000&&hits[0].at-sec*1000<=8000);
+   assert.equal(x.scan().state(sec*1000).lock.time,hits[0].time)
+ }
+ assert.equal(line.time,'10:00:03');
+ for(let i=1;i<calls.length;i++)assert(calls[i]-calls[i-1]>=3000);
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
+// A cached empty pool, then a fresh empty one. The second fresh slot
+// contains the seal. Exactly one worker sees the intermediate decline.
+async function firstReader(mode){
+ const code=rows[0].code,calls=[],pages=[];
+ const x=rig({rows:rows.slice(0,1),wait:mode==='background'?5000:90000,
+   stamp:t=>Math.min(t,3000),delay:(_,at)=>at<6000?850:4600,
+   downPool:async(url,at,sleep)=>{
+     calls.push(at);
+     const pool=at<10000?[]:[{c:code,m:1,n:'样本甲',p:9000,zdp:-10,lbt:100006,oc:0,fba:320000}];
+     await sleep(400);
+     return {ok:true,json:async()=>({rc:0,data:{qdate:20261225,tc:pool.length,pool}})}
+   }});
+ x.stream.guard(day,new Map(),[code]);
+ x.useTrades((c,q,t)=>{
+   if(c!==code)return [];
+   pages.push(t);
+   return pages.length===1?['2/10:00:05/9.05','1/10:00:03/10']:[]
+ });
+ await x.until(5550);x.feeds.floorPool(day);
+ await x.until(6650);
+ if(mode==='align')x.stream.inspect(day,[code],[{code,through:'10:00:06',align:true}]);
+ await x.until(17000);
+ assert.deepEqual(calls,[5550,8555,11560],mode);
+ assert.equal(pages[0],{align:6650,background:5850,delayed:7550}[mode]);
+ assert.deepEqual(x.observed.filter(q=>q.price<10).map(q=>[q.price,q.at]),[[9.05,pages[0]],[9,11960]],mode);
+ assert.equal(x.scan().state(6000).lock.time,'10:00:06');
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 (async()=>{
+ for(const first of ['background','align','delayed'])await firstReader(first);
+ console.log('3 cached responses with distinct first readers passed.');
+ for(const sec of [6,9,12,15])for(const blank of [true,false])await afterGroup(sec,blank);
+ console.log('8 group close and subsequent seal checks passed.');
+ const steps=['pool','held','plan','blank','race','second','snapshot','alternate','snapshot-old',
+   'old','concurrent','overtaken','fresh','conflict','removed','unprotected','stop'];
+ for(const mode of steps)await stepDown(mode);
+ console.log(steps.length+' escalating risk and late evidence checks passed.');
  const modes=['ok','many','held','plan','opened','ordinary','prior','exchange','code','price','pct','noPct',
    'ambiguous','noFunds','future','stale','invalid','missing','duplicate','partial','stop','removed',
    'unprotected','conflict','fresh','limited','denied','shared','expired','echo','resume'];

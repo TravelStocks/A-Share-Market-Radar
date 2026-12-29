@@ -424,7 +424,53 @@ async function snapshot(mode){
  assert.deepEqual(x.exceptions,[]);
  x.stream.stop()
 }
+// One malformed band must not poison a day lock. A missing field is
+// different: all consumers should retain an already established price.
+async function dayBands(mode){
+ const code=names[0].code,minute=mode.startsWith('minute');
+ const current=mode==='missing'||mode==='missingBoth'||mode==='unknown';
+ const x=rig({rows:names.slice(0,1),wait:minute?4000:90000,delay:()=>850,
+   replay:{day,quote:(at,sym,c,f)=>{
+     const event=at===6000,price=event?(current?9:mode==='falseFloor'?9.25:9.4):9.4;
+     const down=mode==='unknown'||event&&current?'':event&&['falseFloor','falseLow'].includes(mode)?9.25:
+       event&&mode==='badLower'?10.25:9;
+     const up=event&&mode==='missingBoth'?'':event&&mode==='badUpper'?10.5:11;
+     Object.assign(f,{2:c,3:price,4:10,5:10,30:'202612251000'+String(at/1000).padStart(2,'0'),
+       33:10,34:event&&mode==='falseLow'?9.25:price,47:up,48:down});
+     return 'v_'+sym+'="'+f.join('~')+'";'
+   }}});
+ x.stream.guard(day,new Map(),[code]);
+ let seen=0;
+ x.feeds.minute=async c=>{
+   if(c===code)seen++;
+   return {code:c,day,prev:10,limitUp:mode==='minuteUpper'?10.5:11,
+     limitDown:mode==='minuteLower'?9.25:9,points:[['09:30',10]]}
+ };
+ await x.until(7100);
+ const l=x.stream.session.lines[code],signal=x.observed.find(r=>r.c===code&&r.time==='10:00:06');
+ if(minute)assert(seen>0,mode);
+ if(mode==='unknown'){
+   assert(signal&&!signal.down&&!l.down&&!l.downSeenAt,mode)
+ }else{
+   assert.deepEqual([l.down,l.up],[9,11],mode);
+   if(current){
+     assert.equal(signal?.down,9,mode);
+     assert.equal(signal.at,6850,mode);
+     assert.equal(x.scan().state(6000).lock?.time,'10:00:06',mode)
+   }else{
+     if(!minute)assert.equal(l.time,'10:00:03',mode);
+     assert(!l.downSeenAt,mode)
+   }
+ }
+ await x.until(10100);
+ assert.equal(l.time,'10:00:09',mode);
+ assert.equal(x.scan().state(9000).lock?.time,current&&mode!=='unknown'?'10:00:06':undefined,mode);
+ assert.deepEqual(x.exceptions,[]);x.stream.stop()
+}
 (async()=>{
+ const bands=['falseFloor','falseLow','badLower','badUpper','missing','missingBoth','unknown','minuteLower','minuteUpper','minuteValid'];
+ for(const mode of bands)await dayBands(mode);
+ console.log(bands.length+' session limit checks passed.');
  const elapsed=[];
  const checks=['ok','bar','wrongDay','wrongStock','wrongTick','old','future','broken','conflict','late',
    'stop','removed','unprotected','fresh','revised','raced','limited','denied','budget',
