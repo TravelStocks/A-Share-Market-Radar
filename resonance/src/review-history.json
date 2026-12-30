@@ -1,4 +1,1079 @@
 {
+ "2026-12-29": {
+  "day": "2026-12-29",
+  "url": "https://travelstocks.github.io/daily-trading-review/pages/2026-12-29.html#review-ladders",
+  "groups": [
+   {
+    "title": "量子与网络安全",
+    "stocks": [
+     {
+      "code": "002268",
+      "name": "电科网安",
+      "role": "龙头",
+      "position": "趋势总龙",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002212",
+      "name": "天融信",
+      "role": "龙头",
+      "position": "电科网安之后的补涨龙",
+      "stage": "中强回流"
+     },
+     {
+      "code": "601360",
+      "name": "三六零",
+      "role": "容量",
+      "position": "成交约42亿",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002912",
+      "name": "中新赛克",
+      "role": "前排",
+      "position": "竞价封死",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002439",
+      "name": "启明星辰",
+      "role": "前排",
+      "position": "昨日断板",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002583",
+      "name": "海能达",
+      "role": "中位",
+      "position": "前两日连续大跌",
+      "stage": "中强回流"
+     },
+     {
+      "code": "003029",
+      "name": "吉大正元",
+      "role": "中位",
+      "position": "紧随天融信触板",
+      "stage": "中强回流"
+     },
+     {
+      "code": "605398",
+      "name": "新炬网络",
+      "role": "后排",
+      "position": "午后回封",
+      "stage": "中强回流"
+     },
+     {
+      "code": "688651",
+      "name": "盛邦安全",
+      "role": "后排",
+      "position": "晚于新炬网络封板",
+      "stage": "中强回流"
+     }
+    ],
+    "stage": "中强回流"
+   },
+   {
+    "title": "机器人",
+    "stocks": [
+     {
+      "code": "000573",
+      "name": "粤宏远A",
+      "role": "龙头",
+      "position": "前期五板",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "000837",
+      "name": "秦川机床",
+      "role": "容量",
+      "position": "先于英洛华回封二板",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "000795",
+      "name": "英洛华",
+      "role": "容量",
+      "position": "与秦川同属核心",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "002520",
+      "name": "日发精机",
+      "role": "前排",
+      "position": "比秦川更早封稳二板",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "603926",
+      "name": "铁流股份",
+      "role": "中位",
+      "position": "早于粤宏远A启动",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "002553",
+      "name": "南方精工",
+      "role": "后排",
+      "position": "首板晚于日发精机",
+      "stage": "分歧中修复"
+     }
+    ],
+    "stage": "分歧中修复"
+   },
+   {
+    "title": "消费与旅游",
+    "stocks": [
+     {
+      "code": "000888",
+      "name": "峨眉山A",
+      "role": "龙头",
+      "position": "封板晚于西安饮食",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "000721",
+      "name": "西安饮食",
+      "role": "前排",
+      "position": "前期六板",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "600706",
+      "name": "曲江文旅",
+      "role": "后排",
+      "position": "晚于西安饮食触板",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "605179",
+      "name": "一鸣食品",
+      "role": "中位",
+      "position": "旧三板午后回封",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "601579",
+      "name": "会稽山",
+      "role": "后排",
+      "position": "旧四板",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "002242",
+      "name": "九阳股份",
+      "role": "旧龙",
+      "position": "未跟随文旅回流",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "002086",
+      "name": "东方海洋",
+      "role": "容量",
+      "position": "旧周期人气对照",
+      "stage": "局部抱团"
+     }
+    ],
+    "stage": "局部抱团"
+   },
+   {
+    "title": "AI应用",
+    "stocks": [
+     {
+      "code": "300996",
+      "name": "普联软件",
+      "role": "弹性",
+      "position": "创业板首板",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002396",
+      "name": "星网锐捷",
+      "role": "容量",
+      "position": "星网跟随",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002819",
+      "name": "东方中科",
+      "role": "前排",
+      "position": "早盘首板",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002197",
+      "name": "证通电子",
+      "role": "情绪",
+      "position": "旧核反抽",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002657",
+      "name": "中科金财",
+      "role": "后排",
+      "position": "低位扩散",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "603496",
+      "name": "恒为科技",
+      "role": "后排",
+      "position": "首板跟随",
+      "stage": "低位扩散"
+     }
+    ],
+    "stage": "低位扩散"
+   },
+   {
+    "title": "芯片与华为",
+    "stocks": [
+     {
+      "code": "000066",
+      "name": "中国长城",
+      "role": "容量",
+      "position": "首板观察",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "600271",
+      "name": "航天信息",
+      "role": "后排",
+      "position": "跨组跟随",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "000032",
+      "name": "深桑达A",
+      "role": "前排",
+      "position": "低位首板",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "688060",
+      "name": "云涌科技",
+      "role": "弹性",
+      "position": "科创首板",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "600410",
+      "name": "华胜天成",
+      "role": "旧核",
+      "position": "容量反抽",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "000158",
+      "name": "常山北明",
+      "role": "旧龙",
+      "position": "趋势观察",
+      "stage": "交叉回流"
+     }
+    ],
+    "stage": "交叉回流"
+   },
+   {
+    "title": "光通信",
+    "stocks": [
+     {
+      "code": "300308",
+      "name": "中际旭创",
+      "role": "容量",
+      "position": "成交居首",
+      "stage": "强度回落"
+     },
+     {
+      "code": "300502",
+      "name": "新易盛",
+      "role": "核心",
+      "position": "趋势观察",
+      "stage": "强度回落"
+     },
+     {
+      "code": "002491",
+      "name": "通鼎互联",
+      "role": "中位",
+      "position": "交叉二板",
+      "stage": "强度回落"
+     },
+     {
+      "code": "601869",
+      "name": "长飞光纤",
+      "role": "后排",
+      "position": "相对偏弱",
+      "stage": "强度回落"
+     },
+     {
+      "code": "600105",
+      "name": "永鼎股份",
+      "role": "对照",
+      "position": "涨幅靠后",
+      "stage": "强度回落"
+     },
+     {
+      "code": "301191",
+      "name": "菲菱科思",
+      "role": "弹性",
+      "position": "触板未封",
+      "stage": "强度回落"
+     }
+    ],
+    "stage": "强度回落"
+   }
+  ],
+  "plans": [
+   {
+    "code": "002212",
+    "name": "天融信",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "补涨高度"
+   },
+   {
+    "code": "002268",
+    "name": "电科网安",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "趋势核心"
+   },
+   {
+    "code": "000837",
+    "name": "秦川机床",
+    "theme": "机器人",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "换手前排"
+   },
+   {
+    "code": "000795",
+    "name": "英洛华",
+    "theme": "机器人",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "首板对照"
+   }
+  ],
+  "planNotes": {
+   "length": 12,
+   "rows": [
+    {
+     "code": "002212",
+     "position": 0
+    },
+    {
+     "code": "002268",
+     "position": 3
+    },
+    {
+     "code": "000837",
+     "position": 6
+    },
+    {
+     "code": "000795",
+     "position": 9
+    }
+   ]
+  }
+ },
+ "2026-12-28": {
+  "day": "2026-12-28",
+  "url": "https://travelstocks.github.io/daily-trading-review/pages/2026-12-28.html#review-ladders",
+  "groups": [
+   {
+    "title": "量子与网络安全",
+    "stocks": [
+     {
+      "code": "002268",
+      "name": "电科网安",
+      "role": "趋势",
+      "position": "中枢待扩散",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002212",
+      "name": "天融信",
+      "role": "补涨",
+      "position": "唯一三板",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "600120",
+      "name": "浙江东方",
+      "role": "中位",
+      "position": "早封分流",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002474",
+      "name": "榕基软件",
+      "role": "中位",
+      "position": "午后回流",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "000555",
+      "name": "神州信息",
+      "role": "后排",
+      "position": "反包首板",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "601360",
+      "name": "三六零",
+      "role": "容量",
+      "position": "联动观察",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002439",
+      "name": "启明星辰",
+      "role": "前排",
+      "position": "首板未晋级",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "603232",
+      "name": "格尔软件",
+      "role": "前排",
+      "position": "冲高回落",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002017",
+      "name": "东信和平",
+      "role": "中位",
+      "position": "掉队观察",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002368",
+      "name": "太极股份",
+      "role": "风险",
+      "position": "高位回落",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002104",
+      "name": "恒宝股份",
+      "role": "旧高标",
+      "position": "三进四失败",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002467",
+      "name": "二六三",
+      "role": "反证",
+      "position": "跌停拖累",
+      "stage": "高位弱回流"
+     }
+    ],
+    "stage": "高位弱回流"
+   },
+   {
+    "title": "机器人与加工设备",
+    "stocks": [
+     {
+      "code": "000837",
+      "name": "秦川机床",
+      "role": "容量",
+      "position": "趋势候选",
+      "stage": "低位回流"
+     },
+     {
+      "code": "002645",
+      "name": "华宏科技",
+      "role": "中位",
+      "position": "跨题材二板",
+      "stage": "低位回流"
+     },
+     {
+      "code": "002520",
+      "name": "日发精机",
+      "role": "后排",
+      "position": "低位首板",
+      "stage": "低位回流"
+     },
+     {
+      "code": "003036",
+      "name": "泰坦股份",
+      "role": "设备",
+      "position": "首板扩散",
+      "stage": "低位回流"
+     },
+     {
+      "code": "002101",
+      "name": "广东鸿图",
+      "role": "旧高度",
+      "position": "四进五失败",
+      "stage": "低位回流"
+     },
+     {
+      "code": "000573",
+      "name": "粤宏远Ａ",
+      "role": "前高",
+      "position": "高位震荡",
+      "stage": "低位回流"
+     },
+     {
+      "code": "000795",
+      "name": "英洛华",
+      "role": "反馈",
+      "position": "深水分化",
+      "stage": "低位回流"
+     },
+     {
+      "code": "000678",
+      "name": "襄阳轴承",
+      "role": "反证",
+      "position": "旧核跌停",
+      "stage": "低位回流"
+     }
+    ],
+    "stage": "低位回流"
+   },
+   {
+    "title": "光通信与硬件",
+    "stocks": [
+     {
+      "code": "300308",
+      "name": "中际旭创",
+      "role": "容量",
+      "position": "成交第一",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "300502",
+      "name": "新易盛",
+      "role": "趋势",
+      "position": "成交第二",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "601869",
+      "name": "长飞光纤",
+      "role": "冲板",
+      "position": "回封未成",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "600105",
+      "name": "永鼎股份",
+      "role": "后排",
+      "position": "换手首板",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "002491",
+      "name": "通鼎互联",
+      "role": "光纤",
+      "position": "首板跟随",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "688635",
+      "name": "长进光子",
+      "role": "弹性",
+      "position": "科创首板",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "002579",
+      "name": "中京电子",
+      "role": "PCB",
+      "position": "硬件对照",
+      "stage": "容量回暖"
+     }
+    ],
+    "stage": "容量回暖"
+   },
+   {
+    "title": "消费与旧周期",
+    "stocks": [
+     {
+      "code": "000888",
+      "name": "峨眉山Ａ",
+      "role": "抱团",
+      "position": "逆势旅游",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002242",
+      "name": "九阳股份",
+      "role": "容量",
+      "position": "连续跌停",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002086",
+      "name": "东方海洋",
+      "role": "人气",
+      "position": "热度反证",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "000721",
+      "name": "西安饮食",
+      "role": "旧高度",
+      "position": "下降波段",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002548",
+      "name": "金新农",
+      "role": "农业",
+      "position": "旧周期对照",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002696",
+      "name": "百洋股份",
+      "role": "食品",
+      "position": "分支对照",
+      "stage": "旧核退潮"
+     }
+    ],
+    "stage": "旧核退潮"
+   },
+   {
+    "title": "锂电与材料",
+    "stocks": [
+     {
+      "code": "300750",
+      "name": "宁德时代",
+      "role": "容量",
+      "position": "成交第三",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "603026",
+      "name": "石大胜华",
+      "role": "后排",
+      "position": "换手首板",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "600135",
+      "name": "乐凯胶片",
+      "role": "情绪",
+      "position": "一字首板",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "603906",
+      "name": "龙蟠科技",
+      "role": "中位",
+      "position": "晋级失败",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "600293",
+      "name": "三峡新材",
+      "role": "材料",
+      "position": "触板回落",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "002045",
+      "name": "国光电器",
+      "role": "电子",
+      "position": "反核对照",
+      "stage": "轮动降温"
+     }
+    ],
+    "stage": "轮动降温"
+   }
+  ],
+  "plans": [
+   {
+    "code": "002212",
+    "name": "天融信",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-29",
+    "position": "补涨高度"
+   },
+   {
+    "code": "002268",
+    "name": "电科网安",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-29",
+    "position": "趋势观察"
+   },
+   {
+    "code": "000837",
+    "name": "秦川机床",
+    "theme": "机器人与加工设备",
+    "entryDay": "",
+    "executionDay": "2026-12-29",
+    "position": "机器人候选"
+   }
+  ],
+  "planNotes": {
+   "length": 15,
+   "rows": [
+    {
+     "code": "002212",
+     "position": 3
+    },
+    {
+     "code": "002268",
+     "position": 6
+    },
+    {
+     "code": "000837",
+     "position": 9
+    }
+   ]
+  }
+ },
+ "2026-12-25": {
+  "day": "2026-12-25",
+  "url": "https://travelstocks.github.io/daily-trading-review/pages/2026-12-25.html#review-ladders",
+  "groups": [
+   {
+    "title": "量子科技与网络安全",
+    "stocks": [
+     {
+      "code": "002268",
+      "name": "电科网安",
+      "role": "龙头",
+      "position": "趋势总龙观察锚，回升未收复前高",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002104",
+      "name": "恒宝股份",
+      "role": "前排",
+      "position": "相对电科的补涨高度，三板非总龙",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002212",
+      "name": "天融信",
+      "role": "前排",
+      "position": "后起补涨候选，尚未越过恒宝",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "603232",
+      "name": "格尔软件",
+      "role": "前排",
+      "position": "前期高标修复，非新总龙",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002439",
+      "name": "启明星辰",
+      "role": "中军",
+      "position": "容量中军候选，六次开板有分歧",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "003029",
+      "name": "吉大正元",
+      "role": "弹性",
+      "position": "弹性跟随，未带动梯队",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002017",
+      "name": "东信和平",
+      "role": "前排",
+      "position": "前期补涨，二进三失败",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002467",
+      "name": "二六三",
+      "role": "后排",
+      "position": "趋势老核心，反抽未延续",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002368",
+      "name": "太极股份",
+      "role": "后排",
+      "position": "原中位，冲高后转弱",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "000555",
+      "name": "神州信息",
+      "role": "后排",
+      "position": "先涨老核心，回流掉队",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002583",
+      "name": "海能达",
+      "role": "退潮锚",
+      "position": "前补涨，三进四失败后再跌停",
+      "stage": "高位震荡，内部轮动"
+     }
+    ],
+    "stage": "高位震荡，内部轮动"
+   },
+   {
+    "title": "锂电池",
+    "stocks": [
+     {
+      "code": "600293",
+      "name": "三峡新材",
+      "role": "前排",
+      "position": "高度候选，重组与锂电难分",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "603906",
+      "name": "龙蟠科技",
+      "role": "中军",
+      "position": "容量中军候选，需看承接",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "002882",
+      "name": "金龙羽",
+      "role": "前排",
+      "position": "低位助攻，不独立定龙",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "300340",
+      "name": "科恒股份",
+      "role": "弹性",
+      "position": "弹性首板，非板块高度锚",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "600152",
+      "name": "维科技术",
+      "role": "后排",
+      "position": "交叉概念跟随，持续性待证",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "300750",
+      "name": "宁德时代",
+      "role": "容量",
+      "position": "权重容量对照，尚未确认同向启动",
+      "stage": "弱启动，持续性待证"
+     }
+    ],
+    "stage": "弱启动，持续性待证"
+   },
+   {
+    "title": "机器人与稀土",
+    "stocks": [
+     {
+      "code": "000573",
+      "name": "粤宏远A",
+      "role": "龙头",
+      "position": "机器人前龙参照，五板后震荡",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "002101",
+      "name": "广东鸿图",
+      "role": "前排",
+      "position": "对粤宏远A的补涨观察，四板独强",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "600579",
+      "name": "中化装备",
+      "role": "前排",
+      "position": "机器人低位补位，带动未证",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "002472",
+      "name": "双环传动",
+      "role": "中军",
+      "position": "机器人容量对照，回流未延续",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "000678",
+      "name": "襄阳轴承",
+      "role": "退潮锚",
+      "position": "机器人旧强股，收盘跌停",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "000795",
+      "name": "英洛华",
+      "role": "弹性",
+      "position": "磁材交叉趋势锚，冲板未封",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "600392",
+      "name": "盛和资源",
+      "role": "前排",
+      "position": "稀土首板，非机器人助攻",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "600111",
+      "name": "北方稀土",
+      "role": "中军",
+      "position": "稀土容量对照，反弹强于机器人",
+      "stage": "机器人退潮，稀土走强"
+     }
+    ],
+    "stage": "机器人退潮，稀土走强"
+   },
+   {
+    "title": "消费与旧科技周期",
+    "stocks": [
+     {
+      "code": "000888",
+      "name": "峨眉山A",
+      "role": "龙头",
+      "position": "消费反包趋势锚，冲板未封",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "000721",
+      "name": "西安饮食",
+      "role": "后排",
+      "position": "消费前高标，二次走弱",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "002086",
+      "name": "东方海洋",
+      "role": "退潮锚",
+      "position": "旧周期人气锚，反包后转弱",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "002242",
+      "name": "九阳股份",
+      "role": "退潮锚",
+      "position": "消费老龙，连续跌停",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "000158",
+      "name": "常山北明",
+      "role": "退潮锚",
+      "position": "华为旧龙，滞后补跌",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "600797",
+      "name": "浙大网新",
+      "role": "后排",
+      "position": "旧科技补涨，修复失败",
+      "stage": "消费与旧科技退潮"
+     }
+    ],
+    "stage": "消费与旧科技退潮"
+   }
+  ],
+  "plans": [
+   {
+    "code": "002268",
+    "name": "电科网安",
+    "theme": "量子科技与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "趋势锚",
+    "stage": "高位震荡"
+   },
+   {
+    "code": "002212",
+    "name": "天融信",
+    "theme": "量子科技与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "二板候选",
+    "stage": "补涨"
+   },
+   {
+    "code": "600293",
+    "name": "三峡新材",
+    "theme": "锂电池",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "穿越候选",
+    "stage": "弱启动"
+   },
+   {
+    "code": "603906",
+    "name": "龙蟠科技",
+    "theme": "锂电池",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "中军",
+    "stage": "弱启动"
+   },
+   {
+    "code": "000795",
+    "name": "英洛华",
+    "theme": "机器人与稀土",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "趋势候选",
+    "stage": "趋势待证"
+   },
+   {
+    "code": "000888",
+    "name": "峨眉山A",
+    "theme": "消费与旧科技周期",
+    "entryDay": "",
+    "executionDay": "2026-12-28"
+   }
+  ],
+  "planNotes": {
+   "length": 64,
+   "rows": [
+    {
+     "code": "002268",
+     "position": 3,
+     "stock": 2,
+     "stage": 1,
+     "theme": 0,
+     "themeName": "A 安全"
+    },
+    {
+     "code": "002212",
+     "position": 11,
+     "stock": 10,
+     "stage": 9,
+     "theme": 8,
+     "themeName": "A 安全"
+    },
+    {
+     "code": "600293",
+     "position": 19,
+     "stock": 18,
+     "stage": 17,
+     "theme": 16,
+     "themeName": "B 锂电"
+    },
+    {
+     "code": "603906",
+     "position": 27,
+     "stock": 26,
+     "stage": 25,
+     "theme": 24,
+     "themeName": "B 锂电"
+    },
+    {
+     "code": "000795",
+     "position": 51,
+     "stock": 50,
+     "stage": 49,
+     "theme": 48,
+     "themeName": "E 双属性"
+    }
+   ]
+  }
+ },
  "2026-12-24": {
   "day": "2026-12-24",
   "url": "https://travelstocks.github.io/daily-trading-review/pages/%E7%AB%A0%E7%9B%9F%E4%B8%BB%E5%BC%8F%E8%B6%85%E7%9F%AD%E5%85%A8%E6%99%AF%E5%A4%8D%E7%9B%98%EF%BC%882026.12.24%20%E5%91%A8%E5%9B%9B%EF%BC%89%2B12.25%E4%B8%AA%E8%82%A1%E6%9D%BF%E5%9D%97%E9%A2%84%E6%A1%88.html#review-ladders",
@@ -120,30 +1195,75 @@
     "name": "广东鸿图",
     "theme": "机器人",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "唯一三板阶段候选",
+    "stage": "冷启动一阶段待验"
    },
    {
     "code": "000888",
     "name": "峨眉山A",
     "theme": "消费",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "口述趋势龙抱团候选",
+    "stage": "轮动"
    },
    {
     "code": "002017",
     "name": "东信和平",
     "theme": "量子科技",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "二板并列趋势核心",
+    "stage": "中修复"
    },
    {
     "code": "002368",
     "name": "太极股份",
     "theme": "量子科技",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "趋势核心非唯一",
+    "stage": "轮动修复"
    }
-  ]
+  ],
+  "planNotes": {
+   "length": 40,
+   "rows": [
+    {
+     "code": "002101",
+     "position": 3,
+     "stock": 2,
+     "stage": 1,
+     "theme": 0,
+     "themeName": "机器人"
+    },
+    {
+     "code": "000888",
+     "position": 13,
+     "stock": 12,
+     "stage": 11,
+     "theme": 10,
+     "themeName": "旅游消费"
+    },
+    {
+     "code": "002017",
+     "position": 23,
+     "stock": 22,
+     "stage": 21,
+     "theme": 20,
+     "themeName": "量子安全"
+    },
+    {
+     "code": "002368",
+     "position": 33,
+     "stock": 32,
+     "stage": 31,
+     "theme": 30,
+     "themeName": "量子安全"
+    }
+   ]
+  }
  },
  "2026-12-23": {
   "day": "2026-12-23",
@@ -386,21 +1506,24 @@
     "name": "安记食品",
     "theme": "消费与文旅",
     "entryDay": "12/24 至 12/25 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "食品二板"
    },
    {
     "code": "000721",
     "name": "西安饮食",
     "theme": "消费与文旅",
     "entryDay": "12/24 至 12/25 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "老核心反抽"
    },
    {
     "code": "000888",
     "name": "峨眉山A",
     "theme": "消费与文旅",
     "entryDay": "12/24 至 12/25 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "旅游趋势"
    }
   ]
  },
@@ -660,21 +1783,24 @@
     "name": "粤宏远A",
     "theme": "机器人",
     "entryDay": "12/23 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "四板一字"
    },
    {
     "code": "000796",
     "name": "凯撒旅业",
     "theme": "消费与旅游",
     "entryDay": "12/23 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "三板回封"
    },
    {
     "code": "002583",
     "name": "海能达",
     "theme": "量子安全",
     "entryDay": "12/23 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "三进四断板"
    }
   ]
  },
@@ -1069,14 +2195,16 @@
     "name": "海能达",
     "theme": "机器人",
     "entryDay": "12/21 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "一字二板"
    },
    {
     "code": "600376",
     "name": "首开股份",
     "theme": "机器人",
     "entryDay": "12/21 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "四进五未封"
    }
   ]
  },
@@ -1401,7 +2529,8 @@
     "name": "首开股份",
     "theme": "机器人",
     "entryDay": "12/18 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "唯一四板"
    }
   ]
  },
@@ -1801,35 +2930,40 @@
     "name": "首开股份",
     "theme": "机器人",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "唯一三板"
    },
    {
     "code": "600719",
     "name": "大连热电",
     "theme": "电力及燃气",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "三板断板"
    },
    {
     "code": "002467",
     "name": "二六三",
     "theme": "AI安全",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "反包首板"
    },
    {
     "code": "600797",
     "name": "浙大网新",
     "theme": "华为与DeepSeek",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "低开修复"
    },
    {
     "code": "603370",
     "name": "华新精科",
     "theme": "机器人",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "高位震荡"
    }
   ]
  }

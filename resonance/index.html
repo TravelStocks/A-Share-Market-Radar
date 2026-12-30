@@ -1519,6 +1519,184 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  #flashes:has(.flash:nth-child(2)) .flash{padding-block:1px 5px}
  #flashes{gap:2px}
 }
+/* Review workspace · keep typography and spacing stable as prices update. */
+:root{--bg:#080f17;--panel:#101b27;--panel2:#152535;--muted:#9aafc4;--line:#27394b;--faint:#1e3040;--teal:#58dfce;--rail-width:clamp(236px,17.4vw,288px)}
+header{border-bottom:1px solid #263847;background:#0d1824}
+header .identity b{letter-spacing:1.4px}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+button:focus-visible .stockRank{color:#fff}
+.watching #rail{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.watching #rail>*{flex-shrink:0}
+.watching #themes{overflow:visible;flex:0 0 auto}
+.watching #reviewCols{padding:0 13px;height:25px;color:var(--muted)}
+.watching .railhead{min-height:45px}
+.watching .ladderRow{padding:10px 13px 9px;background:transparent;box-shadow:none}
+.watching .ladderRow:hover{background:#162636}
+.watching .ladderRow.active{background:#103234;box-shadow:inset 3px 0 var(--teal)}
+.ladderRow .themeIndex{font:600 11px var(--mono);letter-spacing:.4px;color:#7a92aa}
+.ladderRow.active .themeIndex{color:var(--teal)}
+.ladderRow .ladderPhase{display:flex;gap:7px;margin-top:3px;color:var(--muted);font-size:12px}
+.ladderPhase em,.planRole{font-style:normal}
+.ladderPhase em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bdcfe2}
+.ladderRow.active .ladderPhase em{color:#a9ede4}
+.ladderRow .ladderPhase small{flex:none;font:11px var(--mono);border:0;border-left:1px solid #3b5162;padding:0 0 0 7px}
+.watching .ladderRow .ratio{height:3px;margin:7px 0 5px}
+.ladderRow .ladderDetail span:last-child{max-width:57%;white-space:nowrap}
+.ladderRow:not(.active)>span b.num.pos{color:var(--red)}
+.ladderRow:not(.active)>span b.num.neg{color:var(--green)}
+#specialFocus:empty,body:not(.watching) #specialFocus{display:none}
+.directFocus{width:100%;padding:9px 12px;border-top:1px solid var(--line);text-align:left;color:var(--sub);font-size:12px}
+.directFocus[aria-pressed=true]{color:var(--teal);background:#153334}
+.watching .railfoot{padding:10px 13px;margin-top:auto}
+#limitScope{padding:6px 0 0;background:#0b151f}
+#poolDetail{display:block;white-space:normal;text-align:left;width:100%;padding:12px 13px 10px;border-top:1px solid var(--line);background:#101e2b}
+#poolDetail:hover{background:#142535}
+.poolTop,.poolTop>b,.poolTop>small,.poolName,.marketTotal,.marketNumbers{display:flex;align-items:center}
+.poolTop,.marketTotal,.marketNumbers{justify-content:space-between}
+.poolTop>b{font-size:14px;gap:7px}.poolTop svg{color:var(--teal)}
+.poolTop>small,.marketTotal,.poolFoot{font-size:11px;color:var(--muted)}
+.poolCounts{display:grid;grid-template-columns:1fr 1fr 1fr;margin:14px 0 8px}
+.poolCounts>span{display:grid;row-gap:2px;justify-content:center}
+.poolCounts>span+span{border-left:1px solid #304456}
+.poolCounts b{font:600 21px/1.2 var(--mono);text-align:center}
+.poolCounts small{font-size:12px;color:var(--sub)}
+.poolRisk,.poolEmpty,.poolFoot{display:block;font-size:12px;color:var(--muted);padding:4px 0}
+.poolRisk{color:#c1d4e7;border-block:1px solid var(--line);margin-bottom:5px}
+.poolRisk.hot{color:#ffc377;font-weight:700}
+.poolName{height:26px;gap:7px;font-size:12px}
+.poolName time,.marketTotal time{margin-left:auto;color:var(--muted);font:12px var(--mono)}
+.poolName em{font:11px var(--font);color:#aac2db}.poolName .ext{color:var(--teal)}
+.marketTotal{border-top:1px solid var(--line);padding-top:8px;margin-top:7px}
+.marketNumbers{color:var(--sub);font-size:12px;padding-top:4px}
+.marketNumbers b{font:600 14px var(--mono)}
+.poolProof{margin:12px 0;border-block:1px solid var(--line);padding:10px 3px;line-height:1.6}
+.poolProof p{font-size:12px;color:var(--sub);margin:6px 0 9px}
+.poolProof small{font:11px var(--mono);color:var(--muted)}
+#stageBadge{flex:0 1 auto;max-width:12em;border:1px solid #30516c;border-radius:4px;padding:3px 7px;color:#a8cfff;background:#142c40;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageBadge:hover{border-color:#86bfe8;color:#ddf2ff}
+#stageBadge[data-risk="1"]{background:#39291d;color:#ffbd71;border-color:#78532c}
+#mobileLimits{display:none}
+.watching .graphhead .title{gap:8px}
+.watching .members .rankCell{text-align:left;padding-inline:5px}
+.rankCell small{display:block;color:#aec1d6;font:11px/1.5 var(--font);margin:1px 0}
+.stockRank,.planRole{display:inline-block;font:600 12px/1.55 var(--font);border-radius:3px;padding:0 5px;background:#223346;color:#c5d6e7;vertical-align:middle;max-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stockRank.leader{color:#ffcf75;background:#3b301b}
+.stockRank.key{color:#7be4d9;background:#123639}
+.stockRank.volume{color:#a8caff;background:#1c3454}
+.planRole{font-size:11px;color:#bfdaef;background:#243b4d;max-width:7em}
+.planStock.alarm .planRole,.heldStock.alarm .planRole{color:#ffdbb1;background:#4b3225}
+.planStock>button{gap:5px}
+.planStock>button strong,.heldStock>button strong{flex-shrink:0}
+.planStock .num,.heldStock .num{flex:none}
+.watching .planList{gap:6px}
+.watching .planStock{padding-inline:8px}
+.watching .planStock .num{font-size:16px}
+.watching .planStock strong{font-size:16px}
+@media(min-width:961px){
+ .watching main{gap:12px;padding-inline:clamp(10px,1vw,20px)}
+ .watching .planList{width:auto;min-width:0;flex:1;max-width:1100px}
+ .watching .planStock{flex:1 1 163px}
+ .watching #holdings,.watching #plans,.watching #hotCore{border-color:var(--line)}
+ .watching .members th{height:34px;background:#132331}
+ .watching .members td{height:44px}
+ .watching .members td:first-child button{font-weight:600}
+ .watching .members tr:hover td{background-color:#1a3141}
+ .watching .riskHead{border-bottom:1px solid var(--line)}
+}
+@media(min-width:961px) and (max-height:900px){
+ .watching .ladderRow{padding-block:7px}
+ .watching .ladderPhase{margin-top:1px}
+ .watching #poolDetail{padding-block:9px}
+ .watching .poolCounts{margin:8px 0 5px}
+ .watching .poolName{height:23px}
+ .watching .railhead{min-height:39px}
+ .watching .search{margin-bottom:4px}
+}
+@container (max-width:870px){
+ .watching .members td,.watching .members th{padding-inline:5px}
+ .members .rankCell{max-width:89px}
+ .members .rankCell small{max-width:7em;text-overflow:ellipsis;overflow:hidden}
+ .members .stockRank{font-size:11px;max-width:6em}
+}
+@container chartPane (max-width:820px){
+ .watching .graphhead{flex-wrap:wrap;padding-block:6px;gap:7px}
+ .watching .title{max-width:100%}
+ #stageBadge{font-size:11px;max-width:9em;padding:3px 5px}
+ .watching #manage{padding-inline:6px}
+}
+@media(max-width:960px){
+ .watching #rail{height:100dvh;max-height:100dvh}
+ #mobileLimits:not([hidden]){display:block;padding:5px 12px;text-align:left;color:var(--sub);font-size:12px;background:#132333}
+ .watching #poolDetail{padding-bottom:16px}
+ .planStock>button .planRole{font-size:10px;max-width:6em}
+}
+@media(max-width:720px){
+ .watching .graphhead .title{display:flex;flex-wrap:wrap;gap:5px;width:100%}
+ .watching #choose{max-width:68%}
+ #stageBadge{max-width:9em}
+ .watching .planStock{flex:1 1 42%;max-width:50%;padding:5px 4px}
+ .watching .planStock strong{font-size:14px}
+ .watching .planStock>button{gap:2px 4px}
+ .watching .planStock .num{font-size:14px;width:auto}
+ .watching .planStock .planRole{order:4;max-width:100%;background:transparent}
+ .watching .planMeta{margin-top:0}
+ .watching .graphhead .display{min-width:0}
+}
+/* Narrow cards keep the plan's position beside the alert. */
+.planStock{container:planCard / inline-size}
+.miniPosition{display:none}
+@container planCard (max-width:208px){
+ .planStock>button .planRole,.planMeta>span,.planMeta>small{display:none}
+ .planStock .planMeta{gap:3px;justify-content:space-between}
+ .planMeta>.miniPosition{display:block;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:600 11px/1.5 var(--font);color:#bcdaf2}
+ .planMeta button{gap:2px;font-size:11px}
+ .planMeta button svg{width:11px}
+}
+@media(min-width:961px) and (max-height:900px){
+ .watching .ladderRow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 7px}
+ .watching .ladderRow>span:first-child,.watching .ladderRow .ratio{grid-column:1/-1}
+ .watching .ladderRow .ladderPhase{grid-row:3;min-width:0;max-width:85px;font-size:11px}
+ .watching .ladderPhase small{display:none}
+ .watching .ladderRow .ratio{margin:1px 0;height:2px}
+ .watching .ladderDetail{gap:4px;font-size:11px}
+ .watching .ladderDetail span:last-child{font-size:11px;max-width:66px}
+ .watching .ladderRow .themeIndex{font-size:10px}
+ .watching .poolCounts b{font-size:18px}
+ .watching .poolRisk{margin:0}
+ .watching .poolName:nth-of-type(n+6){display:none}
+ .watching .railfoot{min-height:28px}
+ .watching .railfoot{padding:7px 12px}
+}
+@media(max-width:720px){
+ .watching .graphhead .title{gap:6px}
+ .watching .graphhead #mobileReview{display:none}
+ .watching #choose{min-width:0;max-width:calc(100% - 154px);flex:1 1 82px}
+ .watching #choose strong{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+ .watching #manage{margin-left:auto;height:27px;font-size:11px}
+ .watching .planStock .num{margin-left:auto}
+ .watching .planStock .planKey{width:15px}
+ .watching .planStock .planMeta{padding-top:3px}
+ .watching .planMeta button svg{display:none}
+ .watching #guard .guardHead #guardPins:has(.guardCommon){grid-template-columns:1fr 1fr}
+ .watching #guard .guardHead #guardPins .guardCommon{grid-column:1 / -1;grid-row:auto;padding:0}
+ .watching #guard .guardHead #guardPins .guardCommon~button{grid-column:auto;height:auto;font-size:11px;padding:3px 5px}
+}
+@container (max-width:600px){
+ .watching .members .sidehide,.watching .members .tinyhide{display:none}
+}
+@container (max-width:495px){
+ .watching .members .open-col{display:none}
+ .watching .members .rankCell{max-width:60px}
+ .watching .members .rankCell small{font-size:10px;max-width:5em}
+ .watching .members td,.watching .members th{padding-inline:3px}
+ .watching .members .rates>div{grid-template-columns:59px}
+}
+@container (max-width:358px){
+ .watching .members .attr-cell{display:none}
+ .watching .members .rankCell{max-width:54px}
+ .watching .members .stockRank{padding-inline:2px;max-width:48px}
+ .watching .members .rankCell small{max-width:4.8em}
+}
 </style></head>
 <body>
 <div id="radarPage">
@@ -1548,6 +1726,8 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
    <div class="cols colhdr" id="marketCols"><span>题材</span><button data-order="0">触板</button><button data-order="1">昨封</button><button data-order="2">跌停</button></div>
    <div id="reviewCols"><span>近 5 分钟同涨 / 同跌</span><span>等权涨幅</span></div>
    <div id="market"></div><div id="themes"></div>
+   <div id="specialFocus"></div>
+   <section id="limitScope" aria-label="当前题材涨跌停扩散" hidden></section>
    <div class="railfoot"><span id="numTheme"></span><button id="st" aria-pressed="false"><em></em>包含 ST</button></div>
  </aside>
  <div id="scrim" hidden></div>
@@ -1593,6 +1773,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
     <div class="chartPane">
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
+      <button id="stageBadge" hidden aria-haspopup="dialog"></button>
       <a id="mobileReview" target="_blank" rel="noopener"></a>
       <button id="manage" class="tool"><i data-icon="edit"></i>管理个股</button>
       <select aria-label="昨封与跌停对照范围" id="compare" title="对照范围只影响昨封股和跌停股">
@@ -1605,6 +1786,7 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <button id="cycleBar" hidden aria-haspopup="dialog" aria-label="题材纪律与退潮依据"></button>
+    <button id="mobileLimits" hidden aria-haspopup="dialog"></button>
     <section id="phaseState" hidden aria-label="分歧与回流跟踪"></section>
     <div class="cards" id="cards"></div>
     <div id="relay" hidden aria-label="核心股与题材跟随"></div>
@@ -1712,12 +1894,13 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  <div class="cycleBody">
   <div id="cycleDecision"></div>
   <div class="cycleEvidence"><section><h3>核心跌停与撬板</h3><div id="cycleChecks"></div></section>
-   <section><h3>组内后排首板</h3><div id="cycleFirsts"></div></section></div>
-   <p class="cycleHint">09:45 起查组内是否出现过首板。昨封晋级、重复回封不计，炸板保留首次记录。封板率与炸板率按状态可核的首板计算，回封计入在封。至少两只炸开且占已触首板的一半时预警。接力需不同时间首板、仍有在封、无待核和集体炸板。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+   <section><h3>后排首板</h3><div id="cycleFirsts"></div></section></div>
+   <p class="cycleHint">09:45 起核查后排首板。名单外归属明确的同题材首板也计入，单列显示，不参与共振均线。昨封晋级、重复回封不计，炸板保留首次记录。封板率与炸板率按状态可核的首板计算，回封计入在封。至少两只炸开且占已触首板的一半时预警。接力需不同时间首板、仍有在封、无待核和集体炸板。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+  <div id="outsideBoards"></div>
   <div class="cycleHeading"><h3>总龙与补涨龙</h3><button class="tool" id="cycleManage">管理个股</button></div>
   <div id="cycleLeaders"></div>
   <div class="cycleFields">
-   <label>题材阶段<select id="cycleStage"><option value="">待判断</option><option value="rise">主升期</option><option value="shock">主升期 · 外力强制退潮</option><option value="range">高位震荡</option><option value="fall">退潮期</option></select></label>
+   <label>题材阶段<select id="cycleStage"><option value="">复盘阶段</option><option value="start">启动期</option><option value="rise">主升期</option><option value="shock">主升期 · 外力强制退潮</option><option value="split">分歧期</option><option value="repair">修复期</option><option value="back">回流期</option><option value="range">高位震荡</option><option value="fall">退潮期</option></select></label>
    <label>资金分流<select id="cycleRival"><option value="">待判断</option><option value="none">未见竞争题材</option><option value="yes">有竞争题材</option></select></label>
   </div>
   <label class="priorSplit"><input type="checkbox" id="priorSplit"> 已核实上一交易日有分歧</label>
@@ -6980,6 +7163,1081 @@ const STOCK_NAMES={
  "302132": "中航成飞"
 };
 const REVIEW_HISTORY={
+ "2026-12-29": {
+  "day": "2026-12-29",
+  "url": "https://travelstocks.github.io/daily-trading-review/pages/2026-12-29.html#review-ladders",
+  "groups": [
+   {
+    "title": "量子与网络安全",
+    "stocks": [
+     {
+      "code": "002268",
+      "name": "电科网安",
+      "role": "龙头",
+      "position": "趋势总龙",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002212",
+      "name": "天融信",
+      "role": "龙头",
+      "position": "电科网安之后的补涨龙",
+      "stage": "中强回流"
+     },
+     {
+      "code": "601360",
+      "name": "三六零",
+      "role": "容量",
+      "position": "成交约42亿",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002912",
+      "name": "中新赛克",
+      "role": "前排",
+      "position": "竞价封死",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002439",
+      "name": "启明星辰",
+      "role": "前排",
+      "position": "昨日断板",
+      "stage": "中强回流"
+     },
+     {
+      "code": "002583",
+      "name": "海能达",
+      "role": "中位",
+      "position": "前两日连续大跌",
+      "stage": "中强回流"
+     },
+     {
+      "code": "003029",
+      "name": "吉大正元",
+      "role": "中位",
+      "position": "紧随天融信触板",
+      "stage": "中强回流"
+     },
+     {
+      "code": "605398",
+      "name": "新炬网络",
+      "role": "后排",
+      "position": "午后回封",
+      "stage": "中强回流"
+     },
+     {
+      "code": "688651",
+      "name": "盛邦安全",
+      "role": "后排",
+      "position": "晚于新炬网络封板",
+      "stage": "中强回流"
+     }
+    ],
+    "stage": "中强回流"
+   },
+   {
+    "title": "机器人",
+    "stocks": [
+     {
+      "code": "000573",
+      "name": "粤宏远A",
+      "role": "龙头",
+      "position": "前期五板",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "000837",
+      "name": "秦川机床",
+      "role": "容量",
+      "position": "先于英洛华回封二板",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "000795",
+      "name": "英洛华",
+      "role": "容量",
+      "position": "与秦川同属核心",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "002520",
+      "name": "日发精机",
+      "role": "前排",
+      "position": "比秦川更早封稳二板",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "603926",
+      "name": "铁流股份",
+      "role": "中位",
+      "position": "早于粤宏远A启动",
+      "stage": "分歧中修复"
+     },
+     {
+      "code": "002553",
+      "name": "南方精工",
+      "role": "后排",
+      "position": "首板晚于日发精机",
+      "stage": "分歧中修复"
+     }
+    ],
+    "stage": "分歧中修复"
+   },
+   {
+    "title": "消费与旅游",
+    "stocks": [
+     {
+      "code": "000888",
+      "name": "峨眉山A",
+      "role": "龙头",
+      "position": "封板晚于西安饮食",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "000721",
+      "name": "西安饮食",
+      "role": "前排",
+      "position": "前期六板",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "600706",
+      "name": "曲江文旅",
+      "role": "后排",
+      "position": "晚于西安饮食触板",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "605179",
+      "name": "一鸣食品",
+      "role": "中位",
+      "position": "旧三板午后回封",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "601579",
+      "name": "会稽山",
+      "role": "后排",
+      "position": "旧四板",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "002242",
+      "name": "九阳股份",
+      "role": "旧龙",
+      "position": "未跟随文旅回流",
+      "stage": "局部抱团"
+     },
+     {
+      "code": "002086",
+      "name": "东方海洋",
+      "role": "容量",
+      "position": "旧周期人气对照",
+      "stage": "局部抱团"
+     }
+    ],
+    "stage": "局部抱团"
+   },
+   {
+    "title": "AI应用",
+    "stocks": [
+     {
+      "code": "300996",
+      "name": "普联软件",
+      "role": "弹性",
+      "position": "创业板首板",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002396",
+      "name": "星网锐捷",
+      "role": "容量",
+      "position": "星网跟随",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002819",
+      "name": "东方中科",
+      "role": "前排",
+      "position": "早盘首板",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002197",
+      "name": "证通电子",
+      "role": "情绪",
+      "position": "旧核反抽",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "002657",
+      "name": "中科金财",
+      "role": "后排",
+      "position": "低位扩散",
+      "stage": "低位扩散"
+     },
+     {
+      "code": "603496",
+      "name": "恒为科技",
+      "role": "后排",
+      "position": "首板跟随",
+      "stage": "低位扩散"
+     }
+    ],
+    "stage": "低位扩散"
+   },
+   {
+    "title": "芯片与华为",
+    "stocks": [
+     {
+      "code": "000066",
+      "name": "中国长城",
+      "role": "容量",
+      "position": "首板观察",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "600271",
+      "name": "航天信息",
+      "role": "后排",
+      "position": "跨组跟随",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "000032",
+      "name": "深桑达A",
+      "role": "前排",
+      "position": "低位首板",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "688060",
+      "name": "云涌科技",
+      "role": "弹性",
+      "position": "科创首板",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "600410",
+      "name": "华胜天成",
+      "role": "旧核",
+      "position": "容量反抽",
+      "stage": "交叉回流"
+     },
+     {
+      "code": "000158",
+      "name": "常山北明",
+      "role": "旧龙",
+      "position": "趋势观察",
+      "stage": "交叉回流"
+     }
+    ],
+    "stage": "交叉回流"
+   },
+   {
+    "title": "光通信",
+    "stocks": [
+     {
+      "code": "300308",
+      "name": "中际旭创",
+      "role": "容量",
+      "position": "成交居首",
+      "stage": "强度回落"
+     },
+     {
+      "code": "300502",
+      "name": "新易盛",
+      "role": "核心",
+      "position": "趋势观察",
+      "stage": "强度回落"
+     },
+     {
+      "code": "002491",
+      "name": "通鼎互联",
+      "role": "中位",
+      "position": "交叉二板",
+      "stage": "强度回落"
+     },
+     {
+      "code": "601869",
+      "name": "长飞光纤",
+      "role": "后排",
+      "position": "相对偏弱",
+      "stage": "强度回落"
+     },
+     {
+      "code": "600105",
+      "name": "永鼎股份",
+      "role": "对照",
+      "position": "涨幅靠后",
+      "stage": "强度回落"
+     },
+     {
+      "code": "301191",
+      "name": "菲菱科思",
+      "role": "弹性",
+      "position": "触板未封",
+      "stage": "强度回落"
+     }
+    ],
+    "stage": "强度回落"
+   }
+  ],
+  "plans": [
+   {
+    "code": "002212",
+    "name": "天融信",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "补涨高度"
+   },
+   {
+    "code": "002268",
+    "name": "电科网安",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "趋势核心"
+   },
+   {
+    "code": "000837",
+    "name": "秦川机床",
+    "theme": "机器人",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "换手前排"
+   },
+   {
+    "code": "000795",
+    "name": "英洛华",
+    "theme": "机器人",
+    "entryDay": "",
+    "executionDay": "2026-12-30",
+    "position": "首板对照"
+   }
+  ],
+  "planNotes": {
+   "length": 12,
+   "rows": [
+    {
+     "code": "002212",
+     "position": 0
+    },
+    {
+     "code": "002268",
+     "position": 3
+    },
+    {
+     "code": "000837",
+     "position": 6
+    },
+    {
+     "code": "000795",
+     "position": 9
+    }
+   ]
+  }
+ },
+ "2026-12-28": {
+  "day": "2026-12-28",
+  "url": "https://travelstocks.github.io/daily-trading-review/pages/2026-12-28.html#review-ladders",
+  "groups": [
+   {
+    "title": "量子与网络安全",
+    "stocks": [
+     {
+      "code": "002268",
+      "name": "电科网安",
+      "role": "趋势",
+      "position": "中枢待扩散",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002212",
+      "name": "天融信",
+      "role": "补涨",
+      "position": "唯一三板",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "600120",
+      "name": "浙江东方",
+      "role": "中位",
+      "position": "早封分流",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002474",
+      "name": "榕基软件",
+      "role": "中位",
+      "position": "午后回流",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "000555",
+      "name": "神州信息",
+      "role": "后排",
+      "position": "反包首板",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "601360",
+      "name": "三六零",
+      "role": "容量",
+      "position": "联动观察",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002439",
+      "name": "启明星辰",
+      "role": "前排",
+      "position": "首板未晋级",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "603232",
+      "name": "格尔软件",
+      "role": "前排",
+      "position": "冲高回落",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002017",
+      "name": "东信和平",
+      "role": "中位",
+      "position": "掉队观察",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002368",
+      "name": "太极股份",
+      "role": "风险",
+      "position": "高位回落",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002104",
+      "name": "恒宝股份",
+      "role": "旧高标",
+      "position": "三进四失败",
+      "stage": "高位弱回流"
+     },
+     {
+      "code": "002467",
+      "name": "二六三",
+      "role": "反证",
+      "position": "跌停拖累",
+      "stage": "高位弱回流"
+     }
+    ],
+    "stage": "高位弱回流"
+   },
+   {
+    "title": "机器人与加工设备",
+    "stocks": [
+     {
+      "code": "000837",
+      "name": "秦川机床",
+      "role": "容量",
+      "position": "趋势候选",
+      "stage": "低位回流"
+     },
+     {
+      "code": "002645",
+      "name": "华宏科技",
+      "role": "中位",
+      "position": "跨题材二板",
+      "stage": "低位回流"
+     },
+     {
+      "code": "002520",
+      "name": "日发精机",
+      "role": "后排",
+      "position": "低位首板",
+      "stage": "低位回流"
+     },
+     {
+      "code": "003036",
+      "name": "泰坦股份",
+      "role": "设备",
+      "position": "首板扩散",
+      "stage": "低位回流"
+     },
+     {
+      "code": "002101",
+      "name": "广东鸿图",
+      "role": "旧高度",
+      "position": "四进五失败",
+      "stage": "低位回流"
+     },
+     {
+      "code": "000573",
+      "name": "粤宏远Ａ",
+      "role": "前高",
+      "position": "高位震荡",
+      "stage": "低位回流"
+     },
+     {
+      "code": "000795",
+      "name": "英洛华",
+      "role": "反馈",
+      "position": "深水分化",
+      "stage": "低位回流"
+     },
+     {
+      "code": "000678",
+      "name": "襄阳轴承",
+      "role": "反证",
+      "position": "旧核跌停",
+      "stage": "低位回流"
+     }
+    ],
+    "stage": "低位回流"
+   },
+   {
+    "title": "光通信与硬件",
+    "stocks": [
+     {
+      "code": "300308",
+      "name": "中际旭创",
+      "role": "容量",
+      "position": "成交第一",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "300502",
+      "name": "新易盛",
+      "role": "趋势",
+      "position": "成交第二",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "601869",
+      "name": "长飞光纤",
+      "role": "冲板",
+      "position": "回封未成",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "600105",
+      "name": "永鼎股份",
+      "role": "后排",
+      "position": "换手首板",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "002491",
+      "name": "通鼎互联",
+      "role": "光纤",
+      "position": "首板跟随",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "688635",
+      "name": "长进光子",
+      "role": "弹性",
+      "position": "科创首板",
+      "stage": "容量回暖"
+     },
+     {
+      "code": "002579",
+      "name": "中京电子",
+      "role": "PCB",
+      "position": "硬件对照",
+      "stage": "容量回暖"
+     }
+    ],
+    "stage": "容量回暖"
+   },
+   {
+    "title": "消费与旧周期",
+    "stocks": [
+     {
+      "code": "000888",
+      "name": "峨眉山Ａ",
+      "role": "抱团",
+      "position": "逆势旅游",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002242",
+      "name": "九阳股份",
+      "role": "容量",
+      "position": "连续跌停",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002086",
+      "name": "东方海洋",
+      "role": "人气",
+      "position": "热度反证",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "000721",
+      "name": "西安饮食",
+      "role": "旧高度",
+      "position": "下降波段",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002548",
+      "name": "金新农",
+      "role": "农业",
+      "position": "旧周期对照",
+      "stage": "旧核退潮"
+     },
+     {
+      "code": "002696",
+      "name": "百洋股份",
+      "role": "食品",
+      "position": "分支对照",
+      "stage": "旧核退潮"
+     }
+    ],
+    "stage": "旧核退潮"
+   },
+   {
+    "title": "锂电与材料",
+    "stocks": [
+     {
+      "code": "300750",
+      "name": "宁德时代",
+      "role": "容量",
+      "position": "成交第三",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "603026",
+      "name": "石大胜华",
+      "role": "后排",
+      "position": "换手首板",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "600135",
+      "name": "乐凯胶片",
+      "role": "情绪",
+      "position": "一字首板",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "603906",
+      "name": "龙蟠科技",
+      "role": "中位",
+      "position": "晋级失败",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "600293",
+      "name": "三峡新材",
+      "role": "材料",
+      "position": "触板回落",
+      "stage": "轮动降温"
+     },
+     {
+      "code": "002045",
+      "name": "国光电器",
+      "role": "电子",
+      "position": "反核对照",
+      "stage": "轮动降温"
+     }
+    ],
+    "stage": "轮动降温"
+   }
+  ],
+  "plans": [
+   {
+    "code": "002212",
+    "name": "天融信",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-29",
+    "position": "补涨高度"
+   },
+   {
+    "code": "002268",
+    "name": "电科网安",
+    "theme": "量子与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-29",
+    "position": "趋势观察"
+   },
+   {
+    "code": "000837",
+    "name": "秦川机床",
+    "theme": "机器人与加工设备",
+    "entryDay": "",
+    "executionDay": "2026-12-29",
+    "position": "机器人候选"
+   }
+  ],
+  "planNotes": {
+   "length": 15,
+   "rows": [
+    {
+     "code": "002212",
+     "position": 3
+    },
+    {
+     "code": "002268",
+     "position": 6
+    },
+    {
+     "code": "000837",
+     "position": 9
+    }
+   ]
+  }
+ },
+ "2026-12-25": {
+  "day": "2026-12-25",
+  "url": "https://travelstocks.github.io/daily-trading-review/pages/2026-12-25.html#review-ladders",
+  "groups": [
+   {
+    "title": "量子科技与网络安全",
+    "stocks": [
+     {
+      "code": "002268",
+      "name": "电科网安",
+      "role": "龙头",
+      "position": "趋势总龙观察锚，回升未收复前高",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002104",
+      "name": "恒宝股份",
+      "role": "前排",
+      "position": "相对电科的补涨高度，三板非总龙",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002212",
+      "name": "天融信",
+      "role": "前排",
+      "position": "后起补涨候选，尚未越过恒宝",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "603232",
+      "name": "格尔软件",
+      "role": "前排",
+      "position": "前期高标修复，非新总龙",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002439",
+      "name": "启明星辰",
+      "role": "中军",
+      "position": "容量中军候选，六次开板有分歧",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "003029",
+      "name": "吉大正元",
+      "role": "弹性",
+      "position": "弹性跟随，未带动梯队",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002017",
+      "name": "东信和平",
+      "role": "前排",
+      "position": "前期补涨，二进三失败",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002467",
+      "name": "二六三",
+      "role": "后排",
+      "position": "趋势老核心，反抽未延续",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002368",
+      "name": "太极股份",
+      "role": "后排",
+      "position": "原中位，冲高后转弱",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "000555",
+      "name": "神州信息",
+      "role": "后排",
+      "position": "先涨老核心，回流掉队",
+      "stage": "高位震荡，内部轮动"
+     },
+     {
+      "code": "002583",
+      "name": "海能达",
+      "role": "退潮锚",
+      "position": "前补涨，三进四失败后再跌停",
+      "stage": "高位震荡，内部轮动"
+     }
+    ],
+    "stage": "高位震荡，内部轮动"
+   },
+   {
+    "title": "锂电池",
+    "stocks": [
+     {
+      "code": "600293",
+      "name": "三峡新材",
+      "role": "前排",
+      "position": "高度候选，重组与锂电难分",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "603906",
+      "name": "龙蟠科技",
+      "role": "中军",
+      "position": "容量中军候选，需看承接",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "002882",
+      "name": "金龙羽",
+      "role": "前排",
+      "position": "低位助攻，不独立定龙",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "300340",
+      "name": "科恒股份",
+      "role": "弹性",
+      "position": "弹性首板，非板块高度锚",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "600152",
+      "name": "维科技术",
+      "role": "后排",
+      "position": "交叉概念跟随，持续性待证",
+      "stage": "弱启动，持续性待证"
+     },
+     {
+      "code": "300750",
+      "name": "宁德时代",
+      "role": "容量",
+      "position": "权重容量对照，尚未确认同向启动",
+      "stage": "弱启动，持续性待证"
+     }
+    ],
+    "stage": "弱启动，持续性待证"
+   },
+   {
+    "title": "机器人与稀土",
+    "stocks": [
+     {
+      "code": "000573",
+      "name": "粤宏远A",
+      "role": "龙头",
+      "position": "机器人前龙参照，五板后震荡",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "002101",
+      "name": "广东鸿图",
+      "role": "前排",
+      "position": "对粤宏远A的补涨观察，四板独强",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "600579",
+      "name": "中化装备",
+      "role": "前排",
+      "position": "机器人低位补位，带动未证",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "002472",
+      "name": "双环传动",
+      "role": "中军",
+      "position": "机器人容量对照，回流未延续",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "000678",
+      "name": "襄阳轴承",
+      "role": "退潮锚",
+      "position": "机器人旧强股，收盘跌停",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "000795",
+      "name": "英洛华",
+      "role": "弹性",
+      "position": "磁材交叉趋势锚，冲板未封",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "600392",
+      "name": "盛和资源",
+      "role": "前排",
+      "position": "稀土首板，非机器人助攻",
+      "stage": "机器人退潮，稀土走强"
+     },
+     {
+      "code": "600111",
+      "name": "北方稀土",
+      "role": "中军",
+      "position": "稀土容量对照，反弹强于机器人",
+      "stage": "机器人退潮，稀土走强"
+     }
+    ],
+    "stage": "机器人退潮，稀土走强"
+   },
+   {
+    "title": "消费与旧科技周期",
+    "stocks": [
+     {
+      "code": "000888",
+      "name": "峨眉山A",
+      "role": "龙头",
+      "position": "消费反包趋势锚，冲板未封",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "000721",
+      "name": "西安饮食",
+      "role": "后排",
+      "position": "消费前高标，二次走弱",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "002086",
+      "name": "东方海洋",
+      "role": "退潮锚",
+      "position": "旧周期人气锚，反包后转弱",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "002242",
+      "name": "九阳股份",
+      "role": "退潮锚",
+      "position": "消费老龙，连续跌停",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "000158",
+      "name": "常山北明",
+      "role": "退潮锚",
+      "position": "华为旧龙，滞后补跌",
+      "stage": "消费与旧科技退潮"
+     },
+     {
+      "code": "600797",
+      "name": "浙大网新",
+      "role": "后排",
+      "position": "旧科技补涨，修复失败",
+      "stage": "消费与旧科技退潮"
+     }
+    ],
+    "stage": "消费与旧科技退潮"
+   }
+  ],
+  "plans": [
+   {
+    "code": "002268",
+    "name": "电科网安",
+    "theme": "量子科技与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "趋势锚",
+    "stage": "高位震荡"
+   },
+   {
+    "code": "002212",
+    "name": "天融信",
+    "theme": "量子科技与网络安全",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "二板候选",
+    "stage": "补涨"
+   },
+   {
+    "code": "600293",
+    "name": "三峡新材",
+    "theme": "锂电池",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "穿越候选",
+    "stage": "弱启动"
+   },
+   {
+    "code": "603906",
+    "name": "龙蟠科技",
+    "theme": "锂电池",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "中军",
+    "stage": "弱启动"
+   },
+   {
+    "code": "000795",
+    "name": "英洛华",
+    "theme": "机器人与稀土",
+    "entryDay": "",
+    "executionDay": "2026-12-28",
+    "position": "趋势候选",
+    "stage": "趋势待证"
+   },
+   {
+    "code": "000888",
+    "name": "峨眉山A",
+    "theme": "消费与旧科技周期",
+    "entryDay": "",
+    "executionDay": "2026-12-28"
+   }
+  ],
+  "planNotes": {
+   "length": 64,
+   "rows": [
+    {
+     "code": "002268",
+     "position": 3,
+     "stock": 2,
+     "stage": 1,
+     "theme": 0,
+     "themeName": "A 安全"
+    },
+    {
+     "code": "002212",
+     "position": 11,
+     "stock": 10,
+     "stage": 9,
+     "theme": 8,
+     "themeName": "A 安全"
+    },
+    {
+     "code": "600293",
+     "position": 19,
+     "stock": 18,
+     "stage": 17,
+     "theme": 16,
+     "themeName": "B 锂电"
+    },
+    {
+     "code": "603906",
+     "position": 27,
+     "stock": 26,
+     "stage": 25,
+     "theme": 24,
+     "themeName": "B 锂电"
+    },
+    {
+     "code": "000795",
+     "position": 51,
+     "stock": 50,
+     "stage": 49,
+     "theme": 48,
+     "themeName": "E 双属性"
+    }
+   ]
+  }
+ },
  "2026-12-24": {
   "day": "2026-12-24",
   "url": "https://travelstocks.github.io/daily-trading-review/pages/%E7%AB%A0%E7%9B%9F%E4%B8%BB%E5%BC%8F%E8%B6%85%E7%9F%AD%E5%85%A8%E6%99%AF%E5%A4%8D%E7%9B%98%EF%BC%882026.12.24%20%E5%91%A8%E5%9B%9B%EF%BC%89%2B12.25%E4%B8%AA%E8%82%A1%E6%9D%BF%E5%9D%97%E9%A2%84%E6%A1%88.html#review-ladders",
@@ -7101,30 +8359,75 @@ const REVIEW_HISTORY={
     "name": "广东鸿图",
     "theme": "机器人",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "唯一三板阶段候选",
+    "stage": "冷启动一阶段待验"
    },
    {
     "code": "000888",
     "name": "峨眉山A",
     "theme": "消费",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "口述趋势龙抱团候选",
+    "stage": "轮动"
    },
    {
     "code": "002017",
     "name": "东信和平",
     "theme": "量子科技",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "二板并列趋势核心",
+    "stage": "中修复"
    },
    {
     "code": "002368",
     "name": "太极股份",
     "theme": "量子科技",
     "entryDay": "",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "趋势核心非唯一",
+    "stage": "轮动修复"
    }
-  ]
+  ],
+  "planNotes": {
+   "length": 40,
+   "rows": [
+    {
+     "code": "002101",
+     "position": 3,
+     "stock": 2,
+     "stage": 1,
+     "theme": 0,
+     "themeName": "机器人"
+    },
+    {
+     "code": "000888",
+     "position": 13,
+     "stock": 12,
+     "stage": 11,
+     "theme": 10,
+     "themeName": "旅游消费"
+    },
+    {
+     "code": "002017",
+     "position": 23,
+     "stock": 22,
+     "stage": 21,
+     "theme": 20,
+     "themeName": "量子安全"
+    },
+    {
+     "code": "002368",
+     "position": 33,
+     "stock": 32,
+     "stage": 31,
+     "theme": 30,
+     "themeName": "量子安全"
+    }
+   ]
+  }
  },
  "2026-12-23": {
   "day": "2026-12-23",
@@ -7367,21 +8670,24 @@ const REVIEW_HISTORY={
     "name": "安记食品",
     "theme": "消费与文旅",
     "entryDay": "12/24 至 12/25 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "食品二板"
    },
    {
     "code": "000721",
     "name": "西安饮食",
     "theme": "消费与文旅",
     "entryDay": "12/24 至 12/25 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "老核心反抽"
    },
    {
     "code": "000888",
     "name": "峨眉山A",
     "theme": "消费与文旅",
     "entryDay": "12/24 至 12/25 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "旅游趋势"
    }
   ]
  },
@@ -7641,21 +8947,24 @@ const REVIEW_HISTORY={
     "name": "粤宏远A",
     "theme": "机器人",
     "entryDay": "12/23 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "四板一字"
    },
    {
     "code": "000796",
     "name": "凯撒旅业",
     "theme": "消费与旅游",
     "entryDay": "12/23 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "三板回封"
    },
    {
     "code": "002583",
     "name": "海能达",
     "theme": "量子安全",
     "entryDay": "12/23 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "三进四断板"
    }
   ]
  },
@@ -8050,14 +9359,16 @@ const REVIEW_HISTORY={
     "name": "海能达",
     "theme": "机器人",
     "entryDay": "12/21 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "一字二板"
    },
    {
     "code": "600376",
     "name": "首开股份",
     "theme": "机器人",
     "entryDay": "12/21 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "四进五未封"
    }
   ]
  },
@@ -8382,7 +9693,8 @@ const REVIEW_HISTORY={
     "name": "首开股份",
     "theme": "机器人",
     "entryDay": "12/18 研究观察",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "唯一四板"
    }
   ]
  },
@@ -8782,35 +10094,40 @@ const REVIEW_HISTORY={
     "name": "首开股份",
     "theme": "机器人",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "唯一三板"
    },
    {
     "code": "600719",
     "name": "大连热电",
     "theme": "电力及燃气",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "三板断板"
    },
    {
     "code": "002467",
     "name": "二六三",
     "theme": "AI安全",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "反包首板"
    },
    {
     "code": "600797",
     "name": "浙大网新",
     "theme": "华为与DeepSeek",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "低开修复"
    },
    {
     "code": "603370",
     "name": "华新精科",
     "theme": "机器人",
     "entryDay": "12/17 条件核验",
-    "executionDay": ""
+    "executionDay": "",
+    "position": "高位震荡"
    }
   ]
  }
@@ -9001,7 +10318,8 @@ const REVIEW_SEED={
       "entryDay": "12/22 研究观察",
       "executionDay": "2026-12-22",
       "failureAction": "平开或冲高回落直逼零轴，缺乏承接。取消预案。",
-      "nextStrategy": "前排孤强、容量转弱则降级；核心同步补跌撤销假设。预算与最大损失待核，不自动递补。"
+      "nextStrategy": "前排孤强、容量转弱则降级；核心同步补跌撤销假设。预算与最大损失待核，不自动递补。",
+      "position": "三板一字"
     },
     {
       "code": "002268",
@@ -9011,7 +10329,8 @@ const REVIEW_SEED={
       "entryDay": "12/22 研究观察",
       "executionDay": "2026-12-22",
       "failureAction": "开盘后持续放量下挫，反弹弱，量子多只核心同步走弱。取消预案。",
-      "nextStrategy": "前排孤强、容量转弱则降级；核心同步补跌撤销假设。预算与最大损失待核，不自动递补。"
+      "nextStrategy": "前排孤强、容量转弱则降级；核心同步补跌撤销假设。预算与最大损失待核，不自动递补。",
+      "position": "趋势核心"
     },
     {
       "code": "000573",
@@ -9021,7 +10340,8 @@ const REVIEW_SEED={
       "entryDay": "12/22 研究观察",
       "executionDay": "2026-12-22",
       "failureAction": "开板后持续下杀，机器人中位与容量股同步走弱。取消预案。",
-      "nextStrategy": "前排孤强、容量转弱则降级；核心同步补跌撤销假设。预算与最大损失待核，不自动递补。"
+      "nextStrategy": "前排孤强、容量转弱则降级；核心同步补跌撤销假设。预算与最大损失待核，不自动递补。",
+      "position": "三板一字"
     }
   ]
 };
@@ -9370,13 +10690,89 @@ const REVIEW_SEED={
           ((t>='0915' && t<='1130') || (t>='1300' && t<='1500'))) latest=t;
     return latest?latest.slice(0,2)+':'+latest.slice(2):'';
   }
+  const shortRoot='https://ds.duanxianxia.com/vendor/stockdata/';
+  const shortName='短线侠', eastName='东方财富';
+  const identity=name=>txt(name).normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+  const population=v=>typeof v==='number'||typeof v==='string'&&/^\d+$/.test(v)
+    ? Number.isSafeInteger(+v)&&+v>=0&&+v<=20000?+v:null : null;
+  function exchangeTime(day){
+    const now=new Date(Date.now()+28800000).toISOString();
+    return day<now.slice(0,10)?'15:00:00':now.slice(11,19)
+  }
+  function boardTime(raw,until){
+    const t=hms(raw);
+    return t&&t<=until&&((t>='09:25:00'&&t<='11:30:00')||(t>='13:00:00'&&t<='15:00:00'))?t:''
+  }
+  // The public PM file contains today's minute counts, not a stock list.
+  // Keep the two sides of the same minute together, ignore yesterday's
+  // last_now, and never attach a future minute to a real-time panel.
+  function marketCounts(data,day,until){
+    const {ZT:up,DT:down,SBJS:first,LBJS:multi}=data?.now||{};
+    if(data?.date!==day||!Array.isArray(up)||!Array.isArray(down)||
+       up.length!==down.length||up.length>257)return null;
+    for(let i=up.length-1;i>=10;i--){
+      // 09:15 .. 11:30 and 13:00 .. 15:00 inclusive (257 observations).
+      const min=i<136?555+i:780+i-136;
+      const stamp=String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');
+      if(stamp>until.slice(0,5))continue;
+      const z=population(up[i]),d=population(down[i]);
+      if(z===null||d===null)continue;
+      const f=population(first?.[i]),b=population(multi?.[i]);
+      return {day,source:shortName,stamp,up:z,down:d,first:f!==null&&f<=z&&(b===null||b+f===z)?f:null}
+    }
+    return null
+  }
+  // jjlive_dlimit includes non-sealed candidates and yesterday's losers.
+  // Only 09:25 orders explicitly labelled as today's limits are evidence.
+  // kdata[0] is the opening price. It says nothing about the current seal.
+  function openingLimits(data,day,until){
+    const n=population(data?.yzcount);
+    if(data?.date!==day||until<'09:25:00'||!Array.isArray(data.list)||n===null)return null;
+    const found=new Map();
+    for(const r of data.list){
+      if(!pos(r?.t25)||!/^跌停(?:首板|[1-9]\d*连?板)$/.test(txt(r.lbinfo)))continue;
+      if(!validCode(r.code)||!txt(r.name)||found.has(r.code)||!Array.isArray(r.kdata))return null;
+      const price=pos(r.kdata[0]),prev=pos(r.kdata[4]);
+      if(!price||price>=prev)return null;
+      found.set(r.code,{code:r.code,name:txt(r.name),day,source:shortName,time:'09:25:00',
+        price,tags:unique(Array.isArray(r.reason)?r.reason:[])})
+    }
+    return found.size===n?[...found.values()]:null
+  }
+  // Shared across background and manual pool updates. No watchlist is sent.
+  const summaries=new Map();
+  function summaryFile(file,day,once=false){
+    const start=Date.now(),prior=summaries.get(file);
+    if(prior?.day===day&&prior.next>start)return prior.task;
+    const entry={day,next:start+30000};
+    entry.task=read(shortRoot+file+'.json',2600).then(data=>{
+      if(once&&exchangeTime(day)>='09:31:00'&&openingLimits(data,day,exchangeTime(day)))entry.next=Infinity;
+      return data
+    }).catch(e=>{
+      if(e?.status===403||e?.status===429)entry.next=Date.now()+100000;
+      return null
+    });
+    summaries.set(file,entry);
+    return entry.task
+  }
+  function dailyBoard(live,current,weekday,hm){
+    if(live?.result!=='success'||!Array.isArray(live.list))return false;
+    try{dayKey(live.date)}catch{return false}
+    // A previous session is relevant over the weekend and before the open.
+    if(weekday&&hm>='09:25'&&live.date!==current)return false;
+    const seen=new Set();
+    for(const row of live.list){
+      if(!validCode(row?.code)||!txt(row.name)||seen.has(row.code))return false;
+      seen.add(row.code)
+    }
+    return true
+  }
   async function pools(onSeals) {
     const plates=soft(read('https://api.duanxianxia.com/vendor/stockdata/platelive_1.json',3800));
-    const live=await soft(read('https://ds.duanxianxia.com/vendor/stockdata/ztlive_all.json'));
+    const live=await soft(read(shortRoot+'ztlive_all.json'));
     const current=today(),weekday=new Date(current).getUTCDay()%6!==0;
-    const hm=new Date(Date.now()+28800000).toISOString().slice(11,16);
-    const ok=live?.result==='success'&&Array.isArray(live.list)&&
-       !(weekday&&hm>='09:30'&&hm<='15:05'&&live.date<current);
+    const hm=exchangeTime(current).slice(0,5);
+    const ok=dailyBoard(live,current,weekday,hm);
     const day=ok?live.date:current, warnings=[];
     if(!ok)warnings.push('短线侠触板明细暂缺，暂用东财同日股池');
     dayKey(day);
@@ -9385,31 +10781,52 @@ const REVIEW_SEED={
       return packet?.rows||null
     }):soft(east('DT',day));
     const tagReq=downReq.then(dt=>dt?soft(labels([...dt.keys()],day)):null);
-    const [zt,zb,dt,tags,plate]=await Promise.all([soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates]);
+    const [zt,zb,dt,tags,plate,pm,bid]=await Promise.all([
+      soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates,summaryFile('pmlive',day),
+      exchangeTime(day)>='09:25:00'?summaryFile('jjlive_dlimit',day,true):null]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
-    const stamp=plateStamp(plate,day);
+    const stamp=plateStamp(plate,day),until=exchangeTime(day);
+    const counts=marketCounts(pm,day,until),auctionDown=openingLimits(bid,day,until);
+    const opening=new Map((auctionDown||[]).map(r=>[r.code,r]));
+    const marketLimits=counts||auctionDown?{
+      day,source:shortName,up:null,down:null,first:null,stamp:'',...counts,auctionDown
+    }:null;
     if (!stamp) warnings.push('短线侠同日板块时标暂缺');
     if (!zt || !zb) warnings.push('东财部分涨停、炸板明细暂缺');
     if (!dt) warnings.push('东财跌停池暂缺');
     const up=new Map();
+    let rejected=0,extra=0;
     for (const row of ok?live.list:[]) {
-      const c=row?.code;
-      if (!validCode(c) || !txt(row.name)) throw Error('短线侠触板明细异常');
-      const sealed=!!(hms(row.etime)||count(row.lianban));
-      const e=(sealed?zt:zb)?.get(c);
+      const c=row.code,on=zt?.get(c),off=zb?.get(c),below=dt?.get(c);
+      const first=boardTime(row.ftime,until),last=boardTime(row.etime,until);
+      if(!first||row.etime&&(!last||last<first)||
+         [on,off,below].some(r=>r&&identity(r.n)!==identity(row.name))){
+        rejected++;continue
+      }
+      // lianban and bannum describe the ladder. A broken board can still
+      // say "首板". Require a dated seal, suppress contradictory open/DT
+      // states, and retain the first touch for the day's first-board test.
+      const sealed=!!last&&!off&&!below;
+      const e=sealed?on:off;
       const price=pos(row.price)||yuan(e?.p);
-      const names=unique([row.plate,...txt(row.concept).split('+')]);
+      if(!price||sealed&&num(row.zf)!==null&&num(row.zf)<=0){rejected++;continue}
+      const plate=txt(row.plate),reason=txt(row.ztyy);
+      const names=unique([plate,...txt(row.concept).split('+')]);
       up.set(c,{code:c,name:txt(row.name),tags:names.length?names:unique([e?.hybk]),
-        first:hms(row.ftime)||hms(e?.fbt),last:hms(row.etime)||hms(e?.lbt),sealed,
+        source:shortName,poolDay:day,plate,reason,industryOnly:!names.length,first,last:sealed?last:'',sealed,
         count:Math.max(count(row.zhaban),count(e?.zbc),sealed?0:1),
-        limit:sealed?price:yuan(e?.ztp),price,pct:num(row.zf)??num(e?.zdp),boards:count(row.lianban)||count(e?.lbc)});
+        limit:sealed?price:yuan(e?.ztp),price,pct:num(row.zf)??num(e?.zdp),
+        boards:sealed?count(row.lianban)||count(e?.lbc):0});
     }
-    let extra=0;
-    for (const [pool,sealed] of [[zt,true],[zb,false]]) for (const [code,e] of pool||[]) {
-      if (up.has(code)) continue;
-      const price=yuan(e.p);
-      up.set(code,{code,name:txt(e.n),tags:unique([e.hybk]),industryOnly:true,first:hms(e.fbt),last:hms(e.lbt),sealed,
-        count:Math.max(count(e.zbc),sealed?0:1),limit:sealed?price:yuan(e.ztp),price,pct:num(e.zdp),boards:count(e.lbc)});
+    if(rejected)warnings.push('短线侠 '+rejected+' 条时标或个股待核');
+    for (const [pool,sealed] of [[zb,false],[zt,true]]) for (const [code,e] of pool||[]) {
+      if (up.has(code)||sealed&&dt?.has(code)) continue;
+      const price=yuan(e.p),first=boardTime(e.fbt,until),last=sealed?boardTime(e.lbt,until):'';
+      if(!first||sealed&&(!last||last<first||!(num(e.zdp)>0)))continue;
+      up.set(code,{code,name:txt(e.n),tags:unique([e.hybk]),industryOnly:true,first,last,sealed,
+        source:eastName,poolDay:day,plate:'',reason:'',
+        count:Math.max(count(e.zbc),sealed?0:1),limit:sealed?price:yuan(e.ztp),price,pct:num(e.zdp),
+        boards:sealed?count(e.lbc):0});
       extra++;
     }
     if (extra) warnings.push('东财补充 '+extra+' 家触板股，按行业归类');
@@ -9418,13 +10835,20 @@ const REVIEW_SEED={
     if (plate?.date===day && Array.isArray(plate.plates)) for (const row of plate.plates)
       if (Array.isArray(row)) strength.set(clean(row[1]),Math.abs(num(row[2])||0));
     const weight=s=>strength.get(clean(s))??-1;
-    const down=dt?[...dt].map(([code,e])=>{
+    const down=dt?[...dt].flatMap(([code,e])=>{
+      const last=boardTime(e.lbt,until);
+      if(!last||!(num(e.zdp)<0)||!pos(e.fba)||e.m!==(code[0]==='6'?1:0))return [];
       const names=(tags?.get(code)||[]).slice().sort((a,b)=>weight(b)-weight(a));
-      return {code,name:txt(e.n),tags:names.length?names:unique([e.hybk]),last:hms(e.lbt),count:count(e.oc),
-        limit:yuan(e.p),price:yuan(e.p),pct:num(e.zdp)};
+      const bid=opening.get(code);
+      return [{code,name:txt(e.n),tags:names.length?names:unique([e.hybk]),last,count:count(e.oc),
+        source:eastName,poolDay:day,plate:'',reason:'',boards:count(e.days),
+        auctionDown:!!bid&&identity(bid.name)===identity(e.n)&&bid.price===yuan(e.p),
+        limit:yuan(e.p),price:yuan(e.p),pct:num(e.zdp)}];
     }):null;
+    if(down&&down.length!==dt.size)warnings.push('部分跌停价或时标待核');
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
-    return {day,stamp,up:[...up.values()],down,warnings};
+    const poolSources={up:ok?(extra?shortName+'、'+eastName:shortName):zt||zb?eastName:'',down:dt?eastName:''};
+    return {day,stamp,up:[...up.values()],down,warnings,poolSources,marketLimits};
   }
   window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool,floorRefreshAt};
 })();
@@ -9679,7 +11103,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
    let first=0,at='',how='';
    if(j!==1){
     const evidence=[],dated=j===0?row.first:row.last;
-    if(dated)evidence.push([eventIndex(dated),dated,j===0?'短线侠或东财首封':'东财末封']);
+    if(dated)evidence.push([eventIndex(dated),dated,j===0?(row.source||'短线侠或东财')+'首封':(row.source||'东财')+'末封']);
     const hit=data.raw.reduce((a,x)=>eq(x.price,limit)&&(!a||x.time<a.time)?x:a,null);
     // The down pool gives the LAST seal. An earlier floor in the same
     // cell matters. The up pool's dated first seal keeps its precedence.
@@ -9703,11 +11127,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  if(watch)for(const {title,stocks} of (extra.length?[...watch,{title:null,stocks:extra}]:watch)){
    const sets=[[],[],[],[]];
    if(title!==null)groups.set(title,sets);
-   for(const {code,name,role,core,positionRole,priority} of stocks){
+   for(const {code,name,role,core,positionRole,priority,rankLabel,planNote,detail} of stocks){
      if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
      if(!memberships.has(code))memberships.set(code,[]);
      const rows=memberships.get(code);
-     const r={...byCode.get(code),tags:[title],role,core,positionRole,priority,j:3,first:0,at:'',how:'复盘题材'};
+     const r={...byCode.get(code),tags:[title],role,core,positionRole,priority,rankLabel,planNote,detail,j:3,first:0,at:'',how:'复盘题材'};
      rows[3]=r;sets[3].push(r);
      // A watched name can reach its limit before the public pools catch up.
      // Only a dated observation can place a touch on the replay timeline.
@@ -9719,7 +11143,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(!hit)continue;
        rows[j]={...r,j,limit,first:hit.i,at:seconds(hit.time),how:hit.source,unknown:!num(r.p[end])}
      }
-     for(const j of [0,1,2])if(rows[j])sets[j].push({...rows[j],tags:[title],role})
+     for(const j of [0,1,2])if(rows[j])sets[j].push({...rows[j],tags:[title],role,rankLabel,planNote,detail})
    }
  }
  // Market view only. A newly known theme adds yesterday's winner from the open.
@@ -9906,7 +11330,7 @@ const Velocity=(()=>{
  const short=1,long=2,minTickMove=.02,epsilon=1e-9;
  const qualifies=(v,limit)=>v&&Math.abs(v.rate)+epsilon>=limit&&v.distance+epsilon>=minTickMove;
  function scan(row,line,clock,end,latest,first=0,archive){
-   const rates=[],events=[],samples=[],cursor={3:0,10:0,60:0};
+   const rates=[],events=[],samples=[],cursor={10:0,60:0};
    let lastTime=-Infinity,lastDirection=0,armed=true;
    const cutoff=Ten.toSec(latest);
    const tape=row.history&&row.raw?.length?row.raw:archive;
@@ -9927,18 +11351,17 @@ const Velocity=(()=>{
      while(k+1<samples.length&&samples[k].t+samples[k+1].t<2*target)k++;
      cursor[seconds]=k;
      const ref=samples[k];
-     if(!ref||seconds===3&&!ref.native||Math.abs(target-ref.t)>tolerance)return null;
+     if(!ref||Math.abs(target-ref.t)>tolerance)return null;
      return {span:t-ref.t,rate:Ten.pct(price,ref.price),distance:Math.abs(price-ref.price),from:ref.price}
    }
-   function observe(t,price,native,grid,slot){
+   function observe(t,price,grid,slot){
      if(!(price>0)||t<34200||t>54000||t>cutoff||t>41400&&t<46800)return;
      const previous=samples[samples.length-1];
      if(!previous||t-previous.t>65)armed=true;
      const fast=measure(t,price,10,4),minute=measure(t,price,60,5);
-     const instant=native?measure(t,price,3,1):null;
-     samples.push({t,price,native});
+     samples.push({t,price});
      const i=grid===clock?slot:Math.min(end,clock.index(Ten.hms(t),true));
-     rates[i]={instant,fast,minute,t};
+     rates[i]={fast,minute,t};
      if(i<first)return;
      const move=qualifies(fast,short)?fast:qualifies(minute,long)?minute:null;
      if(!move){
@@ -9967,14 +11390,14 @@ const Velocity=(()=>{
          k++;
          if(t<34200||t>41400&&t<46800||t>54000)continue;
          last=t;value=q.price??q[1];
-         observe(t,value,true,clock,i)
+         observe(t,value,clock,i)
        }
-       if(last>=0&&last<close&&!(last<=41400&&close>=46800))observe(close,value,true,clock,i)
+       if(last>=0&&last<close&&!(last<=41400&&close>=46800))observe(close,value,clock,i)
      }
    }else if(row.history){
      for(let i=0;i<=end;i++){
        if(i>clock.mid&&row.bucket?.[i]<46800)continue;
-       observe(clock.at(i),row.p[i],clock.step===3,clock,i)
+       observe(clock.at(i),row.p[i],clock,i)
      }
    }else{
      // Sample on the source clock first. A 10-second or minute display may
@@ -10003,27 +11426,24 @@ const Velocity=(()=>{
      });
      for(let i=0,n=grid.index(latest,true);i<=n;i++){
        const close=grid.at(i),offset=i<=grid.mid?i:i-grid.mid-1;
-       let t=close,price=frames?.[i],native=false;
-       if(price>0){
-         t-=delays?.[i]||0;native=grid===Three
-       }
+       let t=close,price=frames?.[i];
+       if(price>0)t-=delays?.[i]||0;
        const old=legacy[i];
-       if(old&&(!price||old.t>t)){t=old.t;price=old.price;native=false}
+       if(old&&(!price||old.t>t)){t=old.t;price=old.price}
        const cell=extra.get(i);
        if(!price&&!cell&&offset%perMinute===0)price=line.p?.[(i<=grid.mid?0:121)+offset/perMinute];
        if(tick>close-grid.step&&tick<=close&&tick<=cutoff&&tick>=34200&&(!price||tick>=t)){
-         native=native&&tick===t;
          t=tick;price=line.tick.price
        }
        if(cell){
          if(price>0)cell.set(t,cell.has(t)&&cell.get(t)!==price?null:price);
-         for(const [at,v] of [...cell].sort(([a],[b])=>a-b))if(v>0)observe(at,v,at!==t||!price||native,grid,i)
-       }else if(price>0)observe(t,price,native,grid,i)
+         for(const [at,v] of [...cell].sort(([a],[b])=>a-b))if(v>0)observe(at,v,grid,i)
+       }else if(price>0)observe(t,price,grid,i)
      }
      // A last poll at 14:59:58 shares a slot with the official closing quote.
      // Preserve the earlier observation, but finish the slot at its true close.
      if(cutoff>=54000&&line.p?.[241]>0&&samples[samples.length-1]?.t!==54000)
-       observe(54000,line.p[241],false,grid,grid.last)
+       observe(54000,line.p[241],grid,grid.last)
    }
    return {rates,events}
  }
@@ -10273,9 +11693,13 @@ const Discipline=(()=>{
    const row={...current,...value,lock:current.lock||value.lock||null};
    return write(key(day,title,archive),row)
  }
- function options(day,archive,active){
+ function options(day,archive,active,defaults,excluded){
    return {
-     read:title=>get(day,title,archive),
+     excluded,
+     read(title){
+       const pref=get(day,title,archive);
+       return pref.stage||!defaults?pref:{...pref,stage:defaults(title)}
+     },
      remember(title,lock){
        if(!archive&&!active)return;
        const settings=get(day,title,archive);
@@ -10289,7 +11713,59 @@ const Discipline=(()=>{
  return {roster,get,set,options}
 })();
 
-// Evaluate only the user's review roster. The 3-second clock remains the
+// Scope the vendor pools to the selected review theme before evaluating risk.
+// Never insert outside names into the membership map or the return series.
+const BoardScope=(()=>{
+ const clean=value=>String(value??'').trim().replace(/\s+/g,'').replace(/概念$/,'').toUpperCase();
+ const alias=new Map([['量子','量子科技'],['量子安全','量子科技'],['量子通信','量子科技'],
+   ['量子计算','量子科技'],['人形机器人','机器人'],['旅游','文旅'],['旅游酒店','文旅'],
+   ['半导体芯片','芯片'],['人工智能应用','AI应用']]);
+ const token=v=>alias.get(clean(v))||clean(v);
+ function match(title,row){
+   const names=new Set([title,...title.split(/[与和、+／/·]/)].map(token)
+     .filter(n=>n.length>=2&&!/^(?:其他|科技|其他科技|旧周期|对照|未分类)$/.test(n)));
+   const tags=Array.isArray(row.tags)?row.tags:[];
+   return [row.plate,...tags].find(v=>typeof v==='string'&&names.has(token(v)))
+ }
+ function dated(t){
+   return typeof t==='string'&&/^\d{2}:[0-5]\d:[0-5]\d$/.test(t)&&
+     (t>='09:25:00'&&t<='11:30:00'||t>='13:00:00'&&t<='15:00:00')
+ }
+ function external(title,rows,s,exclude=[]){
+   const skip=new Set([...exclude,...rows.map(r=>r.code),...(s.yest||[]).map(r=>r.code)]);
+   const prior=s.prevDay&&s.prevDay<s.day&&s.yest?.length;
+   const result=new Map();
+   for(const entry of s.up||[]){
+     const proof=entry.boardProof;
+     const r=entry.industryOnly&&entry.poolDay===s.day&&proof?.day===s.day?
+       {...entry,...proof,source:'短线侠',industryOnly:false}:entry;
+     if(skip.has(r.code)||/^(30|68)/.test(r.code)||!/^([06]\d|[48]\d|92)\d{4}$/.test(r.code)||!r.name||r.industryOnly||!dated(r.first))continue;
+     // Pre-source archives retain board tags from the dated market ledger.
+     // A single industry or a current concept list is never a match.
+     const legacy=!r.source&&!r.poolDay&&s.review?.day===s.prevDay&&Array.isArray(s.focus)&&r.tags?.length>1;
+     if(!legacy&&(r.poolDay!==s.day||r.source!=='短线侠'))continue;
+     if(r.boards>1||!(prior||r.boards===1&&!legacy&&r.sealed))continue;
+     const tag=match(title,r);
+     if(!tag)continue;
+     const saved=result.get(r.code);
+     if(!saved||r.first<saved.time)result.set(r.code,{code:r.code,name:r.name,time:r.first,tag,source:legacy?'同日档案':'短线侠'})
+   }
+   return [...result.values()].sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code))
+ }
+ function spread(rows,checks,limits,i,t){
+   const core=new Set(checks.filter(c=>c.known&&c.sealed).map(c=>c.code));
+   if(!core.size)return null;
+   const sealed=rows.filter(r=>Three.recent(r,i,t)&&limits.get(r.code)>0&&Three.eq(r.p[i],limits.get(r.code)));
+   if(sealed.length<2||!sealed.some(r=>core.has(r.code)))return null;
+   const leaders=sealed.filter(r=>core.has(r.code));
+   const others=sealed.filter(r=>!core.has(r.code));
+   return {focus:leaders[0].code,codes:sealed.map(r=>r.code),count:sealed.length,leaders:leaders.map(r=>r.name),
+     others:others.map(r=>r.name),reason:'核心 '+leaders.map(r=>r.name).join('、')+' 跌停'+
+       (others.length?' · 同跌停 '+others.map(r=>r.name).join('、'):' · 多核心同时封死')}
+ }
+ return {match,external,spread}
+})();
+// The 3-second clock remains the
 // source when the visible chart is coarser. No closing-board counts are used.
 const Cycle=(()=>{
  const cutoff=9*3600+45*60,hold=60;
@@ -10422,7 +11898,9 @@ const Cycle=(()=>{
  function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
    const yesterday=!!(s.prevDay&&s.prevDay<s.day&&market.hasYesterday);
-   const rear=rows.filter(r=>!ids.has(r.code)&&!market.memberships.get(r.code)?.[1]);
+   const outside=BoardScope.external(title,rows,s,options?.excluded?.(title));
+   const rear=rows.filter(r=>!ids.has(r.code)&&!market.memberships.get(r.code)?.[1]&&
+     !(market.memberships.get(r.code)?.[0]?.boards>1));
    const candidates=yesterday?rear.map(r=>{
      const l=s.lines[r.code]||{},up=market.memberships.get(r.code)?.[0];
      const first=seconds(up?.at),observed=seconds(l.upSeenAt);
@@ -10437,6 +11915,7 @@ const Cycle=(()=>{
    const monitors=cores.concat(rows.filter(r=>r.priority==='risk'&&r.core!==false&&!ids.has(r.code)));
    const track=monitors.map(r=>tracker(r,market,s));
    const limits=new Map(monitors.map(r=>[r.code,s.lines[r.code]?.down||market.memberships.get(r.code)?.[2]?.limit]));
+   const floorPrices=new Map(rows.map(r=>[r.code,s.lines[r.code]?.down||market.memberships.get(r.code)?.[2]?.limit]));
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
@@ -10448,7 +11927,7 @@ const Cycle=(()=>{
        if(e.observedOnly||e.source==='分钟价')indirectTouches.add(id);else indirectTouches.delete(id)
      }
    }
-   let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
+   let outsideSeen=[],absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
    const end=seconds(market.latest);
    for(let i=0;i<=market.end;i++){
      const t=Math.min(end,Three.at(i)),checks=track.map(fn=>fn(i,t));
@@ -10473,7 +11952,9 @@ const Cycle=(()=>{
        firsts=firsts.concat({name:x.r.name,code:x.r.code,time:stamp(x.at),dated:x.dated})
      }
      const ready=candidates.length>0&&covered===candidates.length;
-     if(firsts.length)absent=false;
+     while(outsideSeen.length<outside.length&&seconds(outside[outsideSeen.length].time)<=t)
+       outsideSeen=outsideSeen.concat(outside[outsideSeen.length]);
+     if(firsts.length||outsideSeen.length)absent=false;
      else if(t>=cutoff&&ready)absent=true;
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
@@ -10531,6 +12012,7 @@ const Cycle=(()=>{
          else retreat={...retreat,unknown}
        }
      }
+     const spread=active.length?BoardScope.spread(rows,checks,floorPrices,i,t):null;
      const quality=qualityAt(firsts,i,t);
      const relay=quality.sealed.length>0&&!quality.unknown.length&&!quality.warning&&
        firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
@@ -10542,20 +12024,22 @@ const Cycle=(()=>{
      const returning=!retreat&&level===0&&allKnown&&relay&&repaired.length>0&&!fading;
      const label=lock?'周期禁做':level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
        quality.allBroken?'后排全炸':quality.warning?'首板集体炸板':quality.unknown.length?'首板封板待核':
-       returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!ready?'首板待核':
-       relay?'首板接力':repaired.length?'核心修复':firsts.length?'后排首板':'观察中';
+       returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!outsideSeen.length&&!ready?'首板待核':
+       relay?'首板接力':repaired.length?'核心修复':firsts.length||outsideSeen.length?'后排首板':'观察中';
      const names=active.map(c=>c.name).join('、');
      const reason=[lock&&(lock.stage==='range'?'高位震荡':'退潮期')+' · '+lock.time+(lock.observedOnly?' 观测到 ':' ')+lock.name+
        '触跌停'+(lock.observedOnly?'（首触时刻待核）':'')+'，当日禁做，下一交易日重评',
-       names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
+       names&&names+'跌停未修复',absent&&'后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
-     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
+     const state={level,label,reason,rule,checks,absent,firsts,outside:outsideSeen,spread,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
      // Keep the trigger of a restriction separate from the chart cell.
      // Adding an affected stock later must not redate the restriction.
      if(level)state.riskStart=lock||(level===states[i-1]?.level?states[i-1].riskStart:null);
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
+     if(spread&&!states[i-1]?.spread)
+       note('跌停扩散',spread.reason,spread.focus,t,{severity:4,affected:spread.codes});
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
      if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,seconds(retreat.since),{severity:4});
@@ -10593,6 +12077,66 @@ const Cycle=(()=>{
    return {groups,events,state,latest:market.latest,native:{groups,state:(title,i)=>groups.get(title)?.states[i]}}
  }
  return {compile,scan,tracker,cutoff}
+})();
+
+// The same cursor drives the rail, the compact mobile control and the
+// evidence dialog. A final market total is never used to backfill a replay.
+const BoardPanel=(()=>{
+ function draw(){
+   $('limitScope').hidden=$('mobileLimits').hidden=!reviewMode;
+   if(!reviewMode){set('specialFocus','');return}
+   const state=cycle.state(theme,top),outside=state.outside,inside=state.firsts;
+   const clock=Model.seconds(timeLabel(top)),source=s.marketLimits?.day===s.day?s.marketLimits:null;
+   const aggregate=source&&/^\d\d:\d\d$/.test(source.stamp)&&Model.seconds(source.stamp)<=clock&&top===max?source:null;
+   const auction=source?.auctionDown?.filter(r=>r.day===s.day&&r.time<=clock&&
+     (cycle.groups.get(theme).monitors.some(c=>c.code===r.code)||BoardScope.match(theme,r)))||[];
+   const core=state.checks.filter(c=>c.sealed);
+   const group=compiled.groups.get(theme)[2].filter(visible);
+   const floor=group.filter(r=>atLimit(r,top,max)===true);
+   const total=outside.length+inside.length;
+   const ready=state.ready||total>0;
+   const seen=ready?total:'—';
+   const spread=state.spread;
+   const current=spread?'跌停扩散':core.length?'核心跌停':state.allKnown?'未见扩散':'核心待核';
+   const caption=spread?spread.reason:core.length?core.map(c=>c.name).join('、')+' 跌停':
+     state.checks.some(c=>c.risk)?(state.checks.some(c=>c.risk&&c.known)?'核心撬板 · 修复待核':'核心跌停未解除 · 待核'):state.allKnown?'未见核心跌停':'核心报价待核';
+   const line=(label,v,style='')=>'<span><small>'+label+'</small><b class="'+style+'">'+v+'</b></span>';
+   const extra=outside.map(x=>({...x,external:true}));
+   const list=[...extra,...inside].sort((a,b)=>b.time.localeCompare(a.time));
+   const first=item=>'<span class="poolName"><em class="'+(item.external?'ext':'')+'">'+(item.external?'名单外':'组内')+'</em>'+
+     '<b>'+esc(item.name)+'</b><time>'+esc(item.time.slice(0,5))+'</time></span>';
+   const down=state.allKnown||core.length?core.length:'—';
+   const count=n=>Number.isInteger(n)?n:'—';
+   const market=aggregate?'<span class="marketTotal"><span>短线侠 · 全市场</span><time>'+esc(aggregate.stamp)+'</time></span>'+
+     '<span class="marketNumbers">涨停 <b class="pos">'+count(aggregate.up)+'</b>首板 <b>'+count(aggregate.first)+'</b>跌停 <b class="neg">'+count(aggregate.down)+'</b></span>':'';
+   const hidden=source?.stamp&&clock<Model.seconds(source.stamp);
+   const feed=hidden?'回放至 '+clock.slice(0,5):historical?'同日收盘档案':s.poolSources?.up?'涨停 '+s.poolSources.up:'涨停池待核';
+   const noFirst=state.absent?'09:45 后未见后排首板':clock<'09:45:00'?'09:45 开始核查首板':!ready?'暂无完整首板证据':'尚未出现后排首板';
+   set('limitScope','<button id="poolDetail" aria-haspopup="dialog" aria-label="首板与跌停扩散，查看题材纪律">'+
+     '<span class="poolTop"><b>'+icon('pulse',15)+'涨跌停跟踪</b><small>当前题材 '+icon('right',12)+'</small></span>'+
+     '<span class="poolCounts">'+line('后排首板',seen,total?'pos':'')+line('名单外',outside.length||'0')+line('核心跌停',down,core.length?'neg':'')+'</span>'+
+     '<span class="poolRisk'+(spread||core.length?' hot':'')+'">'+esc(caption)+'</span>'+
+     (list.length?list.slice(0,3).map(first).join(''):'<span class="poolEmpty">'+noFirst+'</span>')+
+     (market||'<span class="poolFoot">'+esc(feed)+'</span>')+'</button>');
+   $('mobileLimits').textContent='名单外首板 '+outside.length+'　'+current+'　›';
+   if(!$('cycleDialog').open)return;
+   const item=x=>'<div class="cycleLine"><b>'+esc(x.name)+' <small>'+esc(x.code)+'</small></b><span>'+esc(x.tag)+' · '+esc(x.time)+' · '+esc(x.source)+'</span></div>';
+   const intro=spread?spread.reason:caption;
+   const desc=s.poolSources;
+   set('outsideBoards','<div class="poolProof"><h3>同题材名单外首板 · '+outside.length+'</h3>'+
+     (list.filter(r=>r.external).map(item).join('')||'<p>当前时点无可核记录</p>')+
+     '<p>计入 09:45 首板核查。首封后炸开仍保留记录。名单外个股不计入均线、同涨同跌或组内接力。</p>'+
+     '<h3>'+esc(current)+' · 组内跌停 '+floor.length+' 只</h3><p>'+esc(intro)+(floor.length?'　'+esc(floor.map(r=>r.name).join('、')):'')+'</p>'+
+     (auction.length?'<p>短线侠 09:25 竞价跌停　'+esc(auction.map(r=>r.name).join('、'))+'。盘中封板状态另行核对。</p>':'')+
+     '<p>涨停明细　'+esc(desc?.up||(historical?'同日档案':'待核'))+'　跌停明细　'+esc(desc?.down||(historical?'同日档案':'待核'))+
+     '　盘中价位由腾讯报价或同日成交核对。至少一只核心与另一只组内股同时跌停才提示扩散。</p></div>')
+ }
+ function init(){
+   for(const id of ['limitScope','mobileLimits'])$(id).onclick=()=>{
+     $('cycleBar').click();$('outsideBoards').scrollIntoView({block:'nearest'})
+   }
+ }
+ return {draw,init}
 })();
 
 // The personal interpretation stays separate from the observable two signals.
@@ -10650,7 +12194,14 @@ const CyclePanel=(()=>{
  }
  function draw(){
    const bar=$('cycleBar'),dialog=$('cycleDialog');
-   bar.hidden=!reviewMode;
+   bar.hidden=$('stageBadge').hidden=!reviewMode;
+   if(reviewMode){
+     const current=Watch.stage(theme);
+     $('stageBadge').textContent=current.label;
+     $('stageBadge').title=current.from+' · 点击核对或修改题材阶段';
+     $('stageBadge').dataset.risk=['range','fall'].includes(cycle.groups.get(theme)?.policy.stage)?'1':'0';
+     $('cycleStage').options[0].textContent='跟随复盘 · '+(Watch.originalStage(theme)||'阶段待核')
+   }
    $('phaseState').hidden=true;
    if(!reviewMode){if(dialog.open)dialog.close();return}
    if(active!==key())load();
@@ -10667,7 +12218,8 @@ const CyclePanel=(()=>{
      const names=st.lock||st.retreat?focus:phase?.leaders||focus;
      const kind=st.lock?'周期禁做':st.retreat?'集体退潮':weak?'重点股深水':phase?.kind||'重点跟踪';
      const pending=!st.lock&&(st.retreat?.unknown||phase?.unknown);
-     const note=st.lock?st.reason:st.retreat?st.retreat.reason:weak?
+     const note=st.lock?st.reason+(st.retreat?' · 集体退潮'+(st.retreat.unknown?'待核':'')+' · '+st.retreat.reason:''):
+       st.retreat?st.retreat.reason:weak?
        weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
@@ -10693,9 +12245,10 @@ const CyclePanel=(()=>{
      fixed.some(c=>c.known&&!c.above)?'修复后回落':
      !checks.length?'未指定':!st.allKnown?'待核':fixed.length?fixed.length+' 已修复':'未见跌停';
    const early=Three.toSec(timeLabel(top))<35100;
-   const rear=firsts.length?firsts.length+' 只'+(st.relay?' · 接力':''):absent?'未见'+(ready?'':' · 待复核'):
+   const touched=firsts.length+st.outside.length;
+   const rear=touched?touched+' 只'+(st.outside.length?' · 外 '+st.outside.length:'')+(st.relay?' · 接力':''):absent?'未见'+(ready?'':' · 待复核'):
      early?'09:45 核查':'待核';
-   const board=firsts.length?' · 在封 '+q.sealed.length+' / 炸开 '+q.broken.length+
+   const board=firsts.length?' · 组内在封 '+q.sealed.length+' / 炸开 '+q.broken.length+
      (q.resealed.length?' · 回封 '+q.resealed.length:'')+(q.unknown.length?' · 待核 '+q.unknown.length:''):'';
    const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
    const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
@@ -10713,13 +12266,14 @@ const CyclePanel=(()=>{
      pressure.map(r=>'<span class="cycleReminder">'+r.kind+(r.peer?' → '+esc(r.peer):'')+(r.unknown?' · 待核':'')+'</span>').join('')+
      (reminder?'<span class="cycleReminder">'+esc(reminder)+'</span>':'')+'<small>题材纪律 '+icon('right',13)+'</small>');
    if(!dialog.open)return;
+   BoardPanel.draw();
    $('cycleTitle').textContent=theme+' · 题材纪律';
    const where=s.day+'　'+timeLabel(top)+(historical||seek!=null?' 回放':'');
    $('cycleDecision').dataset.level=level;
-   set('cycleDecision','<strong>'+decision+'</strong><span>'+where+'</span><div>'+esc(st.reason||'依据当前复盘组监测，未覆盖题材外其他个股。')+'</div>');
+   set('cycleDecision','<strong>'+decision+'</strong><span>'+where+'</span><div>'+esc(st.reason||'同题材名单外首板单列。风险与共振按组内实时价格核对。')+'</div>');
    const item=(name,status,cls='')=>'<div class="cycleLine"><b>'+esc(name)+'</b><span class="'+cls+'">'+esc(status)+'</span></div>';
    set('cycleChecks',checks.map(c=>item(c.name,c.risk?(!c.known?'未修复 · 待报价':c.sealed?'跌停未撬':c.holding?'修复计时 '+c.elapsed+' / 60 秒':'撬板 · 未达 1 个百分点'):!c.known?'待核':c.repaired?(c.above?'已修复':'修复后回落'):'未见跌停',c.risk||c.repaired&&!c.above?'warn':'')).join('')||'请在管理个股中指定核心');
-   const hint=!g.yesterday?'等待昨封名单':!g.rear.length?'没有可核实的新首板候选':
+   const hint=st.outside.length?'组内暂未见首板 · 名单外已核实 '+st.outside.length+' 只':!g.yesterday?'等待昨封名单':!g.rear.length?'没有可核实的新首板候选':
      '可核 '+st.covered+' / '+g.rear.length+' 只 · '+rear;
    const rate=n=>n==null?'—':Number(n.toFixed(1))+'%';
    const label=f=>q.unknown.includes(f)?'待核':q.broken.includes(f)?'炸开':q.resealed.includes(f)?'已回封':'在封';
@@ -10739,6 +12293,7 @@ const CyclePanel=(()=>{
  function init(){
    const dialog=$('cycleDialog');
    $('cycleBar').onclick=()=>{stop();dialog.showModal();draw();dialog.scrollTop=0};
+   $('stageBadge').onclick=()=>{$('cycleBar').click();$('cycleStage').focus()};
    $('cycleManage').onclick=()=>{dialog.close();$('manage').click()};
    $('closeCycle').onclick=()=>dialog.close();
    $('cycleStage').onchange=$('cycleRival').onchange=$('priorSplit').onchange=change;
@@ -11015,8 +12570,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const by=new Map(existing.map(r=>[r.code,r]));
    for(const r of rows||[]){
      const old=by.get(r.code);
-     const obj={...old,...r,first:old?.first||r.first,observed:old?.observed||now,
+     const obj={...old,...r,first:old?.first&&(!r.first||old.first<r.first)?old.first:r.first,observed:old?.observed||now,
       tags:!r.tags?.length||r.industryOnly&&old?.tags?.length||j===2&&old?.tags?.length>r.tags.length?old?.tags||[]:r.tags};
+     // A transient industry-only fallback must not erase a confirmed
+     // same-day classification or attach it to a different stock.
+     if(j===0&&r.industryOnly&&old?.source==='短线侠'&&!old.industryOnly&&
+        old.poolDay===s.day&&r.poolDay===s.day&&old.name===r.name){
+       Object.assign(obj,{boardProof:{day:s.day,tags:old.tags,plate:old.plate,first:old.first}})
+     }
      if(j===2){obj.opened=false;obj.unknown=false}
      if(!old&&j===0&&r.sealed===false&&clock().active&&s.day===clock().day)obj.firstOpen=now;
      if(!old&&alert){
@@ -12960,6 +14521,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(p.down==null)errors.push('跌停池暂缺');
        if(p.stamp&&p.stamp>s.stamp&&p.stamp<='15:00'&&(!fresh||p.stamp<=clock().hm))s.stamp=p.stamp;
        s.poolStamp=p.stamp||'';
+       s.poolSources=p.poolSources||null;
+       s.marketLimits=p.marketLimits?.day===p.day?p.marketLimits:null;
        if(fresh&&p.stamp&&index(n.hm)-index(p.stamp)>3)errors.push('短线侠时标滞后');
        network=true;slow=Date.now();
      }
@@ -13531,15 +15094,18 @@ const ReviewSource = (() => {
   const BASE = 'https://travelstocks.github.io/daily-trading-review/';
   const fail = message => { throw new Error('复盘读取失败：' + message); };
   const clean = s => typeof s === 'string' && s.trim().length > 0 && s.length <= 160 && !/[<>\u0000-\u001f\ufffd]/.test(s);
+  const optional = s => s === undefined || s === '' || clean(s);
+  const label = value => clean(value) && !/^(?:待填|待核|待定|未填写|[-—]+)$/.test(value.trim()) ? value.trim() : '';
   const dayOK = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;
   const today = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10);
   const validStock = s => typeof s.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(s.code) &&
-    clean(s.name) && clean(s.role);
-  const validGroup = g => clean(g.title) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
+    clean(s.name) && clean(s.role) && optional(s.position) && optional(s.stage);
+  const validGroup = g => clean(g.title) && optional(g.stage) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
     g.stocks.length <= 500 && new Set(g.stocks.map(s=>s.code)).size === g.stocks.length &&
     g.stocks.every(validStock);
   const holdingFields = ['theme','positionSize','position','nextOpen','nextIntraday','nextStrategy','themeNext','stopLoss'];
   const holdingKey = day => 'a-share-holding-plan-' + day + '-v1';
+  const notesKey = day => 'recap:' + day + ':plan-notes-v1';
   function normalizeHoldings(rows, day, names) {
     if (!Array.isArray(rows) || rows.length > 500) return [];
     const seen = new Set(), result = [];
@@ -13596,23 +15162,97 @@ const ReviewSource = (() => {
         if (dayOK(candidate)) executionDay = candidate;
       } else if (dayOK(row.executionDay)) executionDay = row.executionDay;
       return [{code,name,type:safe('type'),theme:safe('theme'),entryDay,executionDay,
+        position:label(row.position),role:label(row.role),stage:label(row.stage),
         failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy')}];
     });
   }
   function plans(source, names = {}) {
     if (!source || !dayOK(source.day)) return [];
+    const defaults = normalizePlans(source.plans,source.day,names);
+    try {
+      // Recent reports save a flat array of edits across the whole document.
+      // Overlay only the labelled cells of the original dated plan. Never
+      // attach private drafts to the publication cache, history or exports.
+      if (source.planNotes) {
+        const values = JSON.parse(localStorage.getItem(notesKey(source.day)));
+        if (Array.isArray(values) && validNotes(source) && values.length === source.planNotes.length &&
+            values.every(v=>typeof v==='string')) {
+          for (const row of source.planNotes.rows) {
+            const plan = defaults.find(p=>p.code===row.code);
+            if (!plan) continue;
+            const changed = row.stock !== undefined && !isOwner(values[row.stock],plan) ||
+              row.theme !== undefined && values[row.theme].trim() !== row.themeName;
+            for (const key of ['position','stage']) if (row[key] !== undefined)
+              plan[key] = changed ? '' : label(values[row[key]]);
+          }
+          return defaults;
+        }
+      }
+    } catch {}
     try {
       const raw = localStorage.getItem('a-share-operation-plan-' + source.day + '-v2');
       if (raw !== null) {
         const rows = JSON.parse(raw);
         if (Array.isArray(rows)) {
-          const defaults = normalizePlans(source.plans,source.day,names);
           const dates = [...new Set(defaults.map(p=>p.executionDay).filter(Boolean))];
           return normalizePlans(rows,source.day,names).map(p=>({...p,executionDay:p.executionDay || defaults.find(d=>d.code===p.code)?.executionDay || (dates.length===1?dates[0]:'')}));
         }
       }
     } catch {}
-    return normalizePlans(source.plans,source.day,names);
+    return defaults;
+  }
+  function validNotes(source) {
+    const layout = source.planNotes;
+    if (!layout) return layout === undefined;
+    const index = i => Number.isInteger(i) && i >= 0 && i < layout.length;
+    return Number.isInteger(layout.length) && layout.length > 0 && layout.length <= 5000 &&
+      Array.isArray(layout.rows) && layout.rows.length <= source.plans.length &&
+      new Set(layout.rows.map(r=>r.code)).size === layout.rows.length &&
+      layout.rows.every(r=>source.plans.some(p=>p.code===r.code) && index(r.position) &&
+        (r.stock === undefined || index(r.stock)) && (r.stage === undefined || index(r.stage)) &&
+        (r.theme === undefined || index(r.theme) && clean(r.themeName)));
+  }
+  function isOwner(value, plan) {
+    // Some reports prefix the stock name with a plan letter, e.g. A 电科网安.
+    const canonical = value => value.normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+    const actual = canonical(value.trim().replace(/^[A-Z]\s+/i,''));
+    const name = canonical(plan.name);
+    return actual === name || actual === plan.code || actual === name+plan.code || actual === name+'('+plan.code+')';
+  }
+  function planTable(doc, plans) {
+    const edits = new Map([...doc.querySelectorAll('[contenteditable]')].map((el,i)=>[el,i]));
+    if (!edits.size || edits.size > 5000 || !plans.length) return;
+    const rows = new Map();
+    for (const el of edits.keys()) {
+      if (!['定位','地位','个股地位'].includes(el.dataset.key)) continue;
+      const tr = el.closest('tr');
+      if (!tr) continue;
+      const owner = tr.querySelector('[data-key="标的"],[data-key="个股"],[data-key="观察顺序"]');
+      if (!owner) continue;
+      const matches = plans.filter(p=>isOwner(owner.textContent,p));
+      if (matches.length !== 1) continue;
+      const {code} = matches[0];
+      // If a stock occurs in multiple plan rows, do not guess which one wins.
+      if (rows.has(code)) { rows.set(code,null); continue; }
+      const stage = tr.querySelector('[data-key="阶段"],[data-key="题材阶段"]');
+      const theme = tr.querySelector('[data-key="题材"]');
+      const row = {code,position:edits.get(el)};
+      if (edits.has(owner)) row.stock = edits.get(owner);
+      if (edits.has(stage)) row.stage = edits.get(stage);
+      if (edits.has(theme) && clean(theme.textContent)) {
+        row.theme = edits.get(theme); row.themeName = theme.textContent.trim();
+      }
+      rows.set(code,row);
+    }
+    const linked = [...rows.values()].filter(Boolean);
+    if (!linked.length) return;
+    const fields = [...edits.keys()];
+    for (const row of linked) {
+      const plan = plans.find(p=>p.code===row.code);
+      for (const key of ['position','stage']) if (row[key] !== undefined)
+        plan[key] = label(fields[row[key]].textContent);
+    }
+    return {length:fields.length,rows:linked};
   }
   function valid(d) {
     try {
@@ -13627,10 +15267,10 @@ const ReviewSource = (() => {
           new Set(d.holdings.map(p=>p.code)).size === d.holdings.length && d.holdings.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
             holdingFields.every(k=>typeof p[k] === 'string' && p[k].length <= 4000))) &&
-        (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
+        validNotes(d) && (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
           new Set(d.plans.map(p=>p.code)).size === d.plans.length && d.plans.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
-            ['type','theme','entryDay','failureAction','nextStrategy'].every(k=>p[k] === undefined || p[k] === '' || clean(p[k])) &&
+            ['type','theme','entryDay','failureAction','nextStrategy','position','role','stage'].every(k=>optional(p[k])) &&
             (p.executionDay === '' || dayOK(p.executionDay))));
     } catch { return false; }
   }
@@ -13664,20 +15304,31 @@ const ReviewSource = (() => {
       const table = el.querySelector('table');
       if (!table) fail('分组表格缺失：' + title);
       const heads = [...table.querySelectorAll('thead th')].map(text);
-      const roleIndex = heads.findIndex(h=>/^(角色|定位|地位)$/.test(h));
-      const stockIndex = heads.findIndex(h=>/^(核心标的|标的|个股|股票|名称与代码|股票名称及代码)$/.test(h));
+      const column = pattern => {
+        if (heads.filter(h=>pattern.test(h)).length > 1) fail('分组表头重复：' + title);
+        return heads.findIndex(h=>pattern.test(h));
+      };
+      const positionIndex = column(/^(个股地位|地位|定位)$/);
+      const roleIndex = heads.includes('角色') ? column(/^角色$/) : positionIndex;
+      const stageIndex = column(/^(题材阶段|阶段)$/);
+      const stockIndex = column(/^(核心标的|标的|个股|股票|名称与代码|股票名称及代码)$/);
       if (roleIndex < 0 || stockIndex < 0) fail('分组表头发生变化：' + title);
       const seen = new Set(); const stocks = [];
       for (const row of table.querySelectorAll('tbody tr')) {
         const cells = row.querySelectorAll('td');
+        if (cells.length !== heads.length) fail('梯队数据列不完整：' + title);
         const raw = text(cells[stockIndex]);
         const match = raw.match(/^(.+?)\s*[（(]?\s*(\d{6})\s*[）)]?$/);
         if (!match) fail('股票名称或代码缺失：' + title);
         const stock = {code:match[2],name:match[1].trim(),role:text(cells[roleIndex])};
+        const position = label(text(cells[positionIndex])), stage = label(text(cells[stageIndex]));
+        if (position) stock.position = position;
+        if (stage) stock.stage = stage;
         if (!clean(stock.name) || !clean(stock.role)) fail('股票数据异常：' + title);
         if (!seen.has(stock.code)) { seen.add(stock.code); stocks.push(stock); }
       }
-      return {title,stocks};
+      const stage = stocks[0]?.stage;
+      return stage && stocks.every(r=>r.stage===stage) ? {title,stocks,stage} : {title,stocks};
     });
     const summary = text(roots[0].querySelector('h2,h3'));
     const total = summary.match(/(\d+)\s*组/), unique = summary.match(/(\d+)\s*只个股/);
@@ -13700,6 +15351,8 @@ const ReviewSource = (() => {
     const data = {day,url,groups,plans:normalizePlans(defaults('[data-plan-defaults]'),day,names),
       holdingDay:dayOK(target) && target>day ? target : '',
       holdings:normalizeHoldings(defaults('[data-holding-defaults]'),day,{...STOCK_NAMES,...names})};
+    const notes = planTable(doc,data.plans);
+    if (notes) data.planNotes = notes;
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
@@ -13716,7 +15369,7 @@ const ReviewSource = (() => {
     const url = BASE + path.split('/').map(encodeURIComponent).join('/') + '#review-ladders';
     return parse(await read(url.split('#')[0]),row.date_iso,url);
   }
-  return Object.freeze({latest,valid,plans,holdings,holdingKey});
+  return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey});
 })();
 
 // The published ladder and private per-theme edits have different lifetimes.
@@ -13727,7 +15380,10 @@ const Watch = (()=>{
  function read(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}}
  function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}
  const cached=read(cacheKey);
- let source=ReviewSource.valid(cached)&&(cached.day>REVIEW_SEED.day||cached.day===REVIEW_SEED.day&&cached.plans)?cached:REVIEW_SEED;
+ const localDay=new Date(Date.now()+28800000).toISOString().slice(0,10);
+ const fallback=Object.values(REVIEW_HISTORY).reduce((best,next)=>
+   next.day>best.day&&next.day<localDay&&ReviewSource.valid(next)?next:best,REVIEW_SEED);
+ let source=ReviewSource.valid(cached)&&(cached.day>fallback.day||cached.day===fallback.day&&cached.plans)?cached:fallback;
  // Keep the full publication and personal edits intact. Filter before compiling
  // the review universe so hidden stocks cannot affect breadth, events or exports.
  const eligible=r=>!/^(30|68)/.test(r.code);
@@ -13740,30 +15396,96 @@ const Watch = (()=>{
  for(const e of [].concat(read(k)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
-   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&[true,false,'lead','catch'].includes(b)));
+   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&[true,false,'lead','catch','front','capacity','middle','rear'].includes(b)));
    edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c)),core})
  }
  }
  loadEdits(editKey);
- const published=()=>Discipline.roster(source.groups,STOCK_NAMES);
+ // Preserve the complete publication for later dates and user edits. Only
+ // the first four ladders are subscribed. A direct replay link may also
+ // select one named basket outside that list, never all remaining baskets.
+ let focusCode=new URL(location.href).searchParams.get('focus')||'';
+ function published(){
+   const names=source.groups.slice(0,4),titles=new Set(names.map(g=>g.title));
+   const ordered=Discipline.roster(names,STOCK_NAMES);
+   const shown=ordered.filter(g=>titles.has(g.title));
+   if(!shown.length)return ordered;
+   if(focusCode){
+     const all=Discipline.roster(source.groups,STOCK_NAMES);
+     const has=r=>r.code===focusCode;
+     const match=all.find(g=>g.stocks.some(r=>r.priority&&has(r)))||all.find(g=>g.stocks.some(has));
+     if(match&&!titles.has(match.title))shown.push({...match,special:true})
+   }
+   return shown
+ }
  const original=title=>published().find(g=>g.title===title).stocks.filter(eligible);
  const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[],core:{}};
- function members(title){
+ const manual={lead:'总龙',catch:'补涨龙',front:'前排',capacity:'容量',middle:'中位',rear:'后排',true:'核心',false:'跟随'};
+ const stages={rise:'主升期',range:'高位震荡',shock:'强制退潮',fall:'退潮期',start:'启动期',split:'分歧期',back:'回流期',repair:'修复期'};
+ function originalStage(title){
+   return source.groups.find(g=>g.title===title)?.stage||''
+ }
+ function stage(title){
+   const own=Discipline.get(s.day,title,!!historical).stage;
+   const label=stages[own]||originalStage(title);
+   return {label:label||'阶段待核',from:stages[own]?'手动标注':label?'复盘标注':'未标注',manual:!!stages[own]}
+ }
+ // Only explicit cycle stages can trigger a day lock. Descriptions such
+ // as "分歧中修复" and "退潮后回流" remain labels, never inferred locks.
+ function policy(title,day,prevDay){
+   if(!source.day||source.day!==prevDay||source.day>=day)return '';
+   const name=originalStage(title).replace(/^高位震荡[，,]内部轮动$/,'高位震荡');
+   return ({'主升':'rise','主升期':'rise','高位震荡':'range','高位震荡期':'range','退潮':'fall','退潮期':'fall','主升期 · 外力强制退潮':'shock'})[name]||''
+ }
+ function position(r){
+   if(!r)return '';
+   const v=r.position||r.role||'';
+   return v&&v.length<=12&&!/^(?:待填|待定|未填|—|-)$/.test(v)?v:''
+ }
+ function classify(r,setting,plan){
+   if(Object.hasOwn(manual,setting))return manual[setting];
+   const role=r.role||'';
+   if(/^(?:龙头|前排|容量|中军|核心|中位|后排|旧龙|总龙|补涨龙|情绪|跟随|弹性|趋势|助攻|高位|人气)$/.test(role))return role;
+   if(/前轮|旧龙|旧核心|昔日/.test(role))return '旧核心';
+   if(/非核心|后排/.test(role))return '后排';
+   if(/补涨龙/.test(role))return '补涨龙';
+   if(/总龙/.test(role))return '总龙';
+   if(/龙头|领涨|空间龙/.test(role))return '龙头';
+   if(/容量/.test(role))return /核心/.test(role)?'容量核心':'容量';
+   if(/中军|核心|前排|中位|助攻/.test(role))return role.match(/中军|核心|前排|中位|助攻/)[0];
+   if(role==='重点跟踪'&&r.priority)return r.priority==='leader'?'重点核心':'重点风控';
+   if(role&&role.length<=6&&!/手动添加|待填|未填/.test(role))return role;
+   return position(plan)||'待标注'
+ }
+ function members(title,list=plans()){
    const {add,hide,core}=changes(title);
    const rows=new Map(original(title).map(r=>[r.code,r]));
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
    return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>{
-     const role=core[r.code];
-     return {...r,core:typeof role==='string'?true:role,positionRole:typeof role==='string'?role:null,
-       priority:role===false?null:r.priority}
+     const setting=core[r.code];
+     const plan=list.find(p=>p.code===r.code&&(!p.theme||key(p.theme)===key(title)));
+     const rankLabel=classify(r,setting,plan);
+     const planNote=position(plan);
+     const detail=[setting!=null?'手动 · '+rankLabel:'',planNote?'计划 · '+planNote:'',r.role&&'梯队 · '+r.role,r.position].filter(Boolean).join('　');
+     const monitor=setting==='capacity'?undefined:typeof setting==='string'?!['middle','rear'].includes(setting):setting;
+     return {...r,rankLabel,planNote,detail,setting,core:monitor,positionRole:['lead','catch'].includes(setting)?setting:null,
+       priority:monitor===false?null:r.priority}
    })
  }
- const groups=()=>published().map(({title})=>({title,stocks:members(title)}));
+ function groups(){
+   const list=plans();
+   return published().map(({title,special})=>({title,special,stocks:members(title,list)}))
+ }
+ function planRole(p){
+   const baskets=watchGroups||[];
+   const row=(baskets.find(g=>g.title===p.theme)||baskets.find(g=>g.stocks.some(r=>r.code===p.code)))?.stocks.find(r=>r.code===p.code);
+   return position(p)||(row?.setting!=null?manual[row.setting]:row?.rankLabel)||'待标注'
+ }
  function edit(title,action,stock){
    const e=changes(title);
    if(action==='reset')edits.delete(e.id);
    else if(action==='core'){
-     if(typeof stock.core==='string')for(const c of Object.keys(e.core))if(e.core[c]===stock.core)delete e.core[c];
+     if(['lead','catch'].includes(stock.core))for(const c of Object.keys(e.core))if(e.core[c]===stock.core)delete e.core[c];
      if(stock.core==null)delete e.core[stock.code];else e.core[stock.code]=stock.core;
      if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
    }else{
@@ -13790,6 +15512,7 @@ const Watch = (()=>{
  }
  function useArchive(record){
    const ticket=++archiveTicket;
+   focusCode=record?.focus||'';
    const day=record?.session?.prevDay;
    archiveDay=record?.session.day||'';
    loadEdits(archiveDay?editKey+'.archive.'+archiveDay:editKey);
@@ -13801,7 +15524,14 @@ const Watch = (()=>{
    const show=r=>{
      // Supplement an exact-day public ladder with same-day plans only. Never
      // score an older archive with a newer day's themes while fetching it.
-     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups}:
+     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups.map(g=>{
+       const same=r?.groups.find(x=>x.title===g.title);
+       if(!same)return g;
+       return {...g,stage:g.stage||same.stage,stocks:g.stocks.map(x=>{
+         const old=same.stocks.find(y=>y.code===x.code);
+         return old?{...x,position:x.position||old.position,stage:x.stage||old.stage}:x
+       })}
+     })}:
        r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
      const label=r||fixed?'前日复盘':'名单待核';
      const detail=label+' '+source.day+(r||fixed?'':'，只显示固定观察组');
@@ -13835,7 +15565,7 @@ const Watch = (()=>{
      if(changed){
        if(reviewMode&&!published().some(g=>g.title===theme))theme=next.groups[0].title;
        updateWatch();if(s)rebuild(s);
-       if(reviewMode)toast('已同步 '+next.day+' 复盘 · '+next.groups.length+' 个题材')
+       if(reviewMode)toast('已同步 '+next.day+' 复盘 · '+Math.min(4,next.groups.length)+' 个题材')
      }
    }catch(err){
      busy=false;if(archiveDay){checked=0;return}
@@ -13845,12 +15575,19 @@ const Watch = (()=>{
  }
  function railRows(q){
    const rows=[],quick=[],codes=new Set();
+   let shown=0,special='';
    for(const [title,sets] of compiled.groups){
      const stocks=sets[3],match=q&&stocks.find(r=>(r.name+r.code).toLowerCase().includes(q));
+     if(watchGroups.find(g=>g.title===title)?.special){
+       special='<button class="directFocus" data-theme="'+esc(title)+'" aria-pressed="'+(theme===title)+'">指定回看 · '+esc(title)+'</button>';
+       continue
+     }
+     shown++;
      stocks.forEach(r=>codes.add(r.code));
      const {avg,n,same:{a,b,c},flag}=timeline.breadth(stocks,top,max);
      const selected=theme===title;
      const attrs='data-theme="'+esc(title)+'" aria-pressed="'+selected+'"';
+     const period=stage(title);
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
      if(q&&!title.toLowerCase().includes(q)&&!match)continue;
@@ -13865,13 +15602,14 @@ const Watch = (()=>{
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
-       '<span><strong>'+esc(title)+'</strong>'+value+'</span>'+
+       '<span><i class="themeIndex">'+String(shown).padStart(2,'0')+'</i><strong>'+esc(title)+'</strong>'+value+'</span>'+
+       '<span class="ladderPhase"><em>'+esc(period.label)+'</em><small>'+stocks.length+' 只</small></span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><small>'+stocks.length+' 只</small><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
-   set('quickThemes',quick.join(''));set('market','');
+   set('quickThemes',quick.join(''));set('market','');set('specialFocus',special);
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
-   $('numTheme').textContent=compiled.groups.size+' 个题材 · 去重 '+codes.size+' 只'
+   $('numTheme').textContent=shown+' 个题材 · 去重 '+codes.size+' 只'
  }
  function init(){
    const dialog=$('watchEditor'),input=$('stockQuery');
@@ -13879,9 +15617,10 @@ const Watch = (()=>{
    function coreSetting(r){
      const auto=Relay.isCore({...r,core:undefined},PlanMonitor.current);
      return '<select data-core="'+r.code+'" aria-label="'+esc(r.name)+'核心设置" class="'+(r.core??auto?'isCore':'')+'">'+
-       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.core===true&&!r.positionRole?'selected':'')+'>设为核心</option>'+
+       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.setting===true?'selected':'')+'>设为核心</option>'+
        '<option value="lead" '+(r.positionRole==='lead'?'selected':'')+'>总龙</option><option value="catch" '+(r.positionRole==='catch'?'selected':'')+'>补涨龙</option>'+
-       '<option value="no" '+(r.core===false?'selected':'')+'>仅作跟随</option></select>'
+        ['front','capacity','middle','rear'].map(k=>'<option value="'+k+'" '+(r.setting===k?'selected':'')+'>'+manual[k]+'</option>').join('')+
+       '<option value="no" '+(r.setting===false?'selected':'')+'>仅作跟随</option></select>'
    }
    const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small>'+(action==='remove'?coreSetting(r):'')+'<button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
    function draw(){
@@ -13889,7 +15628,7 @@ const Watch = (()=>{
      $('watchTitle').textContent=theme+' · 管理个股';
      $('editCount').textContent='当前 '+stocks.length+' 只 · 已排除 20cm';
      $('resetStocks').disabled=!edits.has(key(theme));
-     set('editStocks',stocks.map(r=>row(r,'remove','移除',r.priority==='risk'?'重点风控':r.priority==='leader'?'重点核心':r.role)).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
+     set('editStocks',stocks.map(r=>row(r,'remove','移除',r.rankLabel+(r.planNote&&r.planNote!==r.rankLabel?' · '+r.planNote:''))).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
      set('editRemoved',removed.length?'<h3>已从本题材移除</h3>'+removed.map(r=>row(r,'add','加回',r.role)).join(''):'')
    }
    async function search(){
@@ -13947,7 +15686,7 @@ const Watch = (()=>{
    dialog.onclose=()=>{ticket++;sync()};
    $('syncReview').onclick=()=>sync(true);
    window.addEventListener('storage',event=>{
-     if(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day)){
+     if(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day)||event.key===ReviewSource.notesKey(source.day)){
        updateWatch();if(s)rebuild(s)
      }
    });
@@ -13957,7 +15696,7 @@ const Watch = (()=>{
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,plans,holdings,railRows,sync,useArchive,get day(){return source.day},
+ return {init,groups,plans,holdings,stage,originalStage,policy,planRole,excluded:title=>changes(title).hide,railRows,sync,useArchive,get day(){return source.day},
    get holdingDay(){return source.holdingDay||''},
    get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();
@@ -14233,7 +15972,7 @@ const PlanMonitor=(()=>{
      const note=nextStrategy||area||p.position||code;
      return '<div class="heldStock'+(warning?' alarm':'')+(pin===code?' pinned':'')+'">'+
        '<button data-holding="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(name+' '+code+' · '+(area||'持仓处理计划')+' · 点击定位分时')+'">'+
-       '<strong>'+esc(name)+'</strong>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
+       '<strong>'+esc(name)+'</strong><em class="planRole" title="'+esc(Watch.planRole(p))+'">'+esc(Watch.planRole(p))+'</em>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
        '<b class="num '+sign(v)+'">'+price+'</b></button>'+
        '<div class="heldMeta">'+(warning===linked&&linked?linkButton(code,linked):latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
        '<button data-holding-info="'+code+'" aria-expanded="'+(details===code)+'" aria-label="'+esc(name)+'处理策略" title="'+esc(note)+'"><span>'+esc(note)+'</span>'+icon('chev',14)+'</button></div></div>'
@@ -14269,13 +16008,14 @@ const PlanMonitor=(()=>{
      const price=risk?(num(val)?pct(val):'缺价'):'待开盘';
      const label=type?.match(/^Plan\s*([A-Z0-9])$/i)?.[1]||String(index+1);
      const reason=warning?warning.theme+' · '+(unknown?'风险待核 · 上次为':'')+warning.reason:area||'交易计划';
-     const title=[type,name,code,reason,'点击定位分时'].filter(Boolean).join(' · ');
+     const rank=Watch.planRole(p);
+     const title=[type,name,code,rank,reason,'点击定位分时'].filter(Boolean).join(' · ');
      const status=unknown?'风险待核':warning?'严重警告':latest?'曾预警 '+latest.time.slice(0,5):'';
      return '<div class="planStock'+(warning?' alarm':'')+(pin===code?' pinned':'')+'">'+
        '<button data-plan="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(title)+'">'+
-       '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong>'+
+       '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong><em class="planRole" title="'+esc(rank)+'">'+esc(rank)+'</em>'+
        '<b class="num '+sign(val)+'">'+price+'</b></button>'+
-       '<div class="planMeta"><span>'+esc(warning?.theme||area||code)+'</span>'+
+       '<div class="planMeta"><em class="miniPosition" title="'+esc(rank)+'">'+esc(rank)+'</em><span>'+esc(warning?.theme||area||code)+'</span>'+
        (warning===linked&&linked?linkButton(code,linked):latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
         '<small>'+(area?code:'')+'</small>')+'</div></div>'
    }).join('');
@@ -16138,9 +17878,9 @@ const RiskReport=(()=>{
    }
    const groups=[...cycle.groups].map(([title,g])=>{
      const a=g.states[i],known=g.rear.length&&g.yesterday;
-     const board=!known?'无可核候选':a.firsts.length?'已触 '+a.firsts.length+' 只':
+     const board=a.outside?.length?'已触 '+(a.firsts.length+a.outside.length)+' 只 · 名单外 '+a.outside.length:!known?'无可核候选':a.firsts.length?'已触 '+a.firsts.length+' 只':
        a.absent?'未见首板':time<'09:45:00'?'09:45 核查':'首板待核';
-     const pending=!known||!a.ready&&!a.firsts.length||a.quality.unknown.length>0;
+     const pending=(!known||!a.ready&&!a.firsts.length)&&!a.outside?.length||a.quality.unknown.length>0;
      return {title,board,pending,detail:a.covered+'/'+g.rear.length+' 后排可核',
        missing:data.market.groups.get(title)[3].map(r=>status.get(r.code)).filter(r=>!r.usable)}
    });
@@ -16910,7 +18650,7 @@ const GuardPanel=(()=>{
      // Never use the full-market pools as a substitute for a review theme.
      native=Three.compile(s,false,false,historical?historical.tape:TRADE_TAPE,Watch.groups(),planStocks);
      nativeFlows=Relay.compile(native,Three,plans,native.end);
-     fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end,Discipline.options(s.day,!!historical,s.day===Model.clock().day))
+     fullCycle=Cycle.compile(native,s,nativeFlows,Three,native.end,Discipline.options(s.day,!!historical,s.day===Model.clock().day,title=>Watch.policy(title,s.day,s.prevDay),Watch.excluded))
    }
    // Market charts do not own the plan's review roster. Keep its leader
    // probes and synchronized team checks on the independent 3 s clock.
@@ -17317,7 +19057,7 @@ function signalStyle(kind){
  switch(kind){
    case '瞬时急杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
    case '逼近跌停':case '触跌停已撬':case '已在跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
-   case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
+   case '跌停扩散':case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
    case '题材分歧':return {tone:'amber',rank:2,ms:7000,risk:'slide'};
    case '核心回落':return {tone:'down',rank:3,ms:8500,risk:'rush'};
    case '水下修复':return {tone:'blue',rank:1,ms:3000};
@@ -18337,6 +20077,10 @@ function presentAlerts(events,replay=false,manual=false){
  // replay the same warning from a queue after the 12-second card expires.
  const covered=new Set(events.filter(e=>e.kind==='退潮预警'&&e.severity===4).map(e=>e.theme));
  const elevated=new Set(events.filter(e=>e.kind==='风险传导').map(e=>e.theme));
+ // Keep every simultaneous floor on the rail, but don't queue another
+ // transient popup behind the same stocks' serious plan warnings.
+ const exits=new Set(events.filter(e=>['周期禁做','集体退潮','题材退潮'].includes(e.kind)).map(e=>e.theme));
+ events=events.filter(e=>e.kind!=='跌停扩散'||!exits.has(e.theme)&&!e.affected?.some(code=>critical.has(code)));
  events=events.filter(e=>!elevated.has(e.theme)||e.type!=='watch'||e.c||e.kind==='风险传导'||e.static);
  // Keep per-theme evidence in the log. Coalesce simultaneous warnings on
  // a shared core only for transient notices, preferring a linked holding.
@@ -18533,7 +20277,7 @@ function rebuild(data){
    if(!reviewMode){flows=cycle=null;return}
    native=timeline===Three?compiled:Three.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);
    flows=Relay.compile(native,timeline,current,max);
-   cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day));
+   cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day,title=>Watch.policy(title,s.day,s.prevDay),Watch.excluded));
    return cycle
  });
  GuardPanel.compile(native,historical?null:stream.checking);
@@ -18547,7 +20291,7 @@ function changeStep(step){
  if(next===timeline)return;
  const time=seek==null?null:timeLabel(top);
  resetAlerts();stop();timeline=next;({times,back,index,atLimit}=next);
- if(['rate3','delta10','delta'].includes(sort))highFirst();
+ if(['delta10','delta'].includes(sort))highFirst();
  seek=time==null?null:index(time);rebuild(s)
 }
 function buttons(id,k,v){
@@ -18660,6 +20404,7 @@ function render(){
  const status=reviewMode&&(c<3||c*2<groups[3].length)?'样本不足':dominant?'单股主导':flag||'均变动';
  set('strength',c?'<span class="'+sign(d)+'">'+status+' '+fmt(d)+' 个百分点</span>':'');
  CyclePanel.draw();
+ if(!$('cycleDialog').open)BoardPanel.draw();
  drawRelay();
  const unique=new Map();
  if(reviewMode&&mode===1){
@@ -18715,29 +20460,32 @@ function rowAt(source){
  // measurement visible, without generating an event for an empty bucket.
  if(!rates&&!historical&&seek==null&&timeline.step<60&&history?.[top-1]&&
     timeline.toSec(compiled.latest)-history[top-1].t<=timeline.step)rates=history[top-1];
- return {...r,...facts,first:r.j===1?null:r.first,wasSealed:facts.attrs.includes('昨封板'),downNow,
-   rates,rate3:rates?.instant?.rate,rate10:rates?.fast?.rate,rate60:rates?.minute?.rate,
+ return {...r,...facts,rankLabel:source.rankLabel,planNote:source.planNote,detail:source.detail,first:r.j===1?null:r.first,wasSealed:facts.attrs.includes('昨封板'),downNow,
+   rates,rate10:rates?.fast?.rate,rate60:rates?.minute?.rate,
    area:globalPool(source.j)?'全市场':theme,latest:v,delta,delta10,status,badge,currentPrice:r.p[top]}
 }
 const attrStyles={'昨封板':'yday','今触板':'today','触跌停':'fall'};
 function identityCells(r){
  const chip=(label,cls)=>label?'<span class="height-chip '+cls+'">'+label+'</span>':'';
  const badge='<span class="heights">'+chip(r.prevLabel,r.yesterdayHeight===1?'first':'prev')+chip(r.nowLabel,r.todayHeight===1?'first':'now')+'</span>';
- const labels=r.attrs.map(v=>'<span class="stock-attr '+attrStyles[v]+'">'+v+'</span>').join('')||
-   (reviewMode&&r.role?'<span class="role">'+esc(r.role)+'</span>':'');
- return '<td><div class="stock-id"><button><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+
+ const labels=r.attrs.map(v=>'<span class="stock-attr '+attrStyles[v]+'">'+v+'</span>').join('');
+ const role=r.rankLabel||'待标注',level=/龙头|总龙|补涨龙/.test(role)?'leader':/核心|前排|中军/.test(role)?'key':/容量/.test(role)?'volume':'other';
+ const rank=reviewMode?'<td class="rankCell" title="'+esc(r.detail||role)+'"><span class="stockRank '+level+'">'+esc(role)+'</span>'+
+   (r.planNote&&role!==r.planNote?'<small>'+esc(r.planNote)+'</small>':'')+'</td>':'';
+ return '<td><div class="stock-id"><button><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+rank+
   '<td class="height-cell">'+badge+'</td><td class="attr-cell"><div class="attr-list">'+labels+'</div></td>'+
   '<td class="status-cell">'+(r.status==='—'?'—':'<span class="badge '+r.badge+'">'+r.status+'</span>')+'</td>'
 }
 function renderTable(groups){
  buttons('tabs','tab',tab);
  const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide'],['open',tab===1?'开盘溢价':'开盘','open-col'],['latest',tab===1?'当前溢价':'涨跌幅'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
+ if(reviewMode)cols.splice(1,0,['rankLabel','地位','rankCell']);
  const deltaCol=timeline===Ten?['delta10','10 秒变动','point-change']:['delta','5 分变动','point-change'];
  const fastView=timeline===Three;
  if(!fastView)cols.splice(-1,0,deltaCol);
  const sorter=(key,title)=>'<button class="'+(sort===key?'active':'')+'" data-sort="'+key+'">'+title+(sort===key?(desc?' ↓':' ↑'):'')+'</button>';
  set('th','<tr>'+cols.map(([key,title,cls])=>{
-    if(key==='rates')return '<th scope="col" class="rates" title="按区间起始价计算涨速，点击排序。10 秒或 1 分钟涨速达到阈值时高亮。"><div>'+(fastView?sorter('rate3','3秒涨速'):'')+sorter('rate10','10秒涨速')+sorter('rate60','1分涨速')+'</div></th>';
+    if(key==='rates')return '<th scope="col" class="rates" title="按区间起始价计算涨速，点击排序。10 秒或 1 分钟涨速达到阈值时高亮。"><div>'+sorter('rate10','10秒涨速')+sorter('rate60','1分涨速')+'</div></th>';
     const head=['line','attrs','status'].includes(key)?title:sorter(key,title);
     const ordered=sort===key;
     return '<th scope="col" class="'+(cls||'')+'"'+(ordered?' aria-sort="'+(desc?'descending':'ascending')+'"':'')+'>'+head+'</th>'
@@ -18748,6 +20496,10 @@ function renderTable(groups){
    if(a.wasSealed!==b.wasSealed)return a.wasSealed?-1:1;
    // Today's sealing status can only break a tie between equal prior closing streaks.
    const key=sort==='height'&&a.wasSealed?'yesterdayHeight':sort;
+   if(key==='rankLabel'){
+     const weight=x=>/总龙|龙头/.test(x)?0:/补涨龙|核心/.test(x)?1:/前排/.test(x)?2:/容量|中军/.test(x)?3:/中位/.test(x)?4:5;
+     const diff=weight(a[key])-weight(b[key]);if(diff)return desc?-diff:diff
+   }
    const v=a[key],u=b[key];
    if((v==null)!==(u==null))return v==null?1:-1;
    const cmp=v==null?0:(desc?-1:1)*(typeof v==='string'?v.localeCompare(u,'zh-CN'):v-u);
@@ -18762,13 +20514,12 @@ function renderTable(groups){
    return a.code.localeCompare(b.code)
  });
  const pinned=tableRows.filter(r=>r.wasSealed).length;
- $('pinnedCount').textContent=tableRows.length?'跌停优先 · 昨封 '+pinned+' / '+tableRows.length:'';
+ $('pinnedCount').textContent=tableRows.length?'昨封 '+pinned+' / '+tableRows.length:'';
  const quality=r=>timeline.step<60?['缺价','分钟价','采样 '+timeline.hms(r.bucket[top]),'沿用 '+timeline.hms(r.bucket[top]),'同日成交明细'][r.quality[top]]:'分钟分时';
  const cell=(x,cls='',v=pct(x))=>'<td class="num '+sign(x)+' '+cls+'">'+v+'</td>';
  const speedCell=(v,limit,t)=>'<span class="num '+sign(v?.rate)+(Velocity.qualifies(v,limit)?' fast':'')+'" title="'+
    (v?Ten.hms(t)+' · '+v.span+' 秒涨速 '+pct(v.rate):'暂无可比报价')+'">'+pct(v?.rate)+'</span>';
  const rateCell=r=>'<td class="rates"><div>'+
-   (fastView?speedCell(r.rates?.instant,Infinity,r.rates?.t):'')+
    speedCell(r.rates?.fast,Velocity.short,r.rates?.t)+speedCell(r.rates?.minute,Velocity.long,r.rates?.t)+'</div></td>';
  set('tb',tableRows.map(r=>'<tr data-code="'+r.code+'" class="'+(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':'')+'" title="'+esc(r.tags.join(' · '))+'&#10;'+quality(r)+' · 点击高亮分时">'+identityCells(r)+
  '<td class="sidehide">'+spark(r.v.slice(0,top+1),r.color,false)+'</td>'+cell(r.open,'open-col')+cell(r.latest)+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
@@ -18896,7 +20647,7 @@ function help(){
  const fresh=historical?'历史回放':info.network?'已连接':'本地快照';
  $('notes').innerHTML='<div class="note"><p><b>'+s.day+'　'+fresh+'</b>　分时至 '+timeLabel(max)+'，该时刻有报价 '+n+' / '+lines.length+' 家。短线侠板块时标 '+esc(s.poolStamp||'—')+'，腾讯报价最新时标 '+esc(info.quoteTime||'—')+'。</p><p>昨日封板取 '+esc(s.prevDay||'待确认')+'。'+esc(s.prevSource||'盘面雷达收盘存档 · 短线侠题材')+'。今日触板以短线侠为主，东方财富补充涨停、炸板和跌停池。第一个标签可能是行业或按强度排在首位的概念。标签不能说明涨跌原因。</p><p>默认每 3 秒一格，可切到 10 秒或 1 分钟。近 15 分放大当前时点之前的分时，左右按钮逐格查看。分笔来自当日成交明细，每格显示截至该时刻的最近成交价，开盘和收盘以行情快照为准。采样为实际报价，分钟为历史分钟价，沿用表示该格缺少新报价，最多保留前价 50 秒。没有报价时留空。点击三张指标卡切换均线，点击成分股高亮全天轨迹。默认合并显示三组个股，按股票代码去重。点「昨日涨停股」可单看昨封股的分时。用题材名旁的对照菜单，单独把昨封、跌停或两者切至全市场。按「/」查找，按 Esc 退出回放。</p><p>按股票代码合并昨、今已知题材。昨封股从开盘起保留，即使今天没有触板或暂无报价。实盘在题材信息到达后补入，回放可能包含后来才确认的归属。「今触板」与「触跌停」从首次可见时刻起标记，炸板或撬开后仍保留。</p><p>「状态」显示所看时刻的状态。当前跌停股优先排在最上方。撬开后保留「触跌停」属性，回到原组。其余昨封股按昨日收盘连板数降序，同板数时优先显示今天仍封板的股票。点击表头仅调整组内顺序。「昨」显示昨天的连板数。今天封板时另列「今」的高度，炸板后仅保留昨日高度。</p><p>三条粗线均按各时刻已入组且有报价的样本等权计算。细线展示已入组个股从开盘起的走势，圆点标记首次可见的价格。入组会改变均值。图下红绿柱表示今触板组近 5 个交易分钟的同涨、同跌占比。两端均有数据且起点已入组才纳入。</p><p>可比样本至少 3 家，至少三分之二同向且平均涨跌幅变化达到 ±0.50 个百分点，才记录同步走强或回落。表中「10 秒变动」或「5 分变动」单位为百分点，图下共振统计仍使用 5 个交易分钟。5 分钟内至少 3 家首次触板时标为「集中触板」。昨封样本不少于 3 家且报价完整，平均溢价转到零轴另一侧并持续至少 1 分钟时标记回正或转负。图上三角形标记这些信号，点击「共振」列表查看对应时点。</p><p>「盘中异动」默认同时显示题材共振和成分股播报。相对昨收严格超过 +5% 或低于 −5% 时记录一次，持续超线不刷屏，回到区间内再突破会再次记录。顶部数字是此刻超线的股票数。开盘或入组时已经超线也会记录。点击异动可定位该分钟并高亮股票。</p><p>涨停、炸板、回封、跌停、撬板和再跌停按可核验时刻逐次记录。秒级异动按所选粒度定位到包含该事件的格末。名单按代码合并，同一股票跨题材也能触发。股池仅有次数的炸板单列，轮询与分钟价可能遗漏瞬间变化。阈值用于观察，未做收益验证。</p><p>股池给出首封或末封的秒级时刻，分笔或分钟价可能更早记录触板，撬板指价格离开跌停价。全市统计受 ST 开关影响，仅覆盖股池与已跟踪个股。行情中断或网页关闭期间可能遗漏已撬板个股。</p></div>'+window.radarHelp();
  if(reviewMode){
-   $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
+   $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。只取「地利与题材」前四组。地位列保留梯队角色，旁边列出每日计划的具体定位。题材阶段取自同日复盘，点击阶段可单独调整。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
      '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　题材出现集体退潮时，逐只点名关联持仓和交易计划，即使个股还在上涨。计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，也会提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指达到该回落幅度、跌超 5% 或触板后尚未回封。提示用于提醒核查。查看其他题材时仍监测计划股所属各组。</p>'+
@@ -18907,7 +20658,7 @@ function help(){
      '<p><b>核心回落</b>　从共同起点涨幅达到 0.8% 且至少 3 分的核心，须各自守住一半涨幅。启动或修复中及结束后 15 秒内，任一核心在 15 秒内回撤至少 0.8%，价差达到 3 分（4 秒内为 2 分），中断走强并预警。触发的核心均须收复触发跌幅的一半并保持 15 秒，缺报价或跨午休会重计。守稳期间如有新的同步拉升，仅显示观察提示，风险解除前不确认强回流。核心满 5 秒无新报价暂停确认走强，保留已确认风险。</p>'+
      '<p><b>核心缓慢转弱</b>　回落超过 15 秒时，如果核心已回吐本轮涨幅的一半以上，且相对本轮高点累计回撤至少 0.8% 和 3 分，同样提示核心回落。恰好守住一半时不触发这条累计回撤规则。</p>'+
      '<p><b>触跌停已撬</b>　首次发现日低触板，或已触板的优先股距离跌停不超过昨收的 2% 时，额外核对两次报价之间的成交。同时最多核对两只，持仓和计划优先。成交核实后按成交时刻记录，只有日低或分钟价时，首触时刻待核。再触板或跌回修复门槛以内，60 秒重新计时。个股修复不会撤销当日锁定。</p>'+
-     '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
+     '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。阶段优先使用手动标注，未设置时读取上一交易日复盘。只有明确标注高位震荡或退潮阶段时，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
      '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。报价超过 5 秒标为迟到。信号上屏目标为 10 秒。行情完整度按 5、7、8、10 秒分段，超过 10 秒计入超时。</p>'+
      '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。同一格内先跌停再撬板，按可核实的成交先后判断是否曾同时深水。个股撬板修复独立计时。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。</p>'+
      '<p><b>跨题材核查</b>　切换图表后，其他复盘题材仍监测分歧与回流。启动初期及强回流的 9 秒确认期内，持仓、计划和当前题材优先核查。与急跌、临近跌停共用最多 5 个并发名额。成交缺口未核实时，该组暂缓确认强回流，负面预警正常触发。</p>'+
@@ -18921,7 +20672,7 @@ function help(){
    '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
    '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>风险待核</b>　连续交易时，持仓、计划或核心股满 5 秒没有新报价即待核。上次报价跌幅达到 5% 或距跌停不超过昨收的 1% 时，顶部点名并注明上次报价时间。开启声音后，满 6 秒轻提示，同股一分钟内最多一次。满 15 秒单独提醒停更。缺数不算修复，待核不触发禁做，也不计入正式信号的 10 秒统计。</p>'+
-   '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
+   '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。涨速只显示 10 秒和 1 分钟两档。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+
    '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
@@ -18935,8 +20686,8 @@ function help(){
 function download(){
  const area=globalPool(tab)?'全市场':theme;
  const rows=[['交易日','时刻','题材','股池','代码','名称','属性','连板标记','昨日连板数','当前在板连板数','昨收','开盘涨幅%','价格','涨跌幅%','近5分变化(百分点)','近10秒变化(百分点)','首见时刻','状态','标签'],...tableRows.map(r=>[s.day,timeLabel(top),r.area,tab===ALL?'全部成分股':names[tab],r.code,r.name,r.attrs.join(' / '),[r.prevLabel,r.nowLabel].filter(Boolean).join(' / '),r.yesterdayHeight,r.todayHeight,r.base,r.open?.toFixed(2),r.p[top],r.latest?.toFixed(2),r.delta?.toFixed(2),r.delta10?.toFixed(2),r.at,r.status,r.tags.join(' / ')])];
- rows[0].push('3秒涨速%','10秒涨速%','1分钟涨速%');
- tableRows.forEach((r,i)=>rows[i+1].push(r.rate3?.toFixed(2),r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
+ rows[0].push('地位','题材阶段','10秒涨速%','1分钟涨速%');
+ tableRows.forEach((r,i)=>rows[i+1].push(reviewMode?r.rankLabel:'',reviewMode?Watch.stage(theme).label:'',r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
  const quote=v=>{let t=String(v??'');if(/^[=+@\t\r-]/.test(t)&&!Number.isFinite(+t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
  const blob=new Blob(['\ufeff'+rows.map(a=>a.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=s.day+'-'+timeLabel(top).replaceAll(':','')+'-'+area+'-'+names[tab]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
@@ -18993,7 +20744,7 @@ document.addEventListener('click',e=>{
  if(d.mode!=null){mode=+d.mode;if(mode===3)on[1]=true;if(mode===0)on[0]=true;if(mode===1&&reviewMode)on[3]=true;pin='';render();return}
  if(d.tab!=null){tab=+d.tab;pin='';highFirst();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
- if(d.sort){desc=sort===d.sort?!desc:!['name','first'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
+ if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('graph').scrollIntoView({block:'center'});return}
  if(d.event!=null){
    const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
@@ -19072,7 +20823,7 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();CyclePanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});
 
 })();</script>

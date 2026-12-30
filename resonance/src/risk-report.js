@@ -108,9 +108,9 @@ const RiskReport=(()=>{
    }
    const groups=[...cycle.groups].map(([title,g])=>{
      const a=g.states[i],known=g.rear.length&&g.yesterday;
-     const board=!known?'无可核候选':a.firsts.length?'已触 '+a.firsts.length+' 只':
+     const board=a.outside?.length?'已触 '+(a.firsts.length+a.outside.length)+' 只 · 名单外 '+a.outside.length:!known?'无可核候选':a.firsts.length?'已触 '+a.firsts.length+' 只':
        a.absent?'未见首板':time<'09:45:00'?'09:45 核查':'首板待核';
-     const pending=!known||!a.ready&&!a.firsts.length||a.quality.unknown.length>0;
+     const pending=(!known||!a.ready&&!a.firsts.length)&&!a.outside?.length||a.quality.unknown.length>0;
      return {title,board,pending,detail:a.covered+'/'+g.rear.length+' 后排可核',
        missing:data.market.groups.get(title)[3].map(r=>status.get(r.code)).filter(r=>!r.usable)}
    });

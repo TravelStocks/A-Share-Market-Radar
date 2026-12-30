@@ -1,4 +1,56 @@
-// Evaluate only the user's review roster. The 3-second clock remains the
+// Scope the vendor pools to the selected review theme before evaluating risk.
+// Never insert outside names into the membership map or the return series.
+const BoardScope=(()=>{
+ const clean=value=>String(value??'').trim().replace(/\s+/g,'').replace(/概念$/,'').toUpperCase();
+ const alias=new Map([['量子','量子科技'],['量子安全','量子科技'],['量子通信','量子科技'],
+   ['量子计算','量子科技'],['人形机器人','机器人'],['旅游','文旅'],['旅游酒店','文旅'],
+   ['半导体芯片','芯片'],['人工智能应用','AI应用']]);
+ const token=v=>alias.get(clean(v))||clean(v);
+ function match(title,row){
+   const names=new Set([title,...title.split(/[与和、+／/·]/)].map(token)
+     .filter(n=>n.length>=2&&!/^(?:其他|科技|其他科技|旧周期|对照|未分类)$/.test(n)));
+   const tags=Array.isArray(row.tags)?row.tags:[];
+   return [row.plate,...tags].find(v=>typeof v==='string'&&names.has(token(v)))
+ }
+ function dated(t){
+   return typeof t==='string'&&/^\d{2}:[0-5]\d:[0-5]\d$/.test(t)&&
+     (t>='09:25:00'&&t<='11:30:00'||t>='13:00:00'&&t<='15:00:00')
+ }
+ function external(title,rows,s,exclude=[]){
+   const skip=new Set([...exclude,...rows.map(r=>r.code),...(s.yest||[]).map(r=>r.code)]);
+   const prior=s.prevDay&&s.prevDay<s.day&&s.yest?.length;
+   const result=new Map();
+   for(const entry of s.up||[]){
+     const proof=entry.boardProof;
+     const r=entry.industryOnly&&entry.poolDay===s.day&&proof?.day===s.day?
+       {...entry,...proof,source:'短线侠',industryOnly:false}:entry;
+     if(skip.has(r.code)||/^(30|68)/.test(r.code)||!/^([06]\d|[48]\d|92)\d{4}$/.test(r.code)||!r.name||r.industryOnly||!dated(r.first))continue;
+     // Pre-source archives retain board tags from the dated market ledger.
+     // A single industry or a current concept list is never a match.
+     const legacy=!r.source&&!r.poolDay&&s.review?.day===s.prevDay&&Array.isArray(s.focus)&&r.tags?.length>1;
+     if(!legacy&&(r.poolDay!==s.day||r.source!=='短线侠'))continue;
+     if(r.boards>1||!(prior||r.boards===1&&!legacy&&r.sealed))continue;
+     const tag=match(title,r);
+     if(!tag)continue;
+     const saved=result.get(r.code);
+     if(!saved||r.first<saved.time)result.set(r.code,{code:r.code,name:r.name,time:r.first,tag,source:legacy?'同日档案':'短线侠'})
+   }
+   return [...result.values()].sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code))
+ }
+ function spread(rows,checks,limits,i,t){
+   const core=new Set(checks.filter(c=>c.known&&c.sealed).map(c=>c.code));
+   if(!core.size)return null;
+   const sealed=rows.filter(r=>Three.recent(r,i,t)&&limits.get(r.code)>0&&Three.eq(r.p[i],limits.get(r.code)));
+   if(sealed.length<2||!sealed.some(r=>core.has(r.code)))return null;
+   const leaders=sealed.filter(r=>core.has(r.code));
+   const others=sealed.filter(r=>!core.has(r.code));
+   return {focus:leaders[0].code,codes:sealed.map(r=>r.code),count:sealed.length,leaders:leaders.map(r=>r.name),
+     others:others.map(r=>r.name),reason:'核心 '+leaders.map(r=>r.name).join('、')+' 跌停'+
+       (others.length?' · 同跌停 '+others.map(r=>r.name).join('、'):' · 多核心同时封死')}
+ }
+ return {match,external,spread}
+})();
+// The 3-second clock remains the
 // source when the visible chart is coarser. No closing-board counts are used.
 const Cycle=(()=>{
  const cutoff=9*3600+45*60,hold=60;
@@ -131,7 +183,9 @@ const Cycle=(()=>{
  function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
    const yesterday=!!(s.prevDay&&s.prevDay<s.day&&market.hasYesterday);
-   const rear=rows.filter(r=>!ids.has(r.code)&&!market.memberships.get(r.code)?.[1]);
+   const outside=BoardScope.external(title,rows,s,options?.excluded?.(title));
+   const rear=rows.filter(r=>!ids.has(r.code)&&!market.memberships.get(r.code)?.[1]&&
+     !(market.memberships.get(r.code)?.[0]?.boards>1));
    const candidates=yesterday?rear.map(r=>{
      const l=s.lines[r.code]||{},up=market.memberships.get(r.code)?.[0];
      const first=seconds(up?.at),observed=seconds(l.upSeenAt);
@@ -146,6 +200,7 @@ const Cycle=(()=>{
    const monitors=cores.concat(rows.filter(r=>r.priority==='risk'&&r.core!==false&&!ids.has(r.code)));
    const track=monitors.map(r=>tracker(r,market,s));
    const limits=new Map(monitors.map(r=>[r.code,s.lines[r.code]?.down||market.memberships.get(r.code)?.[2]?.limit]));
+   const floorPrices=new Map(rows.map(r=>[r.code,s.lines[r.code]?.down||market.memberships.get(r.code)?.[2]?.limit]));
    const policy=options?.read(title)||{},late=['range','fall'].includes(policy.stage);
    const prior=policy.lock?.day===s.day?policy.lock:null;
    let lock=null,retreat=null,clearAt=null;
@@ -157,7 +212,7 @@ const Cycle=(()=>{
        if(e.observedOnly||e.source==='分钟价')indirectTouches.add(id);else indirectTouches.delete(id)
      }
    }
-   let absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
+   let outsideSeen=[],absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
    const end=seconds(market.latest);
    for(let i=0;i<=market.end;i++){
      const t=Math.min(end,Three.at(i)),checks=track.map(fn=>fn(i,t));
@@ -182,7 +237,9 @@ const Cycle=(()=>{
        firsts=firsts.concat({name:x.r.name,code:x.r.code,time:stamp(x.at),dated:x.dated})
      }
      const ready=candidates.length>0&&covered===candidates.length;
-     if(firsts.length)absent=false;
+     while(outsideSeen.length<outside.length&&seconds(outside[outsideSeen.length].time)<=t)
+       outsideSeen=outsideSeen.concat(outside[outsideSeen.length]);
+     if(firsts.length||outsideSeen.length)absent=false;
      else if(t>=cutoff&&ready)absent=true;
      // A missing quote cannot clear an established warning or prove a
      // negative in the first place. Surface the last check in the UI.
@@ -240,6 +297,7 @@ const Cycle=(()=>{
          else retreat={...retreat,unknown}
        }
      }
+     const spread=active.length?BoardScope.spread(rows,checks,floorPrices,i,t):null;
      const quality=qualityAt(firsts,i,t);
      const relay=quality.sealed.length>0&&!quality.unknown.length&&!quality.warning&&
        firsts.length>=2&&new Set(firsts.filter(x=>x.dated).map(x=>x.time)).size>=2;
@@ -251,20 +309,22 @@ const Cycle=(()=>{
      const returning=!retreat&&level===0&&allKnown&&relay&&repaired.length>0&&!fading;
      const label=lock?'周期禁做':level===2?'题材退潮':active.length?'核心跌停':absent?'后排无板':
        quality.allBroken?'后排全炸':quality.warning?'首板集体炸板':quality.unknown.length?'首板封板待核':
-       returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!ready?'首板待核':
-       relay?'首板接力':repaired.length?'核心修复':firsts.length?'后排首板':'观察中';
+       returning?'回流观察':!allKnown?'核心待核':fading?'修复后回落':!firsts.length&&!outsideSeen.length&&!ready?'首板待核':
+       relay?'首板接力':repaired.length?'核心修复':firsts.length||outsideSeen.length?'后排首板':'观察中';
      const names=active.map(c=>c.name).join('、');
      const reason=[lock&&(lock.stage==='range'?'高位震荡':'退潮期')+' · '+lock.time+(lock.observedOnly?' 观测到 ':' ')+lock.name+
        '触跌停'+(lock.observedOnly?'（首触时刻待核）':'')+'，当日禁做，下一交易日重评',
-       names&&names+'跌停未修复',absent&&'组内后排未见首板'].filter(Boolean).join(' · ');
+       names&&names+'跌停未修复',absent&&'后排未见首板'].filter(Boolean).join(' · ');
      const rule=level===2?'整组禁做':level?'仓位＜2成':'';
-     const state={level,label,reason,rule,checks,absent,firsts,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
+     const state={level,label,reason,rule,checks,absent,firsts,outside:outsideSeen,spread,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
      // Keep the trigger of a restriction separate from the chart cell.
      // Adding an affected stock later must not redate the restriction.
      if(level)state.riskStart=lock||(level===states[i-1]?.level?states[i-1].riskStart:null);
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
+     if(spread&&!states[i-1]?.spread)
+       note('跌停扩散',spread.reason,spread.focus,t,{severity:4,affected:spread.codes});
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
      if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,seconds(retreat.since),{severity:4});

@@ -265,7 +265,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  const p=await browser.newPage({viewport:scenario?.viewport||{width:1560,height:1080}});
  const errors=[];p.on('pageerror',e=>errors.push(String(e)));
  try{
-   await p.route('**/*',route=>route.request().url()===base?
+   // Explicit focus allows the fixed Huawei scenario outside the daily four.
+   const entry=base+(theme==='华为算力'?'?focus=000158':'');
+   await p.route('**/*',route=>route.request().url()===entry?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
    await p.addInitScript(({day,saved,review,prints,trades,target,refLag,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,stalePhase,brief,cold,reserve,dayFault,seals,frozen})=>{
      // Conditional stress test. Change only the last pre-event tick in
@@ -567,7 +569,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='seals'&&scenario.code==='002467'?'repeat':mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase','stalephase','brief'].includes(mode)&&scenario.variant,
      stalePhase:mode==='stalephase'||mode==='brief',brief:mode==='brief',frozen:scenario?.frozen});
-   await p.goto(base);
+   await p.goto(entry);
    const chartButton=p.locator('[data-theme="'+(scenario?.chart||theme)+'"]');
    if(mode==='pressure'||smallBurst){
      // A constantly rebuilding 78-row chart can defer an automated mouse

@@ -53,7 +53,14 @@ const CyclePanel=(()=>{
  }
  function draw(){
    const bar=$('cycleBar'),dialog=$('cycleDialog');
-   bar.hidden=!reviewMode;
+   bar.hidden=$('stageBadge').hidden=!reviewMode;
+   if(reviewMode){
+     const current=Watch.stage(theme);
+     $('stageBadge').textContent=current.label;
+     $('stageBadge').title=current.from+' · 点击核对或修改题材阶段';
+     $('stageBadge').dataset.risk=['range','fall'].includes(cycle.groups.get(theme)?.policy.stage)?'1':'0';
+     $('cycleStage').options[0].textContent='跟随复盘 · '+(Watch.originalStage(theme)||'阶段待核')
+   }
    $('phaseState').hidden=true;
    if(!reviewMode){if(dialog.open)dialog.close();return}
    if(active!==key())load();
@@ -70,7 +77,8 @@ const CyclePanel=(()=>{
      const names=st.lock||st.retreat?focus:phase?.leaders||focus;
      const kind=st.lock?'周期禁做':st.retreat?'集体退潮':weak?'重点股深水':phase?.kind||'重点跟踪';
      const pending=!st.lock&&(st.retreat?.unknown||phase?.unknown);
-     const note=st.lock?st.reason:st.retreat?st.retreat.reason:weak?
+     const note=st.lock?st.reason+(st.retreat?' · 集体退潮'+(st.retreat.unknown?'待核':'')+' · '+st.retreat.reason:''):
+       st.retreat?st.retreat.reason:weak?
        weak.name+' '+weak.rate.toFixed(2)+'% · 仍在深水区，暂停确认题材走强':phase?.reason||
        (g.monitors.length===g.cores.length?'只按已核报价判断领涨':'重点风控股跌停也计入题材纪律');
      const box=$('phaseState');
@@ -96,9 +104,10 @@ const CyclePanel=(()=>{
      fixed.some(c=>c.known&&!c.above)?'修复后回落':
      !checks.length?'未指定':!st.allKnown?'待核':fixed.length?fixed.length+' 已修复':'未见跌停';
    const early=Three.toSec(timeLabel(top))<35100;
-   const rear=firsts.length?firsts.length+' 只'+(st.relay?' · 接力':''):absent?'未见'+(ready?'':' · 待复核'):
+   const touched=firsts.length+st.outside.length;
+   const rear=touched?touched+' 只'+(st.outside.length?' · 外 '+st.outside.length:'')+(st.relay?' · 接力':''):absent?'未见'+(ready?'':' · 待复核'):
      early?'09:45 核查':'待核';
-   const board=firsts.length?' · 在封 '+q.sealed.length+' / 炸开 '+q.broken.length+
+   const board=firsts.length?' · 组内在封 '+q.sealed.length+' / 炸开 '+q.broken.length+
      (q.resealed.length?' · 回封 '+q.resealed.length:'')+(q.unknown.length?' · 待核 '+q.unknown.length:''):'';
    const rising=progressNow?.dir===1&&progressNow.held&&!progressNow.unknown;
    const expanding=rising&&st.relay&&firsts.filter(f=>f.dated&&Three.toSec(timeLabel(top))-Three.toSec(f.time)<=60).length>=2;
@@ -116,13 +125,14 @@ const CyclePanel=(()=>{
      pressure.map(r=>'<span class="cycleReminder">'+r.kind+(r.peer?' → '+esc(r.peer):'')+(r.unknown?' · 待核':'')+'</span>').join('')+
      (reminder?'<span class="cycleReminder">'+esc(reminder)+'</span>':'')+'<small>题材纪律 '+icon('right',13)+'</small>');
    if(!dialog.open)return;
+   BoardPanel.draw();
    $('cycleTitle').textContent=theme+' · 题材纪律';
    const where=s.day+'　'+timeLabel(top)+(historical||seek!=null?' 回放':'');
    $('cycleDecision').dataset.level=level;
-   set('cycleDecision','<strong>'+decision+'</strong><span>'+where+'</span><div>'+esc(st.reason||'依据当前复盘组监测，未覆盖题材外其他个股。')+'</div>');
+   set('cycleDecision','<strong>'+decision+'</strong><span>'+where+'</span><div>'+esc(st.reason||'同题材名单外首板单列。风险与共振按组内实时价格核对。')+'</div>');
    const item=(name,status,cls='')=>'<div class="cycleLine"><b>'+esc(name)+'</b><span class="'+cls+'">'+esc(status)+'</span></div>';
    set('cycleChecks',checks.map(c=>item(c.name,c.risk?(!c.known?'未修复 · 待报价':c.sealed?'跌停未撬':c.holding?'修复计时 '+c.elapsed+' / 60 秒':'撬板 · 未达 1 个百分点'):!c.known?'待核':c.repaired?(c.above?'已修复':'修复后回落'):'未见跌停',c.risk||c.repaired&&!c.above?'warn':'')).join('')||'请在管理个股中指定核心');
-   const hint=!g.yesterday?'等待昨封名单':!g.rear.length?'没有可核实的新首板候选':
+   const hint=st.outside.length?'组内暂未见首板 · 名单外已核实 '+st.outside.length+' 只':!g.yesterday?'等待昨封名单':!g.rear.length?'没有可核实的新首板候选':
      '可核 '+st.covered+' / '+g.rear.length+' 只 · '+rear;
    const rate=n=>n==null?'—':Number(n.toFixed(1))+'%';
    const label=f=>q.unknown.includes(f)?'待核':q.broken.includes(f)?'炸开':q.resealed.includes(f)?'已回封':'在封';
@@ -142,6 +152,7 @@ const CyclePanel=(()=>{
  function init(){
    const dialog=$('cycleDialog');
    $('cycleBar').onclick=()=>{stop();dialog.showModal();draw();dialog.scrollTop=0};
+   $('stageBadge').onclick=()=>{$('cycleBar').click();$('cycleStage').focus()};
    $('cycleManage').onclick=()=>{dialog.close();$('manage').click()};
    $('closeCycle').onclick=()=>dialog.close();
    $('cycleStage').onchange=$('cycleRival').onchange=$('priorSplit').onchange=change;

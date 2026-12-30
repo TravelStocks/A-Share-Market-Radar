@@ -20,7 +20,8 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  console.log("browser",await text('header'),results,await text('#warning'),await text('#cards'));
  assert.equal(await $('#track').getAttribute('max'),'4801');
  assert.equal(await $('#granularity .active').getAttribute('data-step'),'3');
- assert.equal(await $('[data-sort="rate3"]').innerText(),'3秒涨速');
+ assert.equal(await $('[data-sort="rate3"]').count(),0);
+ assert.deepEqual(await $('.rates [data-sort]').allTextContents(),['10秒涨速','1分涨速']);
  assert.equal(await text('#moment'),'15:00:00');
  assert.match(await text('#cards'),/\+6.31%/);assert.match(await text('#cards'),/\+0.81%/);
  await p.screenshot({path:'final-full.png',fullPage:true});
@@ -170,7 +171,7 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  const dWait=p.waitForEvent('download');await $('#download').click();const f=await dWait;
  await f.saveAs("test.csv");console.log('download',f.suggestedFilename());
  const csv=require('fs').readFileSync('test.csv','utf8');
- assert.match(csv,/10秒涨速%.*1分钟涨速%/);
+ assert.match(csv,/10秒涨速%.*1分钟涨速%/);assert.doesNotMatch(csv,/3秒涨速/);
  assert.match(csv,/属性/);assert.match(csv,/昨封板 \/ 今触板/);
  assert.match(csv.split(/\r?\n/)[1],/603009.*北特科技.*跌停/);
  assert.match(csv.split(/\r?\n/)[2],/600376.*首开股份.*昨4连板/);

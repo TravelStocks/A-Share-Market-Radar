@@ -38,9 +38,13 @@ const Discipline=(()=>{
    const row={...current,...value,lock:current.lock||value.lock||null};
    return write(key(day,title,archive),row)
  }
- function options(day,archive,active){
+ function options(day,archive,active,defaults,excluded){
    return {
-     read:title=>get(day,title,archive),
+     excluded,
+     read(title){
+       const pref=get(day,title,archive);
+       return pref.stage||!defaults?pref:{...pref,stage:defaults(title)}
+     },
      remember(title,lock){
        if(!archive&&!active)return;
        const settings=get(day,title,archive);

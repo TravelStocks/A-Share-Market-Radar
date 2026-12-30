@@ -106,7 +106,7 @@ const PlanMonitor=(()=>{
      const note=nextStrategy||area||p.position||code;
      return '<div class="heldStock'+(warning?' alarm':'')+(pin===code?' pinned':'')+'">'+
        '<button data-holding="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(name+' '+code+' · '+(area||'持仓处理计划')+' · 点击定位分时')+'">'+
-       '<strong>'+esc(name)+'</strong>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
+       '<strong>'+esc(name)+'</strong><em class="planRole" title="'+esc(Watch.planRole(p))+'">'+esc(Watch.planRole(p))+'</em>'+(positionSize?'<small><span>仓位 </span>'+esc(positionSize)+'</small>':'')+
        '<b class="num '+sign(v)+'">'+price+'</b></button>'+
        '<div class="heldMeta">'+(warning===linked&&linked?linkButton(code,linked):latest?'<button data-holding-alert="'+code+'" title="'+esc(latest.source)+'">'+icon('warning',13)+status+'</button>':'')+
        '<button data-holding-info="'+code+'" aria-expanded="'+(details===code)+'" aria-label="'+esc(name)+'处理策略" title="'+esc(note)+'"><span>'+esc(note)+'</span>'+icon('chev',14)+'</button></div></div>'
@@ -142,13 +142,14 @@ const PlanMonitor=(()=>{
      const price=risk?(num(val)?pct(val):'缺价'):'待开盘';
      const label=type?.match(/^Plan\s*([A-Z0-9])$/i)?.[1]||String(index+1);
      const reason=warning?warning.theme+' · '+(unknown?'风险待核 · 上次为':'')+warning.reason:area||'交易计划';
-     const title=[type,name,code,reason,'点击定位分时'].filter(Boolean).join(' · ');
+     const rank=Watch.planRole(p);
+     const title=[type,name,code,rank,reason,'点击定位分时'].filter(Boolean).join(' · ');
      const status=unknown?'风险待核':warning?'严重警告':latest?'曾预警 '+latest.time.slice(0,5):'';
      return '<div class="planStock'+(warning?' alarm':'')+(pin===code?' pinned':'')+'">'+
        '<button data-plan="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(title)+'">'+
-       '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong>'+
+       '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong><em class="planRole" title="'+esc(rank)+'">'+esc(rank)+'</em>'+
        '<b class="num '+sign(val)+'">'+price+'</b></button>'+
-       '<div class="planMeta"><span>'+esc(warning?.theme||area||code)+'</span>'+
+       '<div class="planMeta"><em class="miniPosition" title="'+esc(rank)+'">'+esc(rank)+'</em><span>'+esc(warning?.theme||area||code)+'</span>'+
        (warning===linked&&linked?linkButton(code,linked):latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
         '<small>'+(area?code:'')+'</small>')+'</div></div>'
    }).join('');

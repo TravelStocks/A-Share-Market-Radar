@@ -103,9 +103,35 @@ def rows(raw, kinds):
         if s['kind'] not in kinds:
             continue
         row = {k:s[k] for k in ('code','name','first','last','count','limit','price','pct','boards')}
-        row.update(sealed=s['kind']=='up', tags=s['tags'] or [s['group']])
+        down = s['kind'] == 'down'
+        row.update(sealed=s['kind']=='up', tags=s['tags'] or [s['group']],
+                   source='东方财富' if down else '短线侠', poolDay=raw['data']['day'],
+                   plate='' if down or s['group']=='未分类' else s['group'],
+                   reason=s.get('reason') or '')
         result.append(row)
     return result
+
+
+def closing_limits(data):
+    """Archive the PM closing point, never an estimate from a partial series."""
+    if any('盘面汇总暂缺' in x for x in data.get('warnings', [])):
+        return None
+    trend = data.get('trend') or {}
+    def count(key):
+        series = trend.get(key)
+        if isinstance(series, list) and len(series) == 257:
+            value = series[-1]
+            if type(value) in (int, float) and 0 <= value <= 20000 and int(value) == value:
+                return int(value)
+    up, down = count('ZT'), count('DT')
+    if up is None or down is None:
+        return None
+    sealed = [r for r in data['stocks'] if r['kind'] == 'up']
+    first = None
+    if len(sealed) == up and all((r.get('boards') or 0) > 0 for r in sealed):
+        first = sum(r['boards'] == 1 for r in sealed)
+    return dict(day=data['day'], source='短线侠', stamp='15:00', up=up, down=down,
+                first=first, auctionDown=None)
 
 
 def line(m, day, code, price=None):
@@ -120,6 +146,10 @@ def prepare(day, raw, prev, known, calendar, old, network):
     current = raw['data']
     s = dict(day=day, prevDay='', stamp='15:00', up=rows(raw, {'up','broken'}),
              down=rows(raw, {'down'}), yest=[], lines={})
+    s['poolSources'] = dict(up='短线侠', down='' if current.get('downMissing') else '东方财富')
+    limits = closing_limits(current)
+    if limits:
+        s['marketLimits'] = limits
     if old:
         s['prevDay'], s['yest'] = old['prevDay'], old['yest']
         s['prevSource'] = old.get('prevSource', '盘面雷达收盘存档 · 短线侠题材')
@@ -206,6 +236,7 @@ def include_touches(s, stocks):
             if limit in l['p'] or any(p == limit for _, p in stocks.get(c, ())):
                 r = names[c]
                 s[group].append(dict(code=c, name=r['name'], tags=r['tags'], limit=limit,
+                                     source='腾讯行情', poolDay=s['day'],
                                      sealed=l['p'][-1]==limit, opened=l['p'][-1]!=limit,
                                      price=l['p'][-1]))
 

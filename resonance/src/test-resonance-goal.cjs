@@ -48,7 +48,7 @@ async function exercise(browser,correction){
    });
    const $=q=>p.locator(q),read=q=>$(q).innerText(),click=q=>$(q).click(),tick=t=>p.clock.runFor(t);
    const change=(values,delay=0,prior=0)=>p.evaluate(([values,delay,prior])=>Object.assign(window,{values,delay,prior}),[values,delay,prior]);
-   await p.goto(base);await tick(6100);
+   await p.goto(base+'?focus=000158');await tick(6100);
    await click('[data-theme="华为算力"]');
    const high={'000158':10.12,'002261':10.11,'600410':10.10};
    await change(high);await tick(3100);
@@ -206,7 +206,10 @@ async function exercise(browser,correction){
    await $('#archiveSummary').filter({hasText:'前日复盘 2026-12-25'}).waitFor();
    assert.equal(await read('#moment'),'09:35:39');
    assert.match(await read('#phaseState'),/集体退潮[\s\S]*二六三[\s\S]*6\/11/);
-   assert.match(await read('#cycleBar'),/仓位＜2成/);
+   // The Dec 25 review explicitly identifies this as high consolidation.
+   // The first core floor takes precedence over the single-signal cap.
+   assert.match(await read('#stageBadge'),/高位震荡/);
+   assert.match(await read('#cycleBar'),/当日锁定.*整组禁做/);
    await $('#hotSummary').filter({hasText:'该时点未采集'}).waitFor();
    await seek(423);assert.match(await read('#cycleBar'),/整组禁做/);
    await p.goto(base+'?date=2026-12-28&focus=000158&at=10:27:15');await tick(1300);

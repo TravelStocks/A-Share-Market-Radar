@@ -3,15 +3,18 @@ const ReviewSource = (() => {
   const BASE = 'https://travelstocks.github.io/daily-trading-review/';
   const fail = message => { throw new Error('复盘读取失败：' + message); };
   const clean = s => typeof s === 'string' && s.trim().length > 0 && s.length <= 160 && !/[<>\u0000-\u001f\ufffd]/.test(s);
+  const optional = s => s === undefined || s === '' || clean(s);
+  const label = value => clean(value) && !/^(?:待填|待核|待定|未填写|[-—]+)$/.test(value.trim()) ? value.trim() : '';
   const dayOK = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;
   const today = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10);
   const validStock = s => typeof s.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(s.code) &&
-    clean(s.name) && clean(s.role);
-  const validGroup = g => clean(g.title) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
+    clean(s.name) && clean(s.role) && optional(s.position) && optional(s.stage);
+  const validGroup = g => clean(g.title) && optional(g.stage) && Array.isArray(g.stocks) && g.stocks.length > 0 &&
     g.stocks.length <= 500 && new Set(g.stocks.map(s=>s.code)).size === g.stocks.length &&
     g.stocks.every(validStock);
   const holdingFields = ['theme','positionSize','position','nextOpen','nextIntraday','nextStrategy','themeNext','stopLoss'];
   const holdingKey = day => 'a-share-holding-plan-' + day + '-v1';
+  const notesKey = day => 'recap:' + day + ':plan-notes-v1';
   function normalizeHoldings(rows, day, names) {
     if (!Array.isArray(rows) || rows.length > 500) return [];
     const seen = new Set(), result = [];
@@ -68,23 +71,97 @@ const ReviewSource = (() => {
         if (dayOK(candidate)) executionDay = candidate;
       } else if (dayOK(row.executionDay)) executionDay = row.executionDay;
       return [{code,name,type:safe('type'),theme:safe('theme'),entryDay,executionDay,
+        position:label(row.position),role:label(row.role),stage:label(row.stage),
         failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy')}];
     });
   }
   function plans(source, names = {}) {
     if (!source || !dayOK(source.day)) return [];
+    const defaults = normalizePlans(source.plans,source.day,names);
+    try {
+      // Recent reports save a flat array of edits across the whole document.
+      // Overlay only the labelled cells of the original dated plan. Never
+      // attach private drafts to the publication cache, history or exports.
+      if (source.planNotes) {
+        const values = JSON.parse(localStorage.getItem(notesKey(source.day)));
+        if (Array.isArray(values) && validNotes(source) && values.length === source.planNotes.length &&
+            values.every(v=>typeof v==='string')) {
+          for (const row of source.planNotes.rows) {
+            const plan = defaults.find(p=>p.code===row.code);
+            if (!plan) continue;
+            const changed = row.stock !== undefined && !isOwner(values[row.stock],plan) ||
+              row.theme !== undefined && values[row.theme].trim() !== row.themeName;
+            for (const key of ['position','stage']) if (row[key] !== undefined)
+              plan[key] = changed ? '' : label(values[row[key]]);
+          }
+          return defaults;
+        }
+      }
+    } catch {}
     try {
       const raw = localStorage.getItem('a-share-operation-plan-' + source.day + '-v2');
       if (raw !== null) {
         const rows = JSON.parse(raw);
         if (Array.isArray(rows)) {
-          const defaults = normalizePlans(source.plans,source.day,names);
           const dates = [...new Set(defaults.map(p=>p.executionDay).filter(Boolean))];
           return normalizePlans(rows,source.day,names).map(p=>({...p,executionDay:p.executionDay || defaults.find(d=>d.code===p.code)?.executionDay || (dates.length===1?dates[0]:'')}));
         }
       }
     } catch {}
-    return normalizePlans(source.plans,source.day,names);
+    return defaults;
+  }
+  function validNotes(source) {
+    const layout = source.planNotes;
+    if (!layout) return layout === undefined;
+    const index = i => Number.isInteger(i) && i >= 0 && i < layout.length;
+    return Number.isInteger(layout.length) && layout.length > 0 && layout.length <= 5000 &&
+      Array.isArray(layout.rows) && layout.rows.length <= source.plans.length &&
+      new Set(layout.rows.map(r=>r.code)).size === layout.rows.length &&
+      layout.rows.every(r=>source.plans.some(p=>p.code===r.code) && index(r.position) &&
+        (r.stock === undefined || index(r.stock)) && (r.stage === undefined || index(r.stage)) &&
+        (r.theme === undefined || index(r.theme) && clean(r.themeName)));
+  }
+  function isOwner(value, plan) {
+    // Some reports prefix the stock name with a plan letter, e.g. A 电科网安.
+    const canonical = value => value.normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+    const actual = canonical(value.trim().replace(/^[A-Z]\s+/i,''));
+    const name = canonical(plan.name);
+    return actual === name || actual === plan.code || actual === name+plan.code || actual === name+'('+plan.code+')';
+  }
+  function planTable(doc, plans) {
+    const edits = new Map([...doc.querySelectorAll('[contenteditable]')].map((el,i)=>[el,i]));
+    if (!edits.size || edits.size > 5000 || !plans.length) return;
+    const rows = new Map();
+    for (const el of edits.keys()) {
+      if (!['定位','地位','个股地位'].includes(el.dataset.key)) continue;
+      const tr = el.closest('tr');
+      if (!tr) continue;
+      const owner = tr.querySelector('[data-key="标的"],[data-key="个股"],[data-key="观察顺序"]');
+      if (!owner) continue;
+      const matches = plans.filter(p=>isOwner(owner.textContent,p));
+      if (matches.length !== 1) continue;
+      const {code} = matches[0];
+      // If a stock occurs in multiple plan rows, do not guess which one wins.
+      if (rows.has(code)) { rows.set(code,null); continue; }
+      const stage = tr.querySelector('[data-key="阶段"],[data-key="题材阶段"]');
+      const theme = tr.querySelector('[data-key="题材"]');
+      const row = {code,position:edits.get(el)};
+      if (edits.has(owner)) row.stock = edits.get(owner);
+      if (edits.has(stage)) row.stage = edits.get(stage);
+      if (edits.has(theme) && clean(theme.textContent)) {
+        row.theme = edits.get(theme); row.themeName = theme.textContent.trim();
+      }
+      rows.set(code,row);
+    }
+    const linked = [...rows.values()].filter(Boolean);
+    if (!linked.length) return;
+    const fields = [...edits.keys()];
+    for (const row of linked) {
+      const plan = plans.find(p=>p.code===row.code);
+      for (const key of ['position','stage']) if (row[key] !== undefined)
+        plan[key] = label(fields[row[key]].textContent);
+    }
+    return {length:fields.length,rows:linked};
   }
   function valid(d) {
     try {
@@ -99,10 +176,10 @@ const ReviewSource = (() => {
           new Set(d.holdings.map(p=>p.code)).size === d.holdings.length && d.holdings.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
             holdingFields.every(k=>typeof p[k] === 'string' && p[k].length <= 4000))) &&
-        (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
+        validNotes(d) && (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
           new Set(d.plans.map(p=>p.code)).size === d.plans.length && d.plans.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
-            ['type','theme','entryDay','failureAction','nextStrategy'].every(k=>p[k] === undefined || p[k] === '' || clean(p[k])) &&
+            ['type','theme','entryDay','failureAction','nextStrategy','position','role','stage'].every(k=>optional(p[k])) &&
             (p.executionDay === '' || dayOK(p.executionDay))));
     } catch { return false; }
   }
@@ -136,20 +213,31 @@ const ReviewSource = (() => {
       const table = el.querySelector('table');
       if (!table) fail('分组表格缺失：' + title);
       const heads = [...table.querySelectorAll('thead th')].map(text);
-      const roleIndex = heads.findIndex(h=>/^(角色|定位|地位)$/.test(h));
-      const stockIndex = heads.findIndex(h=>/^(核心标的|标的|个股|股票|名称与代码|股票名称及代码)$/.test(h));
+      const column = pattern => {
+        if (heads.filter(h=>pattern.test(h)).length > 1) fail('分组表头重复：' + title);
+        return heads.findIndex(h=>pattern.test(h));
+      };
+      const positionIndex = column(/^(个股地位|地位|定位)$/);
+      const roleIndex = heads.includes('角色') ? column(/^角色$/) : positionIndex;
+      const stageIndex = column(/^(题材阶段|阶段)$/);
+      const stockIndex = column(/^(核心标的|标的|个股|股票|名称与代码|股票名称及代码)$/);
       if (roleIndex < 0 || stockIndex < 0) fail('分组表头发生变化：' + title);
       const seen = new Set(); const stocks = [];
       for (const row of table.querySelectorAll('tbody tr')) {
         const cells = row.querySelectorAll('td');
+        if (cells.length !== heads.length) fail('梯队数据列不完整：' + title);
         const raw = text(cells[stockIndex]);
         const match = raw.match(/^(.+?)\s*[（(]?\s*(\d{6})\s*[）)]?$/);
         if (!match) fail('股票名称或代码缺失：' + title);
         const stock = {code:match[2],name:match[1].trim(),role:text(cells[roleIndex])};
+        const position = label(text(cells[positionIndex])), stage = label(text(cells[stageIndex]));
+        if (position) stock.position = position;
+        if (stage) stock.stage = stage;
         if (!clean(stock.name) || !clean(stock.role)) fail('股票数据异常：' + title);
         if (!seen.has(stock.code)) { seen.add(stock.code); stocks.push(stock); }
       }
-      return {title,stocks};
+      const stage = stocks[0]?.stage;
+      return stage && stocks.every(r=>r.stage===stage) ? {title,stocks,stage} : {title,stocks};
     });
     const summary = text(roots[0].querySelector('h2,h3'));
     const total = summary.match(/(\d+)\s*组/), unique = summary.match(/(\d+)\s*只个股/);
@@ -172,6 +260,8 @@ const ReviewSource = (() => {
     const data = {day,url,groups,plans:normalizePlans(defaults('[data-plan-defaults]'),day,names),
       holdingDay:dayOK(target) && target>day ? target : '',
       holdings:normalizeHoldings(defaults('[data-holding-defaults]'),day,{...STOCK_NAMES,...names})};
+    const notes = planTable(doc,data.plans);
+    if (notes) data.planNotes = notes;
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
@@ -188,5 +278,5 @@ const ReviewSource = (() => {
     const url = BASE + path.split('/').map(encodeURIComponent).join('/') + '#review-ladders';
     return parse(await read(url.split('#')[0]),row.date_iso,url);
   }
-  return Object.freeze({latest,valid,plans,holdings,holdingKey});
+  return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey});
 })();

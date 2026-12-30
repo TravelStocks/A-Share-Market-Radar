@@ -33,6 +33,8 @@
    <div class="cols colhdr" id="marketCols"><span>题材</span><button data-order="0">触板</button><button data-order="1">昨封</button><button data-order="2">跌停</button></div>
    <div id="reviewCols"><span>近 5 分钟同涨 / 同跌</span><span>等权涨幅</span></div>
    <div id="market"></div><div id="themes"></div>
+   <div id="specialFocus"></div>
+   <section id="limitScope" aria-label="当前题材涨跌停扩散" hidden></section>
    <div class="railfoot"><span id="numTheme"></span><button id="st" aria-pressed="false"><em></em>包含 ST</button></div>
  </aside>
  <div id="scrim" hidden></div>
@@ -78,6 +80,7 @@
     <div class="chartPane">
     <div class="head graphhead">
      <div class="title"><button id="choose" title="切换题材"><strong id="subject"></strong><i data-icon="chev"></i></button><span class="muted" id="subtitle">分时叠加</span>
+      <button id="stageBadge" hidden aria-haspopup="dialog"></button>
       <a id="mobileReview" target="_blank" rel="noopener"></a>
       <button id="manage" class="tool"><i data-icon="edit"></i>管理个股</button>
       <select aria-label="昨封与跌停对照范围" id="compare" title="对照范围只影响昨封股和跌停股">
@@ -90,6 +93,7 @@
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <button id="cycleBar" hidden aria-haspopup="dialog" aria-label="题材纪律与退潮依据"></button>
+    <button id="mobileLimits" hidden aria-haspopup="dialog"></button>
     <section id="phaseState" hidden aria-label="分歧与回流跟踪"></section>
     <div class="cards" id="cards"></div>
     <div id="relay" hidden aria-label="核心股与题材跟随"></div>
@@ -197,12 +201,13 @@
  <div class="cycleBody">
   <div id="cycleDecision"></div>
   <div class="cycleEvidence"><section><h3>核心跌停与撬板</h3><div id="cycleChecks"></div></section>
-   <section><h3>组内后排首板</h3><div id="cycleFirsts"></div></section></div>
-   <p class="cycleHint">09:45 起查组内是否出现过首板。昨封晋级、重复回封不计，炸板保留首次记录。封板率与炸板率按状态可核的首板计算，回封计入在封。至少两只炸开且占已触首板的一半时预警。接力需不同时间首板、仍有在封、无待核和集体炸板。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+   <section><h3>后排首板</h3><div id="cycleFirsts"></div></section></div>
+   <p class="cycleHint">09:45 起核查后排首板。名单外归属明确的同题材首板也计入，单列显示，不参与共振均线。昨封晋级、重复回封不计，炸板保留首次记录。封板率与炸板率按状态可核的首板计算，回封计入在封。至少两只炸开且占已触首板的一半时预警。接力需不同时间首板、仍有在封、无待核和集体炸板。核心须离开跌停价至少 1 个百分点并保持 60 秒，按昨收计算。跌回阈值下方或采样中断重新计时。</p>
+  <div id="outsideBoards"></div>
   <div class="cycleHeading"><h3>总龙与补涨龙</h3><button class="tool" id="cycleManage">管理个股</button></div>
   <div id="cycleLeaders"></div>
   <div class="cycleFields">
-   <label>题材阶段<select id="cycleStage"><option value="">待判断</option><option value="rise">主升期</option><option value="shock">主升期 · 外力强制退潮</option><option value="range">高位震荡</option><option value="fall">退潮期</option></select></label>
+   <label>题材阶段<select id="cycleStage"><option value="">复盘阶段</option><option value="start">启动期</option><option value="rise">主升期</option><option value="shock">主升期 · 外力强制退潮</option><option value="split">分歧期</option><option value="repair">修复期</option><option value="back">回流期</option><option value="range">高位震荡</option><option value="fall">退潮期</option></select></label>
    <label>资金分流<select id="cycleRival"><option value="">待判断</option><option value="none">未见竞争题材</option><option value="yes">有竞争题材</option></select></label>
   </div>
   <label class="priorSplit"><input type="checkbox" id="priorSplit"> 已核实上一交易日有分歧</label>

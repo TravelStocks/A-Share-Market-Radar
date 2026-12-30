@@ -3,7 +3,7 @@ function signalStyle(kind){
  switch(kind){
    case '瞬时急杀':return {tone:'down',rank:2,ms:6000,risk:'rush'};
    case '逼近跌停':case '触跌停已撬':case '已在跌停':return {tone:'down',rank:3,ms:8000,risk:'limit'};
-   case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
+   case '跌停扩散':case '集体退潮':case '周期禁做':return {tone:'amber',rank:4,ms:14000,risk:'critical'};
    case '题材分歧':return {tone:'amber',rank:2,ms:7000,risk:'slide'};
    case '核心回落':return {tone:'down',rank:3,ms:8500,risk:'rush'};
    case '水下修复':return {tone:'blue',rank:1,ms:3000};

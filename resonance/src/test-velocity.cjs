@@ -67,32 +67,32 @@ for(const clock of [Three,Ten,Model]){
    assert.equal(e.span,9,'ten-second window uses closest real sample')
  }
  const last=result.rates[clock.index('09:30:16',true)];
- assert.equal(last.instant.span,3);
- assert(Math.abs(last.instant.rate-(10.13/9.89-1)*100)<1e-9)
+ assert.equal(last.instant,undefined);
+ assert.equal(last.fast.span,9);
 }
 assert.deepEqual(kinds(scan(burst,Three,'09:30:12')),['快速拉升'],'future three-second sample hidden');
 const jitter=scan(three([['09:30:02',10],['09:30:04',10.5],['09:30:08',10.5],
   ['09:30:12',10.5],['09:30:13',10.5],['09:30:18',10.5]]),Three);
-assert.deepEqual(Array.from(jitter.rates.slice(1),r=>r.instant?.span),[undefined,2,4,4,undefined,undefined]);
-assert.deepEqual(kinds(jitter),[],'the three-second column adds no new alert threshold');
+assert(jitter.rates.filter(Boolean).every(r=>!('instant' in r)));
+assert.deepEqual(kinds(jitter),[],'brief changes alone cannot fire a ten-second alarm');
 const gradual=three(Array.from({length:21},(_,i)=>[Three.times[i+1],10-i/100]));
 const slide=scan(gradual,Three);
 assert.deepEqual(kinds(slide),['快速下杀']);assert.equal(slide.events[0].span,60);
 assert.equal(slide.rates[21].minute.span,60);
 const afternoon=scan(three([['11:30:00',10],['13:00:01',9.5],['13:00:04',9.5]]),Three);
-assert.equal(afternoon.rates[Three.index('13:00:01',true)].instant,null);
-assert.equal(afternoon.rates[Three.index('13:00:04',true)].instant.span,3);
+assert.equal(afternoon.rates[Three.index('13:00:01',true)].fast,null);
+assert.equal(afternoon.rates[Three.index('13:00:04',true)].fast,null);
 assert.deepEqual(kinds(scan(three([['09:29:59',10],['09:30:09',10.5]]),Three)),[],'exclude auction');
 const old=frames([['09:30:09',10],['09:30:12',10.2]]);
-assert.equal(scan(old,Three).rates[4].instant,null,'no fake instant rate for adjacent legacy times');
-assert.equal(scan({p:[10,10.3]},Three).rates[20].instant,null,'no instant rate from minute close');
+assert.equal(scan(old,Three).rates[4].fast,null,'no ten-second reference');
+assert.equal(scan({p:[10,10.3]},Three).rates[20].fast,null,'no rate from sparse minute closes');
 const mixed=scan(three([['09:30:15',10.25],['09:30:18',10.1]],old),Three);
-assert.equal(mixed.rates[5].instant,null,'never invent a three-second return across an upgrade');
-assert.equal(mixed.rates[6].instant.span,3);
+assert.equal(mixed.rates[5].instant,undefined);
+assert.equal(mixed.rates[6].instant,undefined);
 assert.equal(mixed.rates[6].fast.span,9,'old quotes are still eligible for the existing ten-second metric');
 const tape3=Velocity.scan(tape,{},Three,3,'09:30:09');
-assert.equal(tape3.rates[1].instant.span,3);
-assert(Math.abs(tape3.rates[1].instant.rate-1.2)<1e-9);
+assert.equal(tape3.rates[1].instant,undefined);
+assert.equal(tape3.rates[1].fast,null);
 const close=three([['14:59:50',10],['14:59:58',10.01]],{p:{241:9.85}});
 assert.equal(scan(close,Three,'14:59:58').rates[Three.last].t,53998);
 assert.equal(scan(close,Three).rates[Three.last].t,54000);

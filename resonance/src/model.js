@@ -248,7 +248,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
    let first=0,at='',how='';
    if(j!==1){
     const evidence=[],dated=j===0?row.first:row.last;
-    if(dated)evidence.push([eventIndex(dated),dated,j===0?'短线侠或东财首封':'东财末封']);
+    if(dated)evidence.push([eventIndex(dated),dated,j===0?(row.source||'短线侠或东财')+'首封':(row.source||'东财')+'末封']);
     const hit=data.raw.reduce((a,x)=>eq(x.price,limit)&&(!a||x.time<a.time)?x:a,null);
     // The down pool gives the LAST seal. An earlier floor in the same
     // cell matters. The up pool's dated first seal keeps its precedence.
@@ -272,11 +272,11 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  if(watch)for(const {title,stocks} of (extra.length?[...watch,{title:null,stocks:extra}]:watch)){
    const sets=[[],[],[],[]];
    if(title!==null)groups.set(title,sets);
-   for(const {code,name,role,core,positionRole,priority} of stocks){
+   for(const {code,name,role,core,positionRole,priority,rankLabel,planNote,detail} of stocks){
      if(!byCode.has(code))byCode.set(code,series(code,name,s.lines[code]||{}));
      if(!memberships.has(code))memberships.set(code,[]);
      const rows=memberships.get(code);
-     const r={...byCode.get(code),tags:[title],role,core,positionRole,priority,j:3,first:0,at:'',how:'复盘题材'};
+     const r={...byCode.get(code),tags:[title],role,core,positionRole,priority,rankLabel,planNote,detail,j:3,first:0,at:'',how:'复盘题材'};
      rows[3]=r;sets[3].push(r);
      // A watched name can reach its limit before the public pools catch up.
      // Only a dated observation can place a touch on the replay timeline.
@@ -288,7 +288,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(!hit)continue;
        rows[j]={...r,j,limit,first:hit.i,at:seconds(hit.time),how:hit.source,unknown:!num(r.p[end])}
      }
-     for(const j of [0,1,2])if(rows[j])sets[j].push({...rows[j],tags:[title],role})
+     for(const j of [0,1,2])if(rows[j])sets[j].push({...rows[j],tags:[title],role,rankLabel,planNote,detail})
    }
  }
  // Market view only. A newly known theme adds yesterday's winner from the open.

@@ -25,7 +25,9 @@ async function check(b,[dd,code,name,time,kind],mode){
  try{
    await p.clock.install({time:new Date(goal-22000)});
    await p.clock.pauseAt(new Date(goal-21000));
-   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:read('index.html')}):r.abort());
+   // Explicit focus is required for a named case outside the daily top four.
+   const entry=url+'?focus='+code;
+   await p.route('**/*',r=>r.request().url()===entry?r.fulfill({contentType:'text/html; charset=utf-8',body:read('index.html')}):r.abort());
    await p.addInitScript(({day,goal,at,prev,up,down,review,data,code,mode})=>{
      localStorage.setItem('theme-radar.review.v1',JSON.stringify(review));
      const h=sec=>new Date(sec*1000).toISOString().slice(11,19);
@@ -55,7 +57,7 @@ async function check(b,[dd,code,name,time,kind],mode){
        minute:async c=>({code:c,day,prev:c===code?prev:10,points:[]})};
      Object.defineProperty(window,'Feeds',{get:()=>feeds,set:()=>{}})
    },{day,goal,at,prev,up,down,review,data,code,mode});
-   await p.goto(url);
+   await p.goto(entry);
    await p.clock.runFor(20800);
    await p.evaluate(({code,time,goal})=>{
      let consecutive=0;

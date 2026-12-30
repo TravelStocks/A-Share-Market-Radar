@@ -41,10 +41,9 @@ const makePage=(day,groups)=>'<title>复盘（'+day+'）</title><section id="rev
    const has=async code=>(await codes()).includes(code);
    await p.goto(base);await ready();
    assert.equal(await text('#subject'),'量子科技');
-   assert.equal(await text('#numTheme'),'5 个题材 · 去重 25 只');
-   await click('[data-theme="华为算力"]');
-   assert.deepEqual(await codes(),['000158','002261','600410']);
-   await click('[data-theme="量子科技"]');
+   assert.equal(await text('#numTheme'),'4 个题材 · 去重 22 只');
+   assert.equal(await $('#themes .ladderRow').count(),4);
+   assert.equal(await $('[data-theme="华为算力"]').count(),0);
    assert.deepEqual(await codes(),roster.map(r=>r.code).sort());
    assert.match(await text('[data-layer="3"]'),/\+1\.25%/);
    assert.match(await text('#breadth'),/3 同涨.*1 同跌.*4 家/);

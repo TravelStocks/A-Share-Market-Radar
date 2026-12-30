@@ -1513,3 +1513,181 @@ body.big #spotlight{width:min(360px,calc(100% - 24px));--edge:12px}
  #flashes:has(.flash:nth-child(2)) .flash{padding-block:1px 5px}
  #flashes{gap:2px}
 }
+/* Review workspace · keep typography and spacing stable as prices update. */
+:root{--bg:#080f17;--panel:#101b27;--panel2:#152535;--muted:#9aafc4;--line:#27394b;--faint:#1e3040;--teal:#58dfce;--rail-width:clamp(236px,17.4vw,288px)}
+header{border-bottom:1px solid #263847;background:#0d1824}
+header .identity b{letter-spacing:1.4px}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+button:focus-visible .stockRank{color:#fff}
+.watching #rail{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.watching #rail>*{flex-shrink:0}
+.watching #themes{overflow:visible;flex:0 0 auto}
+.watching #reviewCols{padding:0 13px;height:25px;color:var(--muted)}
+.watching .railhead{min-height:45px}
+.watching .ladderRow{padding:10px 13px 9px;background:transparent;box-shadow:none}
+.watching .ladderRow:hover{background:#162636}
+.watching .ladderRow.active{background:#103234;box-shadow:inset 3px 0 var(--teal)}
+.ladderRow .themeIndex{font:600 11px var(--mono);letter-spacing:.4px;color:#7a92aa}
+.ladderRow.active .themeIndex{color:var(--teal)}
+.ladderRow .ladderPhase{display:flex;gap:7px;margin-top:3px;color:var(--muted);font-size:12px}
+.ladderPhase em,.planRole{font-style:normal}
+.ladderPhase em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bdcfe2}
+.ladderRow.active .ladderPhase em{color:#a9ede4}
+.ladderRow .ladderPhase small{flex:none;font:11px var(--mono);border:0;border-left:1px solid #3b5162;padding:0 0 0 7px}
+.watching .ladderRow .ratio{height:3px;margin:7px 0 5px}
+.ladderRow .ladderDetail span:last-child{max-width:57%;white-space:nowrap}
+.ladderRow:not(.active)>span b.num.pos{color:var(--red)}
+.ladderRow:not(.active)>span b.num.neg{color:var(--green)}
+#specialFocus:empty,body:not(.watching) #specialFocus{display:none}
+.directFocus{width:100%;padding:9px 12px;border-top:1px solid var(--line);text-align:left;color:var(--sub);font-size:12px}
+.directFocus[aria-pressed=true]{color:var(--teal);background:#153334}
+.watching .railfoot{padding:10px 13px;margin-top:auto}
+#limitScope{padding:6px 0 0;background:#0b151f}
+#poolDetail{display:block;white-space:normal;text-align:left;width:100%;padding:12px 13px 10px;border-top:1px solid var(--line);background:#101e2b}
+#poolDetail:hover{background:#142535}
+.poolTop,.poolTop>b,.poolTop>small,.poolName,.marketTotal,.marketNumbers{display:flex;align-items:center}
+.poolTop,.marketTotal,.marketNumbers{justify-content:space-between}
+.poolTop>b{font-size:14px;gap:7px}.poolTop svg{color:var(--teal)}
+.poolTop>small,.marketTotal,.poolFoot{font-size:11px;color:var(--muted)}
+.poolCounts{display:grid;grid-template-columns:1fr 1fr 1fr;margin:14px 0 8px}
+.poolCounts>span{display:grid;row-gap:2px;justify-content:center}
+.poolCounts>span+span{border-left:1px solid #304456}
+.poolCounts b{font:600 21px/1.2 var(--mono);text-align:center}
+.poolCounts small{font-size:12px;color:var(--sub)}
+.poolRisk,.poolEmpty,.poolFoot{display:block;font-size:12px;color:var(--muted);padding:4px 0}
+.poolRisk{color:#c1d4e7;border-block:1px solid var(--line);margin-bottom:5px}
+.poolRisk.hot{color:#ffc377;font-weight:700}
+.poolName{height:26px;gap:7px;font-size:12px}
+.poolName time,.marketTotal time{margin-left:auto;color:var(--muted);font:12px var(--mono)}
+.poolName em{font:11px var(--font);color:#aac2db}.poolName .ext{color:var(--teal)}
+.marketTotal{border-top:1px solid var(--line);padding-top:8px;margin-top:7px}
+.marketNumbers{color:var(--sub);font-size:12px;padding-top:4px}
+.marketNumbers b{font:600 14px var(--mono)}
+.poolProof{margin:12px 0;border-block:1px solid var(--line);padding:10px 3px;line-height:1.6}
+.poolProof p{font-size:12px;color:var(--sub);margin:6px 0 9px}
+.poolProof small{font:11px var(--mono);color:var(--muted)}
+#stageBadge{flex:0 1 auto;max-width:12em;border:1px solid #30516c;border-radius:4px;padding:3px 7px;color:#a8cfff;background:#142c40;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageBadge:hover{border-color:#86bfe8;color:#ddf2ff}
+#stageBadge[data-risk="1"]{background:#39291d;color:#ffbd71;border-color:#78532c}
+#mobileLimits{display:none}
+.watching .graphhead .title{gap:8px}
+.watching .members .rankCell{text-align:left;padding-inline:5px}
+.rankCell small{display:block;color:#aec1d6;font:11px/1.5 var(--font);margin:1px 0}
+.stockRank,.planRole{display:inline-block;font:600 12px/1.55 var(--font);border-radius:3px;padding:0 5px;background:#223346;color:#c5d6e7;vertical-align:middle;max-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stockRank.leader{color:#ffcf75;background:#3b301b}
+.stockRank.key{color:#7be4d9;background:#123639}
+.stockRank.volume{color:#a8caff;background:#1c3454}
+.planRole{font-size:11px;color:#bfdaef;background:#243b4d;max-width:7em}
+.planStock.alarm .planRole,.heldStock.alarm .planRole{color:#ffdbb1;background:#4b3225}
+.planStock>button{gap:5px}
+.planStock>button strong,.heldStock>button strong{flex-shrink:0}
+.planStock .num,.heldStock .num{flex:none}
+.watching .planList{gap:6px}
+.watching .planStock{padding-inline:8px}
+.watching .planStock .num{font-size:16px}
+.watching .planStock strong{font-size:16px}
+@media(min-width:961px){
+ .watching main{gap:12px;padding-inline:clamp(10px,1vw,20px)}
+ .watching .planList{width:auto;min-width:0;flex:1;max-width:1100px}
+ .watching .planStock{flex:1 1 163px}
+ .watching #holdings,.watching #plans,.watching #hotCore{border-color:var(--line)}
+ .watching .members th{height:34px;background:#132331}
+ .watching .members td{height:44px}
+ .watching .members td:first-child button{font-weight:600}
+ .watching .members tr:hover td{background-color:#1a3141}
+ .watching .riskHead{border-bottom:1px solid var(--line)}
+}
+@media(min-width:961px) and (max-height:900px){
+ .watching .ladderRow{padding-block:7px}
+ .watching .ladderPhase{margin-top:1px}
+ .watching #poolDetail{padding-block:9px}
+ .watching .poolCounts{margin:8px 0 5px}
+ .watching .poolName{height:23px}
+ .watching .railhead{min-height:39px}
+ .watching .search{margin-bottom:4px}
+}
+@container (max-width:870px){
+ .watching .members td,.watching .members th{padding-inline:5px}
+ .members .rankCell{max-width:89px}
+ .members .rankCell small{max-width:7em;text-overflow:ellipsis;overflow:hidden}
+ .members .stockRank{font-size:11px;max-width:6em}
+}
+@container chartPane (max-width:820px){
+ .watching .graphhead{flex-wrap:wrap;padding-block:6px;gap:7px}
+ .watching .title{max-width:100%}
+ #stageBadge{font-size:11px;max-width:9em;padding:3px 5px}
+ .watching #manage{padding-inline:6px}
+}
+@media(max-width:960px){
+ .watching #rail{height:100dvh;max-height:100dvh}
+ #mobileLimits:not([hidden]){display:block;padding:5px 12px;text-align:left;color:var(--sub);font-size:12px;background:#132333}
+ .watching #poolDetail{padding-bottom:16px}
+ .planStock>button .planRole{font-size:10px;max-width:6em}
+}
+@media(max-width:720px){
+ .watching .graphhead .title{display:flex;flex-wrap:wrap;gap:5px;width:100%}
+ .watching #choose{max-width:68%}
+ #stageBadge{max-width:9em}
+ .watching .planStock{flex:1 1 42%;max-width:50%;padding:5px 4px}
+ .watching .planStock strong{font-size:14px}
+ .watching .planStock>button{gap:2px 4px}
+ .watching .planStock .num{font-size:14px;width:auto}
+ .watching .planStock .planRole{order:4;max-width:100%;background:transparent}
+ .watching .planMeta{margin-top:0}
+ .watching .graphhead .display{min-width:0}
+}
+/* Narrow cards keep the plan's position beside the alert. */
+.planStock{container:planCard / inline-size}
+.miniPosition{display:none}
+@container planCard (max-width:208px){
+ .planStock>button .planRole,.planMeta>span,.planMeta>small{display:none}
+ .planStock .planMeta{gap:3px;justify-content:space-between}
+ .planMeta>.miniPosition{display:block;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:600 11px/1.5 var(--font);color:#bcdaf2}
+ .planMeta button{gap:2px;font-size:11px}
+ .planMeta button svg{width:11px}
+}
+@media(min-width:961px) and (max-height:900px){
+ .watching .ladderRow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 7px}
+ .watching .ladderRow>span:first-child,.watching .ladderRow .ratio{grid-column:1/-1}
+ .watching .ladderRow .ladderPhase{grid-row:3;min-width:0;max-width:85px;font-size:11px}
+ .watching .ladderPhase small{display:none}
+ .watching .ladderRow .ratio{margin:1px 0;height:2px}
+ .watching .ladderDetail{gap:4px;font-size:11px}
+ .watching .ladderDetail span:last-child{font-size:11px;max-width:66px}
+ .watching .ladderRow .themeIndex{font-size:10px}
+ .watching .poolCounts b{font-size:18px}
+ .watching .poolRisk{margin:0}
+ .watching .poolName:nth-of-type(n+6){display:none}
+ .watching .railfoot{min-height:28px}
+ .watching .railfoot{padding:7px 12px}
+}
+@media(max-width:720px){
+ .watching .graphhead .title{gap:6px}
+ .watching .graphhead #mobileReview{display:none}
+ .watching #choose{min-width:0;max-width:calc(100% - 154px);flex:1 1 82px}
+ .watching #choose strong{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+ .watching #manage{margin-left:auto;height:27px;font-size:11px}
+ .watching .planStock .num{margin-left:auto}
+ .watching .planStock .planKey{width:15px}
+ .watching .planStock .planMeta{padding-top:3px}
+ .watching .planMeta button svg{display:none}
+ .watching #guard .guardHead #guardPins:has(.guardCommon){grid-template-columns:1fr 1fr}
+ .watching #guard .guardHead #guardPins .guardCommon{grid-column:1 / -1;grid-row:auto;padding:0}
+ .watching #guard .guardHead #guardPins .guardCommon~button{grid-column:auto;height:auto;font-size:11px;padding:3px 5px}
+}
+@container (max-width:600px){
+ .watching .members .sidehide,.watching .members .tinyhide{display:none}
+}
+@container (max-width:495px){
+ .watching .members .open-col{display:none}
+ .watching .members .rankCell{max-width:60px}
+ .watching .members .rankCell small{font-size:10px;max-width:5em}
+ .watching .members td,.watching .members th{padding-inline:3px}
+ .watching .members .rates>div{grid-template-columns:59px}
+}
+@container (max-width:358px){
+ .watching .members .attr-cell{display:none}
+ .watching .members .rankCell{max-width:54px}
+ .watching .members .stockRank{padding-inline:2px;max-width:48px}
+ .watching .members .rankCell small{max-width:4.8em}
+}

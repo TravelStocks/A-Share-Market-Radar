@@ -20,6 +20,15 @@ def source():
         dict(code='600410', name='华胜天成', role='后排')])])
 
 
+def staged():
+    item = source()
+    group = item['groups'][0]
+    group['stage'] = '观察'
+    for row in group['stocks']:
+        row['stage'] = '观察'
+    return item
+
+
 def page():
     return '''<!doctype html><html><head><title>复盘（2026.12.25 周五）</title></head>
     <body><section id="review-ladders"><h3>题材梯队 1 组 · 2 只个股</h3>
@@ -38,7 +47,7 @@ class ReviewArchiveTests(unittest.TestCase):
         raw = source()
         raw.update(plans=[dict(code='600000')], holdings=[dict(code='600001')], holdingDay='2026-12-28')
         raw['groups'][0]['comment'] = 'discard'
-        raw['groups'][0]['stocks'][0]['position'] = 'discard'
+        raw['groups'][0]['stocks'][0].update(positionSize='discard', nextStrategy='discard')
         with tempfile.TemporaryDirectory() as root, patch.object(review, 'SRC', Path(root)), patch.object(review, '_read') as network:
             Path(root, 'review-history.json').write_text(json.dumps({DAY: raw}), encoding='utf8')
             result = review.get_review(DAY, network=True)
@@ -56,18 +65,50 @@ class ReviewArchiveTests(unittest.TestCase):
             network.assert_not_called()
 
     def test_parse_table_only(self):
-        self.assertEqual(review.parse(page(), DAY, URL), source())
+        self.assertEqual(review.parse(page(), DAY, URL), staged())
         renamed = page().replace('<details class="rx-ladder"><summary>', '<div class="rx-ladder"><h4>').replace('</summary>', '</h4>').replace('</details>', '</div>')
-        self.assertEqual(review.parse(renamed, DAY, URL), source())
+        self.assertEqual(review.parse(renamed, DAY, URL), staged())
+
+    def test_stage_position_and_role_are_distinct(self):
+        html = (page().replace('<th>角色', '<th>个股地位</th><th>角色')
+                .replace('<td>核心', '<td>趋势总龙</td><td>核心')
+                .replace('<td>后排', '<td>跟随修复</td><td>后排'))
+        parsed = review.parse(html, DAY, URL)
+        self.assertEqual(review.normalize(parsed, DAY), parsed)
+        group = parsed['groups'][0]
+        self.assertEqual(group['stage'], '观察')
+        self.assertEqual(group['stocks'][0]['position'], '趋势总龙')
+        self.assertEqual(group['stocks'][0]['role'], '核心')
+        self.assertNotIn('plans', parsed)
+        for other in ['修复', '待核', '', '&lt;script&gt;']:
+            mixed = html.replace('<td>观察', '<td>'+other, 1)
+            group = review.parse(mixed, DAY, URL)['groups'][0]
+            self.assertNotIn('stage', group)
+            self.assertEqual(group['stocks'][1]['stage'], '观察')
+        for duplicate in ['阶段', '定位', '角色']:
+            with self.assertRaises(ValueError):
+                review.parse(html.replace('<th>标的', '<th>'+duplicate+'</th><th>标的'), DAY, URL)
+
+    def test_embedded_ladder_matches_public_projection(self):
+        history = json.loads((review.SRC/'review-history.json').read_text('utf8'))
+        for day in ['2026-12-25', '2026-12-28', '2026-12-29']:
+            self.assertEqual(review.normalize(history[day], day)['groups'], history[day]['groups'])
+            self.assertNotIn('planNotes', review.normalize(history[day], day))
 
     def test_dated_network_directory(self):
         directory = [dict(date_iso='2026-12-24', page_path='pages/older.html'),
                      dict(date_iso=DAY, page_path='pages/2026-12-25.html')]
         with tempfile.TemporaryDirectory() as root, patch.object(review, 'SRC', Path(root)), patch.object(review, '_read', side_effect=[json.dumps(directory), page()]) as read:
-            self.assertEqual(review.get_review(DAY, network=True), source())
+            self.assertEqual(review.get_review(DAY, network=True), staged())
             self.assertEqual([call.args[0] for call in read.call_args_list],
                              [review.BASE+'site-data.json', URL.split('#')[0]])
             self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_dated_legacy_directory_separator(self):
+        directory = [dict(date_iso=DAY, page_path=r'pages\2026.12.25.html')]
+        with tempfile.TemporaryDirectory() as root, patch.object(review, 'SRC', Path(root)), patch.object(review, '_read', side_effect=[json.dumps(directory), page()]) as read:
+            self.assertEqual(review.get_review(DAY, network=True)['groups'], staged()['groups'])
+            self.assertEqual(read.call_args_list[-1].args[0], review.BASE+'pages/2026.12.25.html')
 
     def test_missing_ambiguous_or_unsafe_directory(self):
         good = dict(date_iso=DAY, page_path='pages/2026-12-25.html')

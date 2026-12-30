@@ -343,13 +343,89 @@
           ((t>='0915' && t<='1130') || (t>='1300' && t<='1500'))) latest=t;
     return latest?latest.slice(0,2)+':'+latest.slice(2):'';
   }
+  const shortRoot='https://ds.duanxianxia.com/vendor/stockdata/';
+  const shortName='短线侠', eastName='东方财富';
+  const identity=name=>txt(name).normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+  const population=v=>typeof v==='number'||typeof v==='string'&&/^\d+$/.test(v)
+    ? Number.isSafeInteger(+v)&&+v>=0&&+v<=20000?+v:null : null;
+  function exchangeTime(day){
+    const now=new Date(Date.now()+28800000).toISOString();
+    return day<now.slice(0,10)?'15:00:00':now.slice(11,19)
+  }
+  function boardTime(raw,until){
+    const t=hms(raw);
+    return t&&t<=until&&((t>='09:25:00'&&t<='11:30:00')||(t>='13:00:00'&&t<='15:00:00'))?t:''
+  }
+  // The public PM file contains today's minute counts, not a stock list.
+  // Keep the two sides of the same minute together, ignore yesterday's
+  // last_now, and never attach a future minute to a real-time panel.
+  function marketCounts(data,day,until){
+    const {ZT:up,DT:down,SBJS:first,LBJS:multi}=data?.now||{};
+    if(data?.date!==day||!Array.isArray(up)||!Array.isArray(down)||
+       up.length!==down.length||up.length>257)return null;
+    for(let i=up.length-1;i>=10;i--){
+      // 09:15 .. 11:30 and 13:00 .. 15:00 inclusive (257 observations).
+      const min=i<136?555+i:780+i-136;
+      const stamp=String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');
+      if(stamp>until.slice(0,5))continue;
+      const z=population(up[i]),d=population(down[i]);
+      if(z===null||d===null)continue;
+      const f=population(first?.[i]),b=population(multi?.[i]);
+      return {day,source:shortName,stamp,up:z,down:d,first:f!==null&&f<=z&&(b===null||b+f===z)?f:null}
+    }
+    return null
+  }
+  // jjlive_dlimit includes non-sealed candidates and yesterday's losers.
+  // Only 09:25 orders explicitly labelled as today's limits are evidence.
+  // kdata[0] is the opening price. It says nothing about the current seal.
+  function openingLimits(data,day,until){
+    const n=population(data?.yzcount);
+    if(data?.date!==day||until<'09:25:00'||!Array.isArray(data.list)||n===null)return null;
+    const found=new Map();
+    for(const r of data.list){
+      if(!pos(r?.t25)||!/^跌停(?:首板|[1-9]\d*连?板)$/.test(txt(r.lbinfo)))continue;
+      if(!validCode(r.code)||!txt(r.name)||found.has(r.code)||!Array.isArray(r.kdata))return null;
+      const price=pos(r.kdata[0]),prev=pos(r.kdata[4]);
+      if(!price||price>=prev)return null;
+      found.set(r.code,{code:r.code,name:txt(r.name),day,source:shortName,time:'09:25:00',
+        price,tags:unique(Array.isArray(r.reason)?r.reason:[])})
+    }
+    return found.size===n?[...found.values()]:null
+  }
+  // Shared across background and manual pool updates. No watchlist is sent.
+  const summaries=new Map();
+  function summaryFile(file,day,once=false){
+    const start=Date.now(),prior=summaries.get(file);
+    if(prior?.day===day&&prior.next>start)return prior.task;
+    const entry={day,next:start+30000};
+    entry.task=read(shortRoot+file+'.json',2600).then(data=>{
+      if(once&&exchangeTime(day)>='09:31:00'&&openingLimits(data,day,exchangeTime(day)))entry.next=Infinity;
+      return data
+    }).catch(e=>{
+      if(e?.status===403||e?.status===429)entry.next=Date.now()+100000;
+      return null
+    });
+    summaries.set(file,entry);
+    return entry.task
+  }
+  function dailyBoard(live,current,weekday,hm){
+    if(live?.result!=='success'||!Array.isArray(live.list))return false;
+    try{dayKey(live.date)}catch{return false}
+    // A previous session is relevant over the weekend and before the open.
+    if(weekday&&hm>='09:25'&&live.date!==current)return false;
+    const seen=new Set();
+    for(const row of live.list){
+      if(!validCode(row?.code)||!txt(row.name)||seen.has(row.code))return false;
+      seen.add(row.code)
+    }
+    return true
+  }
   async function pools(onSeals) {
     const plates=soft(read('https://api.duanxianxia.com/vendor/stockdata/platelive_1.json',3800));
-    const live=await soft(read('https://ds.duanxianxia.com/vendor/stockdata/ztlive_all.json'));
+    const live=await soft(read(shortRoot+'ztlive_all.json'));
     const current=today(),weekday=new Date(current).getUTCDay()%6!==0;
-    const hm=new Date(Date.now()+28800000).toISOString().slice(11,16);
-    const ok=live?.result==='success'&&Array.isArray(live.list)&&
-       !(weekday&&hm>='09:30'&&hm<='15:05'&&live.date<current);
+    const hm=exchangeTime(current).slice(0,5);
+    const ok=dailyBoard(live,current,weekday,hm);
     const day=ok?live.date:current, warnings=[];
     if(!ok)warnings.push('短线侠触板明细暂缺，暂用东财同日股池');
     dayKey(day);
@@ -358,31 +434,52 @@
       return packet?.rows||null
     }):soft(east('DT',day));
     const tagReq=downReq.then(dt=>dt?soft(labels([...dt.keys()],day)):null);
-    const [zt,zb,dt,tags,plate]=await Promise.all([soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates]);
+    const [zt,zb,dt,tags,plate,pm,bid]=await Promise.all([
+      soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates,summaryFile('pmlive',day),
+      exchangeTime(day)>='09:25:00'?summaryFile('jjlive_dlimit',day,true):null]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
-    const stamp=plateStamp(plate,day);
+    const stamp=plateStamp(plate,day),until=exchangeTime(day);
+    const counts=marketCounts(pm,day,until),auctionDown=openingLimits(bid,day,until);
+    const opening=new Map((auctionDown||[]).map(r=>[r.code,r]));
+    const marketLimits=counts||auctionDown?{
+      day,source:shortName,up:null,down:null,first:null,stamp:'',...counts,auctionDown
+    }:null;
     if (!stamp) warnings.push('短线侠同日板块时标暂缺');
     if (!zt || !zb) warnings.push('东财部分涨停、炸板明细暂缺');
     if (!dt) warnings.push('东财跌停池暂缺');
     const up=new Map();
+    let rejected=0,extra=0;
     for (const row of ok?live.list:[]) {
-      const c=row?.code;
-      if (!validCode(c) || !txt(row.name)) throw Error('短线侠触板明细异常');
-      const sealed=!!(hms(row.etime)||count(row.lianban));
-      const e=(sealed?zt:zb)?.get(c);
+      const c=row.code,on=zt?.get(c),off=zb?.get(c),below=dt?.get(c);
+      const first=boardTime(row.ftime,until),last=boardTime(row.etime,until);
+      if(!first||row.etime&&(!last||last<first)||
+         [on,off,below].some(r=>r&&identity(r.n)!==identity(row.name))){
+        rejected++;continue
+      }
+      // lianban and bannum describe the ladder. A broken board can still
+      // say "首板". Require a dated seal, suppress contradictory open/DT
+      // states, and retain the first touch for the day's first-board test.
+      const sealed=!!last&&!off&&!below;
+      const e=sealed?on:off;
       const price=pos(row.price)||yuan(e?.p);
-      const names=unique([row.plate,...txt(row.concept).split('+')]);
+      if(!price||sealed&&num(row.zf)!==null&&num(row.zf)<=0){rejected++;continue}
+      const plate=txt(row.plate),reason=txt(row.ztyy);
+      const names=unique([plate,...txt(row.concept).split('+')]);
       up.set(c,{code:c,name:txt(row.name),tags:names.length?names:unique([e?.hybk]),
-        first:hms(row.ftime)||hms(e?.fbt),last:hms(row.etime)||hms(e?.lbt),sealed,
+        source:shortName,poolDay:day,plate,reason,industryOnly:!names.length,first,last:sealed?last:'',sealed,
         count:Math.max(count(row.zhaban),count(e?.zbc),sealed?0:1),
-        limit:sealed?price:yuan(e?.ztp),price,pct:num(row.zf)??num(e?.zdp),boards:count(row.lianban)||count(e?.lbc)});
+        limit:sealed?price:yuan(e?.ztp),price,pct:num(row.zf)??num(e?.zdp),
+        boards:sealed?count(row.lianban)||count(e?.lbc):0});
     }
-    let extra=0;
-    for (const [pool,sealed] of [[zt,true],[zb,false]]) for (const [code,e] of pool||[]) {
-      if (up.has(code)) continue;
-      const price=yuan(e.p);
-      up.set(code,{code,name:txt(e.n),tags:unique([e.hybk]),industryOnly:true,first:hms(e.fbt),last:hms(e.lbt),sealed,
-        count:Math.max(count(e.zbc),sealed?0:1),limit:sealed?price:yuan(e.ztp),price,pct:num(e.zdp),boards:count(e.lbc)});
+    if(rejected)warnings.push('短线侠 '+rejected+' 条时标或个股待核');
+    for (const [pool,sealed] of [[zb,false],[zt,true]]) for (const [code,e] of pool||[]) {
+      if (up.has(code)||sealed&&dt?.has(code)) continue;
+      const price=yuan(e.p),first=boardTime(e.fbt,until),last=sealed?boardTime(e.lbt,until):'';
+      if(!first||sealed&&(!last||last<first||!(num(e.zdp)>0)))continue;
+      up.set(code,{code,name:txt(e.n),tags:unique([e.hybk]),industryOnly:true,first,last,sealed,
+        source:eastName,poolDay:day,plate:'',reason:'',
+        count:Math.max(count(e.zbc),sealed?0:1),limit:sealed?price:yuan(e.ztp),price,pct:num(e.zdp),
+        boards:sealed?count(e.lbc):0});
       extra++;
     }
     if (extra) warnings.push('东财补充 '+extra+' 家触板股，按行业归类');
@@ -391,13 +488,20 @@
     if (plate?.date===day && Array.isArray(plate.plates)) for (const row of plate.plates)
       if (Array.isArray(row)) strength.set(clean(row[1]),Math.abs(num(row[2])||0));
     const weight=s=>strength.get(clean(s))??-1;
-    const down=dt?[...dt].map(([code,e])=>{
+    const down=dt?[...dt].flatMap(([code,e])=>{
+      const last=boardTime(e.lbt,until);
+      if(!last||!(num(e.zdp)<0)||!pos(e.fba)||e.m!==(code[0]==='6'?1:0))return [];
       const names=(tags?.get(code)||[]).slice().sort((a,b)=>weight(b)-weight(a));
-      return {code,name:txt(e.n),tags:names.length?names:unique([e.hybk]),last:hms(e.lbt),count:count(e.oc),
-        limit:yuan(e.p),price:yuan(e.p),pct:num(e.zdp)};
+      const bid=opening.get(code);
+      return [{code,name:txt(e.n),tags:names.length?names:unique([e.hybk]),last,count:count(e.oc),
+        source:eastName,poolDay:day,plate:'',reason:'',boards:count(e.days),
+        auctionDown:!!bid&&identity(bid.name)===identity(e.n)&&bid.price===yuan(e.p),
+        limit:yuan(e.p),price:yuan(e.p),pct:num(e.zdp)}];
     }):null;
+    if(down&&down.length!==dt.size)warnings.push('部分跌停价或时标待核');
     if (down?.some(s=>!tags?.get(s.code)?.length)) warnings.push('部分跌停股暂按行业归类');
-    return {day,stamp,up:[...up.values()],down,warnings};
+    const poolSources={up:ok?(extra?shortName+'、'+eastName:shortName):zt||zb?eastName:'',down:dt?eastName:''};
+    return {day,stamp,up:[...up.values()],down,warnings,poolSources,marketLimits};
   }
   window.Feeds={pools,yesterday,quotes,minute,labels,recent,floorQuote,minuteFloor,floorPool,floorRefreshAt};
 })();

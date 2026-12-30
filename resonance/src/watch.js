@@ -6,7 +6,10 @@ const Watch = (()=>{
  function read(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}}
  function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}
  const cached=read(cacheKey);
- let source=ReviewSource.valid(cached)&&(cached.day>REVIEW_SEED.day||cached.day===REVIEW_SEED.day&&cached.plans)?cached:REVIEW_SEED;
+ const localDay=new Date(Date.now()+28800000).toISOString().slice(0,10);
+ const fallback=Object.values(REVIEW_HISTORY).reduce((best,next)=>
+   next.day>best.day&&next.day<localDay&&ReviewSource.valid(next)?next:best,REVIEW_SEED);
+ let source=ReviewSource.valid(cached)&&(cached.day>fallback.day||cached.day===fallback.day&&cached.plans)?cached:fallback;
  // Keep the full publication and personal edits intact. Filter before compiling
  // the review universe so hidden stocks cannot affect breadth, events or exports.
  const eligible=r=>!/^(30|68)/.test(r.code);
@@ -19,30 +22,96 @@ const Watch = (()=>{
  for(const e of [].concat(read(k)||[])){
    if(typeof e?.id!=='string'||!Array.isArray(e.add)||!Array.isArray(e.hide))continue;
    const add=e.add.filter(r=>typeof r?.name==='string'&&typeof r.code==='string'&&/^\d{6}$/.test(r.code));
-   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&[true,false,'lead','catch'].includes(b)));
+   const core=Object.fromEntries(Object.entries(e.core||{}).filter(([code,b])=>/^\d{6}$/.test(code)&&[true,false,'lead','catch','front','capacity','middle','rear'].includes(b)));
    edits.set(e.id,{id:e.id,add,hide:e.hide.filter(c=>/^\d{6}$/.test(c)),core})
  }
  }
  loadEdits(editKey);
- const published=()=>Discipline.roster(source.groups,STOCK_NAMES);
+ // Preserve the complete publication for later dates and user edits. Only
+ // the first four ladders are subscribed. A direct replay link may also
+ // select one named basket outside that list, never all remaining baskets.
+ let focusCode=new URL(location.href).searchParams.get('focus')||'';
+ function published(){
+   const names=source.groups.slice(0,4),titles=new Set(names.map(g=>g.title));
+   const ordered=Discipline.roster(names,STOCK_NAMES);
+   const shown=ordered.filter(g=>titles.has(g.title));
+   if(!shown.length)return ordered;
+   if(focusCode){
+     const all=Discipline.roster(source.groups,STOCK_NAMES);
+     const has=r=>r.code===focusCode;
+     const match=all.find(g=>g.stocks.some(r=>r.priority&&has(r)))||all.find(g=>g.stocks.some(has));
+     if(match&&!titles.has(match.title))shown.push({...match,special:true})
+   }
+   return shown
+ }
  const original=title=>published().find(g=>g.title===title).stocks.filter(eligible);
  const changes=title=>edits.get(key(title))||{id:key(title),add:[],hide:[],core:{}};
- function members(title){
+ const manual={lead:'总龙',catch:'补涨龙',front:'前排',capacity:'容量',middle:'中位',rear:'后排',true:'核心',false:'跟随'};
+ const stages={rise:'主升期',range:'高位震荡',shock:'强制退潮',fall:'退潮期',start:'启动期',split:'分歧期',back:'回流期',repair:'修复期'};
+ function originalStage(title){
+   return source.groups.find(g=>g.title===title)?.stage||''
+ }
+ function stage(title){
+   const own=Discipline.get(s.day,title,!!historical).stage;
+   const label=stages[own]||originalStage(title);
+   return {label:label||'阶段待核',from:stages[own]?'手动标注':label?'复盘标注':'未标注',manual:!!stages[own]}
+ }
+ // Only explicit cycle stages can trigger a day lock. Descriptions such
+ // as "分歧中修复" and "退潮后回流" remain labels, never inferred locks.
+ function policy(title,day,prevDay){
+   if(!source.day||source.day!==prevDay||source.day>=day)return '';
+   const name=originalStage(title).replace(/^高位震荡[，,]内部轮动$/,'高位震荡');
+   return ({'主升':'rise','主升期':'rise','高位震荡':'range','高位震荡期':'range','退潮':'fall','退潮期':'fall','主升期 · 外力强制退潮':'shock'})[name]||''
+ }
+ function position(r){
+   if(!r)return '';
+   const v=r.position||r.role||'';
+   return v&&v.length<=12&&!/^(?:待填|待定|未填|—|-)$/.test(v)?v:''
+ }
+ function classify(r,setting,plan){
+   if(Object.hasOwn(manual,setting))return manual[setting];
+   const role=r.role||'';
+   if(/^(?:龙头|前排|容量|中军|核心|中位|后排|旧龙|总龙|补涨龙|情绪|跟随|弹性|趋势|助攻|高位|人气)$/.test(role))return role;
+   if(/前轮|旧龙|旧核心|昔日/.test(role))return '旧核心';
+   if(/非核心|后排/.test(role))return '后排';
+   if(/补涨龙/.test(role))return '补涨龙';
+   if(/总龙/.test(role))return '总龙';
+   if(/龙头|领涨|空间龙/.test(role))return '龙头';
+   if(/容量/.test(role))return /核心/.test(role)?'容量核心':'容量';
+   if(/中军|核心|前排|中位|助攻/.test(role))return role.match(/中军|核心|前排|中位|助攻/)[0];
+   if(role==='重点跟踪'&&r.priority)return r.priority==='leader'?'重点核心':'重点风控';
+   if(role&&role.length<=6&&!/手动添加|待填|未填/.test(role))return role;
+   return position(plan)||'待标注'
+ }
+ function members(title,list=plans()){
    const {add,hide,core}=changes(title);
    const rows=new Map(original(title).map(r=>[r.code,r]));
    for(const r of add)if(!rows.has(r.code))rows.set(r.code,{code:r.code,name:r.name,role:'手动添加'});
    return [...rows.values()].filter(r=>eligible(r)&&!hide.includes(r.code)).map(r=>{
-     const role=core[r.code];
-     return {...r,core:typeof role==='string'?true:role,positionRole:typeof role==='string'?role:null,
-       priority:role===false?null:r.priority}
+     const setting=core[r.code];
+     const plan=list.find(p=>p.code===r.code&&(!p.theme||key(p.theme)===key(title)));
+     const rankLabel=classify(r,setting,plan);
+     const planNote=position(plan);
+     const detail=[setting!=null?'手动 · '+rankLabel:'',planNote?'计划 · '+planNote:'',r.role&&'梯队 · '+r.role,r.position].filter(Boolean).join('　');
+     const monitor=setting==='capacity'?undefined:typeof setting==='string'?!['middle','rear'].includes(setting):setting;
+     return {...r,rankLabel,planNote,detail,setting,core:monitor,positionRole:['lead','catch'].includes(setting)?setting:null,
+       priority:monitor===false?null:r.priority}
    })
  }
- const groups=()=>published().map(({title})=>({title,stocks:members(title)}));
+ function groups(){
+   const list=plans();
+   return published().map(({title,special})=>({title,special,stocks:members(title,list)}))
+ }
+ function planRole(p){
+   const baskets=watchGroups||[];
+   const row=(baskets.find(g=>g.title===p.theme)||baskets.find(g=>g.stocks.some(r=>r.code===p.code)))?.stocks.find(r=>r.code===p.code);
+   return position(p)||(row?.setting!=null?manual[row.setting]:row?.rankLabel)||'待标注'
+ }
  function edit(title,action,stock){
    const e=changes(title);
    if(action==='reset')edits.delete(e.id);
    else if(action==='core'){
-     if(typeof stock.core==='string')for(const c of Object.keys(e.core))if(e.core[c]===stock.core)delete e.core[c];
+     if(['lead','catch'].includes(stock.core))for(const c of Object.keys(e.core))if(e.core[c]===stock.core)delete e.core[c];
      if(stock.core==null)delete e.core[stock.code];else e.core[stock.code]=stock.core;
      if(e.add.length||e.hide.length||Object.keys(e.core).length)edits.set(e.id,e);else edits.delete(e.id)
    }else{
@@ -69,6 +138,7 @@ const Watch = (()=>{
  }
  function useArchive(record){
    const ticket=++archiveTicket;
+   focusCode=record?.focus||'';
    const day=record?.session?.prevDay;
    archiveDay=record?.session.day||'';
    loadEdits(archiveDay?editKey+'.archive.'+archiveDay:editKey);
@@ -80,7 +150,14 @@ const Watch = (()=>{
    const show=r=>{
      // Supplement an exact-day public ladder with same-day plans only. Never
      // score an older archive with a newer day's themes while fetching it.
-     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups}:
+     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups.map(g=>{
+       const same=r?.groups.find(x=>x.title===g.title);
+       if(!same)return g;
+       return {...g,stage:g.stage||same.stage,stocks:g.stocks.map(x=>{
+         const old=same.stocks.find(y=>y.code===x.code);
+         return old?{...x,position:x.position||old.position,stage:x.stage||old.stage}:x
+       })}
+     })}:
        r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
      const label=r||fixed?'前日复盘':'名单待核';
      const detail=label+' '+source.day+(r||fixed?'':'，只显示固定观察组');
@@ -114,7 +191,7 @@ const Watch = (()=>{
      if(changed){
        if(reviewMode&&!published().some(g=>g.title===theme))theme=next.groups[0].title;
        updateWatch();if(s)rebuild(s);
-       if(reviewMode)toast('已同步 '+next.day+' 复盘 · '+next.groups.length+' 个题材')
+       if(reviewMode)toast('已同步 '+next.day+' 复盘 · '+Math.min(4,next.groups.length)+' 个题材')
      }
    }catch(err){
      busy=false;if(archiveDay){checked=0;return}
@@ -124,12 +201,19 @@ const Watch = (()=>{
  }
  function railRows(q){
    const rows=[],quick=[],codes=new Set();
+   let shown=0,special='';
    for(const [title,sets] of compiled.groups){
      const stocks=sets[3],match=q&&stocks.find(r=>(r.name+r.code).toLowerCase().includes(q));
+     if(watchGroups.find(g=>g.title===title)?.special){
+       special='<button class="directFocus" data-theme="'+esc(title)+'" aria-pressed="'+(theme===title)+'">指定回看 · '+esc(title)+'</button>';
+       continue
+     }
+     shown++;
      stocks.forEach(r=>codes.add(r.code));
      const {avg,n,same:{a,b,c},flag}=timeline.breadth(stocks,top,max);
      const selected=theme===title;
      const attrs='data-theme="'+esc(title)+'" aria-pressed="'+selected+'"';
+     const period=stage(title);
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
      if(q&&!title.toLowerCase().includes(q)&&!match)continue;
@@ -144,13 +228,14 @@ const Watch = (()=>{
      const pulse=relay?(relay.spread?(relay.lead.dir<0?'跟跌':'跟涨')+relay.followers.length+' 只':relay.lead.kind):'';
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
-       '<span><strong>'+esc(title)+'</strong>'+value+'</span>'+
+       '<span><i class="themeIndex">'+String(shown).padStart(2,'0')+'</i><strong>'+esc(title)+'</strong>'+value+'</span>'+
+       '<span class="ladderPhase"><em>'+esc(period.label)+'</em><small>'+stocks.length+' 只</small></span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
-       '<span class="ladderDetail"><small>'+stocks.length+' 只</small><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
+       '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
-   set('quickThemes',quick.join(''));set('market','');
+   set('quickThemes',quick.join(''));set('market','');set('specialFocus',special);
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
-   $('numTheme').textContent=compiled.groups.size+' 个题材 · 去重 '+codes.size+' 只'
+   $('numTheme').textContent=shown+' 个题材 · 去重 '+codes.size+' 只'
  }
  function init(){
    const dialog=$('watchEditor'),input=$('stockQuery');
@@ -158,9 +243,10 @@ const Watch = (()=>{
    function coreSetting(r){
      const auto=Relay.isCore({...r,core:undefined},PlanMonitor.current);
      return '<select data-core="'+r.code+'" aria-label="'+esc(r.name)+'核心设置" class="'+(r.core??auto?'isCore':'')+'">'+
-       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.core===true&&!r.positionRole?'selected':'')+'>设为核心</option>'+
+       '<option value="">自动 · '+(auto?'核心':'跟随')+'</option><option value="yes" '+(r.setting===true?'selected':'')+'>设为核心</option>'+
        '<option value="lead" '+(r.positionRole==='lead'?'selected':'')+'>总龙</option><option value="catch" '+(r.positionRole==='catch'?'selected':'')+'>补涨龙</option>'+
-       '<option value="no" '+(r.core===false?'selected':'')+'>仅作跟随</option></select>'
+        ['front','capacity','middle','rear'].map(k=>'<option value="'+k+'" '+(r.setting===k?'selected':'')+'>'+manual[k]+'</option>').join('')+
+       '<option value="no" '+(r.setting===false?'selected':'')+'>仅作跟随</option></select>'
    }
    const row=(r,action,label,note)=>'<div class="watchStock"><strong>'+esc(r.name)+'</strong><span class="num">'+r.code+'</span><small>'+esc(note)+'</small>'+(action==='remove'?coreSetting(r):'')+'<button data-edit="'+action+'" data-stock="'+r.code+'" aria-label="'+label+esc(r.name)+'" '+(!action?'disabled':'')+'>'+label+'</button></div>';
    function draw(){
@@ -168,7 +254,7 @@ const Watch = (()=>{
      $('watchTitle').textContent=theme+' · 管理个股';
      $('editCount').textContent='当前 '+stocks.length+' 只 · 已排除 20cm';
      $('resetStocks').disabled=!edits.has(key(theme));
-     set('editStocks',stocks.map(r=>row(r,'remove','移除',r.priority==='risk'?'重点风控':r.priority==='leader'?'重点核心':r.role)).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
+     set('editStocks',stocks.map(r=>row(r,'remove','移除',r.rankLabel+(r.planNote&&r.planNote!==r.rankLabel?' · '+r.planNote:''))).join('')||'<div class="empty">暂无个股，可搜索添加或恢复复盘名单</div>');
      set('editRemoved',removed.length?'<h3>已从本题材移除</h3>'+removed.map(r=>row(r,'add','加回',r.role)).join(''):'')
    }
    async function search(){
@@ -226,7 +312,7 @@ const Watch = (()=>{
    dialog.onclose=()=>{ticket++;sync()};
    $('syncReview').onclick=()=>sync(true);
    window.addEventListener('storage',event=>{
-     if(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day)){
+     if(event.key===null||event.key==='a-share-operation-plan-'+source.day+'-v2'||event.key===ReviewSource.holdingKey(source.day)||event.key===ReviewSource.notesKey(source.day)){
        updateWatch();if(s)rebuild(s)
      }
    });
@@ -236,7 +322,7 @@ const Watch = (()=>{
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,plans,holdings,railRows,sync,useArchive,get day(){return source.day},
+ return {init,groups,plans,holdings,stage,originalStage,policy,planRole,excluded:title=>changes(title).hide,railRows,sync,useArchive,get day(){return source.day},
    get holdingDay(){return source.holdingDay||''},
    get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();

@@ -59,7 +59,7 @@ const roster=JSON.parse(read('hot/2026-12-22.json'));
   await $('#hotSummary').filter({hasText:'30/30'}).waitFor();
   await rows.first().waitFor();
   const full=await rows.allTextContents();assert(full.length>0);
-  const linked=['风险传导','孤立拉升','退潮加速','首板集体炸板','题材退潮','核心跌停','后排无板','题材分歧','集体退潮','周期禁做'];
+  const linked=['跌停扩散','风险传导','孤立拉升','退潮加速','首板集体炸板','题材退潮','核心跌停','后排无板','题材分歧','集体退潮','周期禁做'];
   const allowed=new Set(['退潮预警','集体负反馈','跌停','再跌停','深水','跌超5%','炸板','同步回落','溢价转负','快速下杀','核心急跌','跟跌扩散','持仓回撤','疑似分流','疑似假修复',...linked]);
   assert(await $('#riskList [data-kind="快速下杀"]').count()>0);
   assert((await rows.evaluateAll(es=>es.map(e=>e.dataset.kind))).every(k=>allowed.has(k)));

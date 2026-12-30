@@ -37,6 +37,13 @@ def _clean(value):
             and not re.search(r'[<>\x00-\x1f\ufffd]', value))
 
 
+def _label(value):
+    """Do not turn a placeholder or an unsafe optional label into evidence."""
+    if _clean(value) and not re.fullmatch(r'待填|待核|待定|未填写|[-—]+', value.strip()):
+        return value.strip()
+    return ''
+
+
 def _page_url(url):
     """Accept a single HTML file on the designated publication origin."""
     if not isinstance(url, str):
@@ -71,8 +78,19 @@ def normalize(raw, day):
                      and _clean(row.get('role')), 'invalid public stock row')
             _require(row['code'] not in codes, 'duplicate stock in group')
             codes.add(row['code'])
-            stocks.append({k: row[k].strip() for k in ('code', 'name', 'role')})
-        result.append(dict(title=title, stocks=stocks))
+            stock = {k: row[k].strip() for k in ('code', 'name', 'role')}
+            for key in ('stage', 'position'):
+                value = _label(row.get(key))
+                if value:
+                    stock[key] = value
+            stocks.append(stock)
+        # Member rows are the sole evidence for a shared ladder stage. A
+        # plan's individual stage is not a stage for every stock in its group.
+        item = dict(title=title, stocks=stocks)
+        stage = stocks[0].get('stage')
+        if stage and all(s.get('stage') == stage for s in stocks):
+            item['stage'] = stage
+        result.append(item)
     return dict(day=day, url=raw['url'], groups=result)
 
 
@@ -160,10 +178,13 @@ def parse(html, day, url):
         table = tables[0]
         heads = [n.text() for head in table.find(lambda n: n.tag == 'thead')
                  for n in head.find(lambda n: n.tag == 'th')]
-        roles = [i for i, text in enumerate(heads) if text in ('角色', '定位', '地位')]
+        positions = [i for i, text in enumerate(heads) if text in ('个股地位', '地位', '定位')]
+        stages = [i for i, text in enumerate(heads) if text in ('题材阶段', '阶段')]
+        roles = [i for i, text in enumerate(heads) if text == '角色'] or positions
         symbols = [i for i, text in enumerate(heads)
                    if text in ('核心标的', '标的', '个股', '股票', '名称与代码', '股票名称及代码')]
-        _require(len(roles) == len(symbols) == 1, 'ambiguous group headers')
+        _require(len(roles) == len(symbols) == 1 and len(positions) <= 1 and len(stages) <= 1,
+                 'ambiguous group headers')
         stocks = []
         bodies = list(table.find(lambda n: n.tag == 'tbody'))
         _require(len(bodies) == 1 and bodies[0].closed, 'incomplete stock body')
@@ -172,7 +193,12 @@ def parse(html, day, url):
             _require(row.closed and len(cells) == len(heads), 'incomplete stock row')
             match = re.fullmatch(r'(.+?)\s*[（(]?\s*(\d{6})\s*[）)]?', cells[symbols[0]].text())
             _require(match, 'missing stock identity')
-            stocks.append(dict(code=match[2], name=match[1].strip(), role=cells[roles[0]].text()))
+            stock = dict(code=match[2], name=match[1].strip(), role=cells[roles[0]].text())
+            if positions:
+                stock['position'] = cells[positions[0]].text()
+            if stages:
+                stock['stage'] = cells[stages[0]].text()
+            stocks.append(stock)
         _require(not count or len(stocks) == int(count[1]), 'group count mismatch')
         groups.append(dict(title=title, stocks=stocks))
     summary = next(root.find(lambda n: n.tag in ('h2', 'h3')), None)
@@ -226,6 +252,10 @@ def get_review(day, network=False):
         matches = [r for r in rows if isinstance(r, dict) and r.get('date_iso') == day]
         _require(len(matches) == 1, 'missing or ambiguous review date')
         path = matches[0].get('page_path')
+        # Older directories in this publication use a Windows separator
+        # and a dotted date in the exact report filename.
+        if isinstance(path, str) and day.replace('-', '.') in path:
+            path = path.replace('\\', '/')
         _require(isinstance(path, str) and re.fullmatch(r'pages/[^/\\?#]+\.html', path),
                  'invalid review path')
         url = BASE+'/'.join(quote(part, safe='') for part in path.split('/'))

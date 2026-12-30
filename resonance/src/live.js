@@ -126,8 +126,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const by=new Map(existing.map(r=>[r.code,r]));
    for(const r of rows||[]){
      const old=by.get(r.code);
-     const obj={...old,...r,first:old?.first||r.first,observed:old?.observed||now,
+     const obj={...old,...r,first:old?.first&&(!r.first||old.first<r.first)?old.first:r.first,observed:old?.observed||now,
       tags:!r.tags?.length||r.industryOnly&&old?.tags?.length||j===2&&old?.tags?.length>r.tags.length?old?.tags||[]:r.tags};
+     // A transient industry-only fallback must not erase a confirmed
+     // same-day classification or attach it to a different stock.
+     if(j===0&&r.industryOnly&&old?.source==='短线侠'&&!old.industryOnly&&
+        old.poolDay===s.day&&r.poolDay===s.day&&old.name===r.name){
+       Object.assign(obj,{boardProof:{day:s.day,tags:old.tags,plate:old.plate,first:old.first}})
+     }
      if(j===2){obj.opened=false;obj.unknown=false}
      if(!old&&j===0&&r.sealed===false&&clock().active&&s.day===clock().day)obj.firstOpen=now;
      if(!old&&alert){
@@ -2071,6 +2077,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(p.down==null)errors.push('跌停池暂缺');
        if(p.stamp&&p.stamp>s.stamp&&p.stamp<='15:00'&&(!fresh||p.stamp<=clock().hm))s.stamp=p.stamp;
        s.poolStamp=p.stamp||'';
+       s.poolSources=p.poolSources||null;
+       s.marketLimits=p.marketLimits?.day===p.day?p.marketLimits:null;
        if(fresh&&p.stamp&&index(n.hm)-index(p.stamp)>3)errors.push('短线侠时标滞后');
        network=true;slow=Date.now();
      }

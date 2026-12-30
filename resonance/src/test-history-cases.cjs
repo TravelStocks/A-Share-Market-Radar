@@ -21,7 +21,17 @@ for(const item of days){
  if(s.review){
    assert.equal(s.review.day,prevDay);
    assert.deepEqual(Object.keys(s.review).sort(),['day','groups','url']);
-   if(published)assert.deepEqual(s.review.groups,published.groups);
+   if(published){
+     assert(ReviewSource.valid(published),prevDay);
+     // Pre-migration archives carry every ladder member, name and role but
+     // predate the separate stage and position columns. Compare the exact
+     // archived schema, including order. New archives must match in full.
+     const legacy=s.review.groups.every(g=>!('stage' in g)&&g.stocks.every(r=>!('stage' in r)&&!('position' in r)));
+     const expected=legacy?published.groups.map(({title,stocks})=>({title,
+       stocks:stocks.map(({code,name,role})=>({code,name,role}))})):published.groups;
+     assert.deepEqual(s.review.groups,expected);
+     for(const group of published.groups)if(group.stage)assert(group.stocks.every(r=>r.stage===group.stage));
+   }
    const selected=[...new Set(s.review.groups.flatMap(g=>g.stocks.map(r=>r.code)).filter(c=>!/^(30|68)/.test(c)))];
    assert.deepEqual(item.review,{total:selected.length,ten:selected.filter(c=>tape.stocks[c]).length,
      minutes:selected.filter(c=>s.lines[c]).length});

@@ -120,6 +120,10 @@ function presentAlerts(events,replay=false,manual=false){
  // replay the same warning from a queue after the 12-second card expires.
  const covered=new Set(events.filter(e=>e.kind==='退潮预警'&&e.severity===4).map(e=>e.theme));
  const elevated=new Set(events.filter(e=>e.kind==='风险传导').map(e=>e.theme));
+ // Keep every simultaneous floor on the rail, but don't queue another
+ // transient popup behind the same stocks' serious plan warnings.
+ const exits=new Set(events.filter(e=>['周期禁做','集体退潮','题材退潮'].includes(e.kind)).map(e=>e.theme));
+ events=events.filter(e=>e.kind!=='跌停扩散'||!exits.has(e.theme)&&!e.affected?.some(code=>critical.has(code)));
  events=events.filter(e=>!elevated.has(e.theme)||e.type!=='watch'||e.c||e.kind==='风险传导'||e.static);
  // Keep per-theme evidence in the log. Coalesce simultaneous warnings on
  // a shared core only for transient notices, preferring a linked holding.
@@ -316,7 +320,7 @@ function rebuild(data){
    if(!reviewMode){flows=cycle=null;return}
    native=timeline===Three?compiled:Three.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);
    flows=Relay.compile(native,timeline,current,max);
-   cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day));
+   cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day,title=>Watch.policy(title,s.day,s.prevDay),Watch.excluded));
    return cycle
  });
  GuardPanel.compile(native,historical?null:stream.checking);
@@ -330,7 +334,7 @@ function changeStep(step){
  if(next===timeline)return;
  const time=seek==null?null:timeLabel(top);
  resetAlerts();stop();timeline=next;({times,back,index,atLimit}=next);
- if(['rate3','delta10','delta'].includes(sort))highFirst();
+ if(['delta10','delta'].includes(sort))highFirst();
  seek=time==null?null:index(time);rebuild(s)
 }
 function buttons(id,k,v){
@@ -443,6 +447,7 @@ function render(){
  const status=reviewMode&&(c<3||c*2<groups[3].length)?'样本不足':dominant?'单股主导':flag||'均变动';
  set('strength',c?'<span class="'+sign(d)+'">'+status+' '+fmt(d)+' 个百分点</span>':'');
  CyclePanel.draw();
+ if(!$('cycleDialog').open)BoardPanel.draw();
  drawRelay();
  const unique=new Map();
  if(reviewMode&&mode===1){
@@ -498,29 +503,32 @@ function rowAt(source){
  // measurement visible, without generating an event for an empty bucket.
  if(!rates&&!historical&&seek==null&&timeline.step<60&&history?.[top-1]&&
     timeline.toSec(compiled.latest)-history[top-1].t<=timeline.step)rates=history[top-1];
- return {...r,...facts,first:r.j===1?null:r.first,wasSealed:facts.attrs.includes('昨封板'),downNow,
-   rates,rate3:rates?.instant?.rate,rate10:rates?.fast?.rate,rate60:rates?.minute?.rate,
+ return {...r,...facts,rankLabel:source.rankLabel,planNote:source.planNote,detail:source.detail,first:r.j===1?null:r.first,wasSealed:facts.attrs.includes('昨封板'),downNow,
+   rates,rate10:rates?.fast?.rate,rate60:rates?.minute?.rate,
    area:globalPool(source.j)?'全市场':theme,latest:v,delta,delta10,status,badge,currentPrice:r.p[top]}
 }
 const attrStyles={'昨封板':'yday','今触板':'today','触跌停':'fall'};
 function identityCells(r){
  const chip=(label,cls)=>label?'<span class="height-chip '+cls+'">'+label+'</span>':'';
  const badge='<span class="heights">'+chip(r.prevLabel,r.yesterdayHeight===1?'first':'prev')+chip(r.nowLabel,r.todayHeight===1?'first':'now')+'</span>';
- const labels=r.attrs.map(v=>'<span class="stock-attr '+attrStyles[v]+'">'+v+'</span>').join('')||
-   (reviewMode&&r.role?'<span class="role">'+esc(r.role)+'</span>':'');
- return '<td><div class="stock-id"><button><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+
+ const labels=r.attrs.map(v=>'<span class="stock-attr '+attrStyles[v]+'">'+v+'</span>').join('');
+ const role=r.rankLabel||'待标注',level=/龙头|总龙|补涨龙/.test(role)?'leader':/核心|前排|中军/.test(role)?'key':/容量/.test(role)?'volume':'other';
+ const rank=reviewMode?'<td class="rankCell" title="'+esc(r.detail||role)+'"><span class="stockRank '+level+'">'+esc(role)+'</span>'+
+   (r.planNote&&role!==r.planNote?'<small>'+esc(r.planNote)+'</small>':'')+'</td>':'';
+ return '<td><div class="stock-id"><button><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+rank+
   '<td class="height-cell">'+badge+'</td><td class="attr-cell"><div class="attr-list">'+labels+'</div></td>'+
   '<td class="status-cell">'+(r.status==='—'?'—':'<span class="badge '+r.badge+'">'+r.status+'</span>')+'</td>'
 }
 function renderTable(groups){
  buttons('tabs','tab',tab);
  const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide'],['open',tab===1?'开盘溢价':'开盘','open-col'],['latest',tab===1?'当前溢价':'涨跌幅'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
+ if(reviewMode)cols.splice(1,0,['rankLabel','地位','rankCell']);
  const deltaCol=timeline===Ten?['delta10','10 秒变动','point-change']:['delta','5 分变动','point-change'];
  const fastView=timeline===Three;
  if(!fastView)cols.splice(-1,0,deltaCol);
  const sorter=(key,title)=>'<button class="'+(sort===key?'active':'')+'" data-sort="'+key+'">'+title+(sort===key?(desc?' ↓':' ↑'):'')+'</button>';
  set('th','<tr>'+cols.map(([key,title,cls])=>{
-    if(key==='rates')return '<th scope="col" class="rates" title="按区间起始价计算涨速，点击排序。10 秒或 1 分钟涨速达到阈值时高亮。"><div>'+(fastView?sorter('rate3','3秒涨速'):'')+sorter('rate10','10秒涨速')+sorter('rate60','1分涨速')+'</div></th>';
+    if(key==='rates')return '<th scope="col" class="rates" title="按区间起始价计算涨速，点击排序。10 秒或 1 分钟涨速达到阈值时高亮。"><div>'+sorter('rate10','10秒涨速')+sorter('rate60','1分涨速')+'</div></th>';
     const head=['line','attrs','status'].includes(key)?title:sorter(key,title);
     const ordered=sort===key;
     return '<th scope="col" class="'+(cls||'')+'"'+(ordered?' aria-sort="'+(desc?'descending':'ascending')+'"':'')+'>'+head+'</th>'
@@ -531,6 +539,10 @@ function renderTable(groups){
    if(a.wasSealed!==b.wasSealed)return a.wasSealed?-1:1;
    // Today's sealing status can only break a tie between equal prior closing streaks.
    const key=sort==='height'&&a.wasSealed?'yesterdayHeight':sort;
+   if(key==='rankLabel'){
+     const weight=x=>/总龙|龙头/.test(x)?0:/补涨龙|核心/.test(x)?1:/前排/.test(x)?2:/容量|中军/.test(x)?3:/中位/.test(x)?4:5;
+     const diff=weight(a[key])-weight(b[key]);if(diff)return desc?-diff:diff
+   }
    const v=a[key],u=b[key];
    if((v==null)!==(u==null))return v==null?1:-1;
    const cmp=v==null?0:(desc?-1:1)*(typeof v==='string'?v.localeCompare(u,'zh-CN'):v-u);
@@ -545,13 +557,12 @@ function renderTable(groups){
    return a.code.localeCompare(b.code)
  });
  const pinned=tableRows.filter(r=>r.wasSealed).length;
- $('pinnedCount').textContent=tableRows.length?'跌停优先 · 昨封 '+pinned+' / '+tableRows.length:'';
+ $('pinnedCount').textContent=tableRows.length?'昨封 '+pinned+' / '+tableRows.length:'';
  const quality=r=>timeline.step<60?['缺价','分钟价','采样 '+timeline.hms(r.bucket[top]),'沿用 '+timeline.hms(r.bucket[top]),'同日成交明细'][r.quality[top]]:'分钟分时';
  const cell=(x,cls='',v=pct(x))=>'<td class="num '+sign(x)+' '+cls+'">'+v+'</td>';
  const speedCell=(v,limit,t)=>'<span class="num '+sign(v?.rate)+(Velocity.qualifies(v,limit)?' fast':'')+'" title="'+
    (v?Ten.hms(t)+' · '+v.span+' 秒涨速 '+pct(v.rate):'暂无可比报价')+'">'+pct(v?.rate)+'</span>';
  const rateCell=r=>'<td class="rates"><div>'+
-   (fastView?speedCell(r.rates?.instant,Infinity,r.rates?.t):'')+
    speedCell(r.rates?.fast,Velocity.short,r.rates?.t)+speedCell(r.rates?.minute,Velocity.long,r.rates?.t)+'</div></td>';
  set('tb',tableRows.map(r=>'<tr data-code="'+r.code+'" class="'+(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':'')+'" title="'+esc(r.tags.join(' · '))+'&#10;'+quality(r)+' · 点击高亮分时">'+identityCells(r)+
  '<td class="sidehide">'+spark(r.v.slice(0,top+1),r.color,false)+'</td>'+cell(r.open,'open-col')+cell(r.latest)+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
@@ -679,7 +690,7 @@ function help(){
  const fresh=historical?'历史回放':info.network?'已连接':'本地快照';
  $('notes').innerHTML='<div class="note"><p><b>'+s.day+'　'+fresh+'</b>　分时至 '+timeLabel(max)+'，该时刻有报价 '+n+' / '+lines.length+' 家。短线侠板块时标 '+esc(s.poolStamp||'—')+'，腾讯报价最新时标 '+esc(info.quoteTime||'—')+'。</p><p>昨日封板取 '+esc(s.prevDay||'待确认')+'。'+esc(s.prevSource||'盘面雷达收盘存档 · 短线侠题材')+'。今日触板以短线侠为主，东方财富补充涨停、炸板和跌停池。第一个标签可能是行业或按强度排在首位的概念。标签不能说明涨跌原因。</p><p>默认每 3 秒一格，可切到 10 秒或 1 分钟。近 15 分放大当前时点之前的分时，左右按钮逐格查看。分笔来自当日成交明细，每格显示截至该时刻的最近成交价，开盘和收盘以行情快照为准。采样为实际报价，分钟为历史分钟价，沿用表示该格缺少新报价，最多保留前价 50 秒。没有报价时留空。点击三张指标卡切换均线，点击成分股高亮全天轨迹。默认合并显示三组个股，按股票代码去重。点「昨日涨停股」可单看昨封股的分时。用题材名旁的对照菜单，单独把昨封、跌停或两者切至全市场。按「/」查找，按 Esc 退出回放。</p><p>按股票代码合并昨、今已知题材。昨封股从开盘起保留，即使今天没有触板或暂无报价。实盘在题材信息到达后补入，回放可能包含后来才确认的归属。「今触板」与「触跌停」从首次可见时刻起标记，炸板或撬开后仍保留。</p><p>「状态」显示所看时刻的状态。当前跌停股优先排在最上方。撬开后保留「触跌停」属性，回到原组。其余昨封股按昨日收盘连板数降序，同板数时优先显示今天仍封板的股票。点击表头仅调整组内顺序。「昨」显示昨天的连板数。今天封板时另列「今」的高度，炸板后仅保留昨日高度。</p><p>三条粗线均按各时刻已入组且有报价的样本等权计算。细线展示已入组个股从开盘起的走势，圆点标记首次可见的价格。入组会改变均值。图下红绿柱表示今触板组近 5 个交易分钟的同涨、同跌占比。两端均有数据且起点已入组才纳入。</p><p>可比样本至少 3 家，至少三分之二同向且平均涨跌幅变化达到 ±0.50 个百分点，才记录同步走强或回落。表中「10 秒变动」或「5 分变动」单位为百分点，图下共振统计仍使用 5 个交易分钟。5 分钟内至少 3 家首次触板时标为「集中触板」。昨封样本不少于 3 家且报价完整，平均溢价转到零轴另一侧并持续至少 1 分钟时标记回正或转负。图上三角形标记这些信号，点击「共振」列表查看对应时点。</p><p>「盘中异动」默认同时显示题材共振和成分股播报。相对昨收严格超过 +5% 或低于 −5% 时记录一次，持续超线不刷屏，回到区间内再突破会再次记录。顶部数字是此刻超线的股票数。开盘或入组时已经超线也会记录。点击异动可定位该分钟并高亮股票。</p><p>涨停、炸板、回封、跌停、撬板和再跌停按可核验时刻逐次记录。秒级异动按所选粒度定位到包含该事件的格末。名单按代码合并，同一股票跨题材也能触发。股池仅有次数的炸板单列，轮询与分钟价可能遗漏瞬间变化。阈值用于观察，未做收益验证。</p><p>股池给出首封或末封的秒级时刻，分笔或分钟价可能更早记录触板，撬板指价格离开跌停价。全市统计受 ST 开关影响，仅覆盖股池与已跟踪个股。行情中断或网页关闭期间可能遗漏已撬板个股。</p></div>'+window.radarHelp();
  if(reviewMode){
-   $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。复盘题材按「地利与题材」对应的题材梯队分组。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
+   $('notes').innerHTML='<div class="note"><p><b>复盘题材 · '+Watch.day+' 名单</b>　行情日期为 '+s.day+'。只取「地利与题材」前四组。地位列保留梯队角色，旁边列出每日计划的具体定位。题材阶段取自同日复盘，点击阶段可单独调整。点击「管理个股」增删或恢复当前组，修改仅保存在本浏览器，后续同名题材沿用。清除网站数据会清除这些修改。</p>'+
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
      '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　题材出现集体退潮时，逐只点名关联持仓和交易计划，即使个股还在上涨。计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，也会提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指达到该回落幅度、跌超 5% 或触板后尚未回封。提示用于提醒核查。查看其他题材时仍监测计划股所属各组。</p>'+
@@ -690,7 +701,7 @@ function help(){
      '<p><b>核心回落</b>　从共同起点涨幅达到 0.8% 且至少 3 分的核心，须各自守住一半涨幅。启动或修复中及结束后 15 秒内，任一核心在 15 秒内回撤至少 0.8%，价差达到 3 分（4 秒内为 2 分），中断走强并预警。触发的核心均须收复触发跌幅的一半并保持 15 秒，缺报价或跨午休会重计。守稳期间如有新的同步拉升，仅显示观察提示，风险解除前不确认强回流。核心满 5 秒无新报价暂停确认走强，保留已确认风险。</p>'+
      '<p><b>核心缓慢转弱</b>　回落超过 15 秒时，如果核心已回吐本轮涨幅的一半以上，且相对本轮高点累计回撤至少 0.8% 和 3 分，同样提示核心回落。恰好守住一半时不触发这条累计回撤规则。</p>'+
      '<p><b>触跌停已撬</b>　首次发现日低触板，或已触板的优先股距离跌停不超过昨收的 2% 时，额外核对两次报价之间的成交。同时最多核对两只，持仓和计划优先。成交核实后按成交时刻记录，只有日低或分钟价时，首触时刻待核。再触板或跌回修复门槛以内，60 秒重新计时。个股修复不会撤销当日锁定。</p>'+
-     '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
+     '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。阶段优先使用手动标注，未设置时读取上一交易日复盘。只有明确标注高位震荡或退潮阶段时，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
      '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。报价超过 5 秒标为迟到。信号上屏目标为 10 秒。行情完整度按 5、7、8、10 秒分段，超过 10 秒计入超时。</p>'+
      '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。同一格内先跌停再撬板，按可核实的成交先后判断是否曾同时深水。个股撬板修复独立计时。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。</p>'+
      '<p><b>跨题材核查</b>　切换图表后，其他复盘题材仍监测分歧与回流。启动初期及强回流的 9 秒确认期内，持仓、计划和当前题材优先核查。与急跌、临近跌停共用最多 5 个并发名额。成交缺口未核实时，该组暂缓确认强回流，负面预警正常触发。</p>'+
@@ -704,7 +715,7 @@ function help(){
    '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
    '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
    '<p><b>风险待核</b>　连续交易时，持仓、计划或核心股满 5 秒没有新报价即待核。上次报价跌幅达到 5% 或距跌停不超过昨收的 1% 时，顶部点名并注明上次报价时间。开启声音后，满 6 秒轻提示，同股一分钟内最多一次。满 15 秒单独提醒停更。缺数不算修复，待核不触发禁做，也不计入正式信号的 10 秒统计。</p>'+
-   '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
+   '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。涨速只显示 10 秒和 1 分钟两档。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+
    '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
@@ -718,8 +729,8 @@ function help(){
 function download(){
  const area=globalPool(tab)?'全市场':theme;
  const rows=[['交易日','时刻','题材','股池','代码','名称','属性','连板标记','昨日连板数','当前在板连板数','昨收','开盘涨幅%','价格','涨跌幅%','近5分变化(百分点)','近10秒变化(百分点)','首见时刻','状态','标签'],...tableRows.map(r=>[s.day,timeLabel(top),r.area,tab===ALL?'全部成分股':names[tab],r.code,r.name,r.attrs.join(' / '),[r.prevLabel,r.nowLabel].filter(Boolean).join(' / '),r.yesterdayHeight,r.todayHeight,r.base,r.open?.toFixed(2),r.p[top],r.latest?.toFixed(2),r.delta?.toFixed(2),r.delta10?.toFixed(2),r.at,r.status,r.tags.join(' / ')])];
- rows[0].push('3秒涨速%','10秒涨速%','1分钟涨速%');
- tableRows.forEach((r,i)=>rows[i+1].push(r.rate3?.toFixed(2),r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
+ rows[0].push('地位','题材阶段','10秒涨速%','1分钟涨速%');
+ tableRows.forEach((r,i)=>rows[i+1].push(reviewMode?r.rankLabel:'',reviewMode?Watch.stage(theme).label:'',r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
  const quote=v=>{let t=String(v??'');if(/^[=+@\t\r-]/.test(t)&&!Number.isFinite(+t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
  const blob=new Blob(['\ufeff'+rows.map(a=>a.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=s.day+'-'+timeLabel(top).replaceAll(':','')+'-'+area+'-'+names[tab]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
@@ -776,7 +787,7 @@ document.addEventListener('click',e=>{
  if(d.mode!=null){mode=+d.mode;if(mode===3)on[1]=true;if(mode===0)on[0]=true;if(mode===1&&reviewMode)on[3]=true;pin='';render();return}
  if(d.tab!=null){tab=+d.tab;pin='';highFirst();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
- if(d.sort){desc=sort===d.sort?!desc:!['name','first'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
+ if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('graph').scrollIntoView({block:'center'});return}
  if(d.event!=null){
    const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
@@ -855,5 +866,5 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();CyclePanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});
