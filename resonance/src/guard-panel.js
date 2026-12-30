@@ -53,7 +53,7 @@ const GuardPanel=(()=>{
      '<small class="guardSource">'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
      (rule&&rule!==a?'<em>'+esc(rule.label)+'</em>':'')+
      (areas.length>1?'<small class="guardAreas">'+areas.length+' 个题材</small>':'')+
-     (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em>待核</em>':'')+'</button>'
+     (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em class="guardPending">待核</em>':'')+'</button>'
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;

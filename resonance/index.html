@@ -1914,6 +1914,244 @@ button:focus-visible .stockRank{color:#fff}
 #trendPoint{font-family:var(--mono);font-size:14px;color:var(--fg)}
 #trendSource{background:#0d1723;color:#a2b6ca;border-top:1px solid var(--line);padding-block:10px}
 @media(max-width:480px){.trendTools{gap:6px;padding-inline:11px}#trendReturn{font-size:18px}#trendPrice{font-size:14px}#trendPlot{margin-inline:8px}}
+
+/* Keep the active warnings, shorten repeated labels and reserve space for prices. */
+@media(min-width:721px){
+ .watching header{min-height:46px}
+ .watching #warning{font-size:12px;padding-block:4px}
+ .watching .graphhead{min-height:43px}
+ .watching #mainchart .heldRow:has(.heldEmpty){min-height:31px;padding-block:4px}
+ .watching #plans{padding-block:5px}
+ .watching #cards .card{padding-block:6px}
+ .watching #cycleBar{padding-block:4px}
+ .watching #riskRail .poolCounts{margin-block:7px}
+ .watching #riskRail .poolTop{align-items:center}
+ .watching #riskRail .poolRisk{padding-block:3px}
+ .watching #riskRail .poolName time{color:#a9bed1}
+ .watching #riskRail .riskHead{min-height:37px}
+ .watching #riskList button.riskRepeat{min-height:33px;padding-block:4px}
+ .watching .monitor .evt time{font-size:12px}
+ .watching #scope button{font-size:12px}
+}
+@media(min-width:961px){
+ .watching #rail #themes{margin-right:0;scrollbar-gutter:auto}
+ .watching #rail .ladderRow{padding-block:10px}
+ .watching #rail .ladderPhase{margin-top:3px}
+ .watching #rail .railfoot{padding-block:8px}
+ .watching #rail .themeIndex{margin-right:4px}
+ .watching .guardHead{min-height:36px;padding-block:4px}
+}
+@media(min-width:961px) and (max-height:900px){
+ .watching #rail .ladderRow{padding-block:8px}
+ .watching #rail .ladderPhase{margin:0;max-width:95px;padding-right:6px;border-right:1px solid #314958}
+ .watching #rail .ladderRow{gap:5px 8px}
+ .watching #rail .ladderRow .ladderDetail{gap:5px}
+ .watching .graphhead .display .segments button{padding-block:4px}
+ .watching #cards .card{padding-block:5px}
+ .watching #rail .ladderRow .ratio{margin:1px 0 2px;height:3px}
+ .watching #rail .ladderRow .ladderDetail,.watching #rail .ladderPhase em{font-size:12px}
+ .watching #rail .ladderDetail span:last-child{font-size:11px}
+ .watching #rail #hotLeaders button{padding-block:5px}
+}
+@container guard (min-width:880px) and (max-width:1180px){
+ #guard .guardHead{gap:6px;padding-inline:9px}
+ #guard #guardPins button{padding-inline:5px;font-size:12px;column-gap:4px}
+ #guard .guardStats #riskWatch{flex:1}
+ #guard .guardStats #riskWatch button{gap:4px;padding-inline:3px;font-size:12px}
+ #guard .guardStats #riskTools{padding-inline:8px;gap:4px}
+ #guard .guardStats #feedStatus{gap:1px 7px;padding-block:3px;font-size:11px}
+}
+@container guard (max-width:600px){
+ #guard .guardHead{gap:2px 5px}
+ #guard .guardStats #riskWatch button:not(.watchOn) b{display:none}
+ #guard .guardStats #riskWatch button{padding-block:4px;min-height:26px}
+ #guard .guardStats #feedStatus{padding-block:4px;gap:1px 6px}
+ #guard .guardStats #feedStatus b{font-size:0}
+ #guard .guardStats #feedStatus b:after{content:'行情';font-size:11px}
+ #guard .guardStats #riskTools{padding-inline:8px}
+ #guard .guardHead #guardPins .guardCommon~button{gap:1px 4px}
+ #guard .guardHead #guardPins .guardCommon~button:has(.guardPending){align-items:center}
+ #guard .guardHead #guardPins .guardPending{font-size:10px}
+}
+@media(max-width:720px){
+ .watching .heldRow:has(.heldEmpty){min-height:30px;padding-block:5px}
+ .watching #plans{padding-block:5px}
+ .watching #plans .planHeading{justify-content:flex-start;margin-bottom:4px}
+ .watching .planStock .planMeta{padding-top:0}
+ .watching .planList{gap:4px}
+ .watching #riskRail .riskMeta{font-size:12px}
+ .watching #cycleBar{padding-block:5px}
+ .watching #warning{padding:4px 11px;font-size:12px}
+}
+
+/* Keep a four-stock plan balanced on smaller laptops. */
+@media(min-width:721px) and (max-width:1060px){
+ .watching #plans:has(.planStock:nth-child(4):last-child) .planList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1}
+ .watching #plans:has(.planStock:nth-child(4):last-child) .planStock{max-width:none}
+}
+@container guard (max-width:340px){
+ #guard .guardStats #riskWatch:not(:has(.watchOn)){grid-template-columns:repeat(4,minmax(0,1fr))}
+ #guard .guardStats #riskWatch:not(:has(.watchOn)) button{padding-inline:1px;justify-content:center}
+}
+@container guard (min-width:650px) and (max-width:880px){
+ #guard .guardHead #guardPins button{font-size:12px;padding-inline:4px;column-gap:3px}
+}
+@media(min-width:1050px) and (max-width:1480px){
+ .watching .chartWorkspace .graphhead .segments button{padding-inline:7px}
+ .watching #manage{white-space:nowrap}
+}
+
+/* Market mood and the current evidence, independent from the price overlays. */
+#hotCore{background:#0f1f2e;--scene:#50e1cf}
+#hotCore.hotAlarm,#hotCore.hotPending{--scene:#ffb26a;background:#1d222a;box-shadow:inset 3px 0 var(--scene)}
+#hotCore.hotAlarm #hotToggle{background:linear-gradient(100deg,#75442947,#75442912)}
+#hotCore #hotToggle:hover{background:#1b3042}
+#hotToggle{padding:8px 16px;min-height:41px;gap:12px}
+#hotCore .hotHeading strong{font-size:15px;font-weight:700}
+#hotCore .hotHeading i{color:var(--scene)}
+#hotCore .hotEnd b,.pathAction{color:var(--teal);font-weight:600}
+#hotSummary{gap:clamp(10px,1.55cqw,24px);font-variant-numeric:tabular-nums}
+#hotSummary .hotAverage{display:flex;align-items:center;gap:5px}
+#hotSummary .hotAverage .num{font-size:19px;letter-spacing:-.4px}
+#hotSummary .hotRatio{display:flex;align-items:center;gap:7px}
+.hotRatio>i{width:clamp(48px,5.7cqw,96px);height:6px;display:flex;justify-content:space-between;background:#536173;border-radius:4px;overflow:hidden}
+.hotRatio>i>i:first-child{background:var(--red,#ff707e)}
+.hotRatio>i>i:last-child{background:var(--green,#36d7af)}
+#hotSummary strong{font-size:14px;color:#ffbd7f}
+#hotSummary .floorCount{background:transparent;box-shadow:none}
+#hotSummary .floorCount b{color:#06372d;background:#7ff7cc;border-radius:4px;display:inline-block;min-width:22px}
+#hotCore #hotSummary small{font-size:12px}
+#hotCore #hotSummary small.missing{color:#ffd196}
+#hotDetails,#pathPanel{border-top:1px solid #344453;background:#101d29}
+#hotCore #hotDetails{padding-top:5px}
+#hotInfo{color:#d0deeb}
+#hotDetails #hotLog{margin:0 0 9px;max-height:84px}
+#hotLog:empty{display:none}
+#pathStrip:not([hidden]){
+ display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1.16fr) 18px minmax(0,1fr) auto;
+ border-top:1px solid #ffffff12;align-items:center;text-align:left;gap:clamp(8px,1.4cqw,24px);
+ width:100%;padding:7px 16px 9px;white-space:normal;line-height:1.4;
+ background:linear-gradient(90deg,#5e87930b,#122332 94%);color:#ebf2fa
+}
+#pathStrip:hover,#pathStrip[aria-expanded=true]{background:#1a3041}
+#pathStrip>svg{color:var(--scene);opacity:.85}
+.pathStep strong em{font-size:12px;font-style:normal;color:#ffce93}
+#pathStrip[data-tone=alarm] .pathStep:nth-of-type(3) strong{color:#ffddb0}
+.pathStep{display:grid;align-content:start;gap:2px;min-width:0}
+#hotCore .pathStep>small,.pathAction{font-size:12px;display:flex;align-items:center;gap:6px;color:#b2c6d8}
+#hotCore .pathStep:first-child>small{color:var(--scene);font-weight:650}
+#hotCore .pathStep strong{font-size:15px;overflow-wrap:anywhere}
+#hotCore .pathStep strong small{color:#bbcee1;font-weight:500}
+#pathStrip[data-tone=alarm] .pathStep:first-child strong{color:#ffc283}
+#pathStrip .pathAction{color:var(--teal);gap:3px;white-space:nowrap}
+#pathStrip[aria-expanded=true] .pathAction svg{transform:rotate(180deg)}
+#pathPanel{padding:10px 16px 14px;max-height:min(430px,54dvh);overflow:auto;overscroll-behavior:contain;font-size:13px}
+#pathPanel h3{font-size:13px;color:#d9e7f4;margin:12px 0 6px}
+.pathIntro{color:#adbed0;font-size:12px;line-height:1.6;text-wrap:pretty}
+.pathIntro b{color:#ffd39c}
+.pathChips{display:flex;gap:6px;flex-wrap:wrap}
+.pathChips button{display:flex;align-items:center;gap:8px;background:#192d3d;border:1px solid #284051;border-radius:5px;padding:6px 9px;min-width:0;flex-wrap:wrap;white-space:normal;text-align:left}
+.pathChips button:hover,#hotLeaders button:hover,#hotLeaders button[aria-pressed=true]{background:#214052}
+.pathChips em,#hotLeaders em{color:#ffcb94;font-size:12px;font-style:normal}
+#pathPanel article{display:grid;grid-template-columns:1fr 3.2fr 2fr;gap:6px 16px;padding:9px 0;border-top:1px solid var(--line);align-items:baseline;overflow-wrap:anywhere}
+#pathPanel article>span{color:var(--sub)}
+.pathTheme{display:flex;gap:5px;align-items:center;white-space:normal;text-align:left;font-weight:650;color:var(--teal)}
+.pathProof{display:block;color:#ffce94;line-height:1.6;margin-top:4px}
+.pathKind{background:#334455;color:#bfcfe0;padding:2px 5px;font-size:11px;border-radius:4px}
+.pathKind[data-weight="5"]{background:#82f2c8;color:#06382b;font-weight:bold}
+.pathKind:is([data-weight="4"],[data-weight="3"]){background:#113d36;color:#72eac7}
+.pathKind[data-weight="2"]{background:#4c2c36;color:#ff979d}
+#hotLeaders{border-top:1px solid #37485a;background:#101e2b;padding-bottom:6px}
+#hotLeaders .leaderHead,#hotLeaders .leaderHead b{display:flex;align-items:center;gap:6px}
+#hotLeaders .leaderHead{justify-content:space-between;padding:11px 13px 6px}
+#hotLeaders .leaderHead svg{color:#ffb473}
+#hotLeaders small{font-size:11px;color:#a1b8cb;font-variant-numeric:tabular-nums}
+#hotLeaders button{display:grid;grid-template-columns:16px minmax(0,1fr) auto minmax(59px,auto);align-items:center;gap:6px;text-align:left;width:100%;padding:7px 12px;font-size:13px}
+#hotLeaders strong{overflow:hidden;text-overflow:ellipsis}
+#hotLeaders button .num,#hotLeaders em{text-align:right}
+@container (min-width:940px) and (max-width:1120px){
+ #hotCore #hotToggle .hotHeading{display:flex;flex-wrap:nowrap}
+ #hotCore #hotToggle .hotHeading small{font-size:11px}
+ #hotCore #hotToggle .hotEnd{display:flex;gap:6px}
+}
+@container (max-width:1120px){
+ #hotSummary{gap:12px}
+ #hotSummary .hotRatio>i{display:none}
+ #hotToggle .hotHeading{display:grid;grid-template-columns:auto auto;gap:0 6px;text-align:left}
+ #hotToggle .hotHeading small{grid-column:2}
+ #hotCore .pathStep strong{font-size:14px}
+}
+@container (max-width:900px){
+ #hotToggle{gap:7px;padding-inline:10px}
+ #hotSummary{font-size:12px;gap:9px}
+ #hotSummary .hotAverage .num{font-size:16px}
+ .hotEnd{display:grid;grid-template-columns:auto auto;gap:1px;text-align:right}
+ .hotEnd small{grid-column:1/-1}
+ #pathStrip:not([hidden]){padding-inline:10px;gap:6px}
+ #pathStrip>svg{width:13px}
+}
+@container (max-width:780px){
+ #hotToggle{display:grid;grid-template-columns:1fr auto;gap:5px}
+ #hotToggle .hotHeading{display:flex;flex-wrap:wrap}
+ #hotToggle .hotEnd{display:flex;gap:5px}
+ #hotSummary{grid-column:1/-1;grid-row:2;justify-content:space-between;flex-wrap:wrap;gap:5px 8px}
+ #hotSummary strong{font-size:13px}
+ #hotCore #hotSummary small{display:inline}
+ #pathPanel article{grid-template-columns:1fr 3fr}
+ #pathPanel article>span{grid-column:2}
+ #pathStrip:not([hidden]){grid-template-columns:minmax(0,1fr) 12px minmax(0,1.15fr) 12px minmax(0,1fr)}
+ .pathAction{display:none}
+ #hotCore #pathStrip .pathStep:nth-of-type(3)>small:after{content:'明细 ›';margin-left:auto;color:var(--teal)}
+}
+@container (max-width:600px){
+ #hotToggle .hotHeading{display:grid;justify-content:start;text-align:left}
+ #hotToggle .hotEnd{display:grid;justify-content:end}
+ #hotCore #hotToggle .hotHeading strong{font-size:14px}
+ #hotCore .hotHeading small{font-size:11px}
+ #hotSummary .hotAverage{font-size:0;gap:0}
+ #hotSummary .hotRatio{gap:6px}
+ #hotSummary strong{width:auto}
+ #hotSummary{justify-content:flex-start;gap:4px 10px}
+ #hotSummary .floorCount b{min-width:18px}
+ #hotCore #hotSummary small{font-size:11px}
+ #hotCore #hotToggle .hotHeading{justify-content:start}
+ #hotCore #hotSummary{gap:4px 9px}
+ #pathStrip:not([hidden]){grid-template-columns:1fr auto;padding-block:6px;gap:3px 7px}
+ #pathStrip>svg,#hotCore #pathStrip .pathStep:nth-of-type(3)>small:after{display:none}
+ #pathStrip .pathStep{grid-column:1;grid-template-columns:105px 1fr;align-items:baseline}
+ #hotCore #pathStrip .pathStep strong{font-size:12px}
+ #hotCore #pathStrip .pathStep:first-child>small svg{display:none}
+ #hotCore #pathStrip .pathStep>small{font-size:11px;gap:3px}
+ #pathStrip .pathAction{display:flex;grid-area:1/2/4/3;justify-content:center;flex-direction:column;gap:1px}
+ #pathPanel{padding-inline:10px}
+ #pathPanel article{grid-template-columns:1fr;gap:5px}
+ #pathPanel article>span{grid-column:auto}
+ #pathPanel .pathChips{display:grid;grid-template-columns:1fr}
+ #pathPanel .pathChips button .num{margin-left:auto}
+ #hotLog button{white-space:normal;text-align:left}
+ #hotCore .hotHeading small{display:none}
+ #hotCore #hotToggle .hotEnd{display:flex;align-items:center}
+ #hotCore #hotToggle .hotEnd small{font-size:10px}
+ #hotCore #hotSummary small:not(.missing){display:none}
+ #hotCore #pathStrip .pathStep>small{flex-wrap:wrap;line-height:1.25}
+ #hotCore #pathStrip .pathStep strong small{font-size:11px}
+ #hotCore .hotHeading strong{font-size:13px}
+ #hotCore #hotToggle{gap:5px 3px;padding-inline:9px}
+ #hotCore #hotToggle .hotEnd i{display:none}
+ #hotCore #hotToggle .hotHeading{gap:3px}
+ #hotCore #hotSummary .hotRatio{gap:4px}
+ #hotCore #hotSummary{justify-content:space-between;gap:4px 6px}
+}
+@container (max-width:355px){
+ #hotCore #hotSummary strong{font-size:12px;gap:3px}
+ #hotCore #hotSummary strong svg{display:none}
+ #hotCore #hotSummary .hotAverage .num{font-size:14px}
+ #hotCore #hotSummary{font-size:11px;column-gap:4px}
+ #hotCore #hotToggle .hotHeading i{display:none}
+ #hotCore #hotToggle .hotHeading{display:flex}
+ #hotCore #hotToggle .hotHeading strong{font-size:12px}
+ #hotCore #pathStrip .pathStep{grid-template-columns:92px 1fr}
+}
 </style></head>
 <body>
 <div id="radarPage">
@@ -1944,6 +2182,7 @@ button:focus-visible .stockRank{color:#fff}
    <div id="reviewCols"><span>近 5 分钟同涨 / 同跌</span><span>等权涨幅</span></div>
    <div id="market"></div><div id="themes"></div>
    <div id="specialFocus"></div>
+   <section id="hotLeaders" aria-label="人气榜风险" hidden></section>
    <div class="railfoot"><span id="numTheme"></span><button id="st" aria-pressed="false"><em></em>包含 ST</button></div>
  </aside>
  <div id="scrim" hidden></div>
@@ -1979,10 +2218,12 @@ button:focus-visible .stockRank{color:#fff}
       <span id="hotSummary"></span>
       <span class="hotEnd"><small id="hotStamp">读取榜单…</small><b id="hotAction">展开</b><i data-icon="chev"></i></span>
      </button>
+     <button id="pathStrip" hidden aria-expanded="false" aria-controls="pathPanel"></button>
+     <section id="pathPanel" hidden aria-label="情绪传导明细"></section>
      <div id="hotDetails" hidden>
       <div class="hotGuide"><span id="hotInfo"></span><span>点击个股叠加分时 · 点击预警回放</span></div>
-      <div id="hotStocks"></div>
       <div id="hotLog" aria-label="情绪核心预警记录"></div>
+      <div id="hotStocks"></div>
      </div>
     </section>
     <div class="chartWorkspace">
@@ -12528,6 +12769,10 @@ const CyclePanel=(()=>{
    const {lead,other,note,exit}=leaders(g);
    const danger=checks.filter(c=>c.risk),fixed=checks.filter(c=>c.repaired);
    const current=danger.find(c=>c.sealed)||danger[0];
+   // A priority name already printed in the discipline line does not
+   // need a second idle reminder. Keep the full warning and all live phases.
+   const combined=!!(current&&focus.length===1&&focus[0].code===current.code&&!phase&&!st.retreat&&!st.lock);
+   if(combined)$('phaseState').hidden=true;
    const progress=current&&(!current.known?'未修复 · 待核':current.sealed?'跌停':
      current.holding?'修复还需 '+(60-current.elapsed)+' 秒':'撬板未达标');
    const core=quick?instant.name+(instant.observedOnly?' 曾触跌停':' 跌停'):current?current.name+' '+progress+(danger.length>1?' · 共 '+danger.length+' 只未修复':''):
@@ -12550,7 +12795,7 @@ const CyclePanel=(()=>{
    bar.dataset.level=level;
    bar.classList.toggle('underReview',!!pressure.length||q.allBroken||q.warning||!!q.unknown.length);
    set('cycleBar','<strong>'+icon(level?'warning':'pulse',15)+decision+'</strong>'+
-     '<span class="'+(danger.length?'warn':'')+'">核心 <b>'+esc(core)+'</b></span>'+
+     '<span class="'+(danger.length?'warn':'')+'">'+(combined?'重点跟踪':'核心')+' <b>'+esc(core)+'</b></span>'+
      '<span class="'+(absent||q.warning||q.allBroken?'warn':'')+'">后排首板 <b>'+rear+board+'</b></span>'+checkpoint+
      pressure.map(r=>'<span class="cycleReminder">'+r.kind+(r.peer?' → '+esc(r.peer):'')+(r.unknown?' · 待核':'')+'</span>').join('')+
      (reminder?'<span class="cycleReminder">'+esc(reminder)+'</span>':'')+'<small>题材纪律 '+icon('right',13)+'</small>');
@@ -19324,7 +19569,7 @@ const GuardPanel=(()=>{
      '<small class="guardSource">'+source(p)+'</small><b>'+esc(p.name)+'</b><strong>'+esc(a?.label||status)+'</strong>'+
      (rule&&rule!==a?'<em>'+esc(rule.label)+'</em>':'')+
      (areas.length>1?'<small class="guardAreas">'+areas.length+' 个题材</small>':'')+
-     (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em>待核</em>':'')+'</button>'
+     (pending&&(a||x.quoteMissing)?'<em>'+esc(pending)+'</em>':x.missing&&a?'<em class="guardPending">待核</em>':'')+'</button>'
  }
  function detail(x){
    const {plan:p,time,stale:late,missing,price,causes}=x;
@@ -19498,7 +19743,7 @@ const HotRisk=(()=>{
   for(let i=0;i<=market.end;i++){
    // The group cannot have signalled before its constituents were known.
    if(asof&&clock.seconds(clock.times[i])<asof)continue;
-   const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],collective:null};
+   const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],unverified:[],collective:null};
    const at=bySlot.get(i)||[],board=new Map();
    // Preserve verified seal/open/reseal changes even within one chart bucket.
    for(const e of at.slice().sort((a,b)=>clock.seconds(a.time).localeCompare(clock.seconds(b.time)))){
@@ -19528,6 +19773,7 @@ const HotRisk=(()=>{
     // that a previously reported cluster of six/three has cleared.
     if(!num(v)&&floor!==true&&m.deep)missingDeep++;
     if(floor==null&&m.floor)missingFloors++;
+    if((!num(v)&&floor!==true&&m.deep)||(floor==null&&m.floor))snapshot.unverified.push(s.code);
     if(num(v)){
      values.push(v);snapshot.up+=v>epsilon?1:0;snapshot.down+=v<-epsilon?1:0;
      if(v>-4.5+epsilon)m.deep=false;
@@ -19555,6 +19801,7 @@ const HotRisk=(()=>{
    if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
    else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20)&&
      snapshot.deep.length+missingDeep<6&&snapshot.floors.length+missingFloors<3)collectiveOn=false;
+   snapshot.pending=collectiveOn&&!snapshot.collective;
    states[i]=snapshot
   }
   events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||
@@ -19562,6 +19809,155 @@ const HotRisk=(()=>{
   return {events,states}
  }
  return Object.freeze({compile})
+})();
+
+// Read only the selected time. Membership describes exposure, only Relay
+// can establish that a second price move followed the first one.
+const Sentiment=(()=>{
+ function trace({state,roster,captured,stamp,read,areas,plans}){
+   if(!state||stamp<captured)return null;
+   const byCode=new Map(roster.map(r=>[r.code,r]));
+   const direct=new Map(),paths=[],links=[];
+   const atRisk=new Set([...state.floors,...state.deep]);
+   const add=(code,kind,weight)=>{
+     const stock=byCode.get(code);
+     if(stock&&!(direct.get(code)?.weight>=weight)){
+       const q=read(code);
+       direct.set(code,{...stock,kind,weight,...q,held:!!plans.get(code)?.planLabel,planned:plans.has(code)})
+     }
+   };
+   for(const code of atRisk)add(code,state.floors.includes(code)?'跌停':'深水',state.floors.includes(code)?5:3);
+   for(const code of state.unverified||[])if(!atRisk.has(code))add(code,'待核',1);
+   const order=(a,b)=>b.weight-a.weight||Number(b.held)-Number(a.held)||Number(b.planned)-Number(a.planned)||a.rank-b.rank;
+   for(const {title,rows,relay} of areas){
+     const codes=new Set(rows.map(r=>r.code));
+     const lead=relay?.lead;
+     // Do not combine an upside relay with an active downside chain.
+     const eligible=lead&&(lead.dir<0||!atRisk.size&&!state.collective&&!state.pending)&&
+       codes.has(lead.c)&&byCode.has(lead.c)&&lead.time>=captured&&lead.time<=stamp;
+     const active=eligible?relay:null;
+     if(active)add(lead.c,lead.kind,lead.dir<0?4:2);
+     const sources=[...codes].filter(c=>atRisk.has(c)||active&&c===lead.c);
+     if(!sources.length)continue;
+     paths.push({title,sources,relay:active})
+   }
+   const stocks=[...direct.values()].sort(order);
+   for(const p of plans.values()){
+     const own=direct.get(p.code),matched=paths.filter(path=>p.themes.includes(path.title));
+     if(!own&&!matched.length)continue;
+     const hits=matched.filter(path=>path.relay?.followers.some(f=>f.code===p.code&&f.time<=stamp));
+     const q=read(p.code);
+     links.push({...p,...q,own,matched,hits,held:!!p.planLabel,planned:!p.heldOnly})
+   }
+   links.sort((a,b)=>Number(b.held)-Number(a.held)||(b.own?.weight||0)-(a.own?.weight||0)||b.hits.length-a.hits.length);
+   for(const p of paths){
+     p.names=p.sources.map(code=>direct.get(code)).sort(order);
+     const members=links.filter(l=>l.matched.includes(p));
+     p.targets=members.map(l=>({code:l.code,name:l.name,held:l.held,planned:l.planned,
+       label:p.sources.includes(l.code)?l.own.kind:l.hits.includes(p)?'已'+direction(p.relay):'同题材'}));
+     const personal=p.targets.filter(l=>l.label!=='同题材');
+     p.score=(p.relay?.lead.dir<0?50:0)+(p.relay?.spread?5:0)+
+       (personal.some(l=>l.held)?40:personal.length?20:p.targets.some(l=>l.held)?10:p.targets.length?3:0)+p.names[0].weight
+   }
+   paths.sort((a,b)=>b.score-a.score||b.names.length-a.names.length);
+   const risk=stocks.some(s=>s.weight>=3);
+   const outside=links.find(l=>l.own?.weight>=3&&!l.matched.length);
+   const route=paths.find(p=>(!risk||p.names.some(s=>s.weight>=3))&&
+     (!outside||p.targets.some(t=>t.label!=='同题材'&&(!outside.held||t.held))));
+   return {stocks,paths,links,route}
+ }
+ const relation=r=>r.held?(r.planned?'持仓兼计划':'持仓'):'计划';
+ const price=r=>r.stale||!num(r.value)?'<em>待核</em>':'<b class="num '+sign(r.value)+'">'+pct(r.value)+'</b>';
+ const direction=r=>r.lead.dir<0?'跟跌':'跟涨';
+ const feedback=r=>direction(r)+' '+r.followers.length+' 只'+(r.spread?' · 已扩散':'');
+ const level=r=>r.own?r.own.kind:r.hits.length?'已'+direction(r.hits[0].relay):'同题材';
+ const mark=r=>'<span class="pathKind" data-weight="'+r.weight+'">'+r.kind+'</span>';
+ function draw(state,roster,captured,market){
+   const root=$('pathStrip'),side=$('hotLeaders'),detail=$('pathPanel');
+   function clear(){
+     root.hidden=side.hidden=detail.hidden=true;
+     set('pathStrip','');set('pathPanel','');set('hotLeaders','');
+     root.setAttribute('aria-expanded','false')
+   }
+   if(!state||!reviewMode||!compiled||!flows)return clear();
+   const stamp=timeline.seconds(timeLabel(top));
+   const areas=watchGroups.filter(g=>!g.special&&compiled.groups.has(g.title)).map(({title})=>
+     ({title,rows:compiled.groups.get(title)[3],relay:flows.state(title,top)}));
+   const plans=new Map([...PlanMonitor.current].map(([code,p])=>[code,{...p,themes:PlanMonitor.risks.get(code)?.themes||[]}]));
+   const read=code=>{
+     const row=market.byCode.get(code)||compiled.byCode.get(code);
+     const elapsed=timeline.toSec(stamp)-row?.bucket[top];
+     return {value:row?.v[top],stale:row?.quality[top]===3&&elapsed>6}
+   };
+   const view=trace({state,roster,captured,stamp,areas,plans,read});
+   if(!view)return clear();
+   const {stocks,paths,links,route}=view;
+   const worries=stocks.filter(r=>r.weight!==2);
+   side.hidden=!worries.length;
+   set('hotLeaders',worries.length?'<div class="leaderHead"><b>'+icon('pulse',15)+'人气榜风险</b><small>显示 '+Math.min(4,worries.length)+' / '+worries.length+' 只</small></div>'+
+     worries.slice(0,4).map(r=>'<button data-path-stock="'+r.code+'" title="人气第 '+r.rank+' 名 · '+esc(r.name)+' · 点击查看分时" aria-pressed="'+(r.code===pin)+'">'+
+       '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong>'+mark(r)+price(r)+'</button>').join(''):'');
+   if(!stocks.length&&!state.collective&&!state.pending)return clear();
+   root.hidden=false;
+   root.dataset.tone=state.collective||worries.some(r=>r.weight>=3)?'alarm':state.pending||worries.length?'check':'rise';
+   // Summarise one route end to end. Never join the market's worst names
+   // in one group to the user's plans in a different group.
+   const move=route?.relay,first=move?.lead;
+   const sources=route?.names||stocks;
+   const own=route?.targets||links.filter(l=>l.own).map(l=>({...l,label:level(l)}));
+   const target=own.find(l=>l.held&&l.label!=='同题材')||own.find(l=>l.label.startsWith('已跟'))||
+     own.find(l=>l.label!=='同题材')||own[0];
+   const hero=route?sources[0]:target?.own||sources[0];
+   const source=first?esc(first.name)+' '+first.span+' 秒'+(first.dir<0?'急跌':'急涨')+' '+pct(first.rate):
+     hero?esc(hero.name)+' '+(hero.kind==='待核'?'上次出险 · 待核':hero.kind+' '+price(hero)):
+     state.pending?'样本不足 · 待核':esc(state.collective?.reason||'榜单整体走弱');
+   const area=route?esc(route.title)+' · '+(move?(move.followers.length?feedback(move):'观察中 '+move.age+' 秒'):
+     route.names.length+' 只异动'):target?'人气股直接命中':'暂无题材对应';
+   const label=own.length?'持仓 '+own.filter(p=>p.held).length+' · 计划 '+own.filter(p=>p.planned).length:'持仓与计划';
+   const cell=(head,body)=>'<span class="pathStep"><small>'+head+'</small><strong>'+body+'</strong></span>';
+   const impact=target?esc(target.name)+' '+target.label+(own.length>1?' <small>另 '+(own.length-1)+' 只</small>':''):
+     plans.size?'无对应持仓或计划':'当日无执行标的';
+   set('pathStrip',cell(icon('pulse',14)+'情绪传导'+(first?' · '+esc(first.time):''),
+     source)+icon('right',17)+cell(move?(move.spread?move.firstAge+' 秒后扩散':'核心先动 · 60 秒跟随'):'同组关联'+(paths.length>1?' · 共 '+paths.length+' 组':''),area)+
+     icon('right',17)+cell(label,impact)+'<span class="pathAction">'+(detail.hidden?'查明细':'收起')+icon('chev',14)+'</span>');
+   if(detail.hidden)return;
+   const stock=r=>'<button data-path-stock="'+r.code+'"><small>第 '+r.rank+' 名</small><strong>'+esc(r.name)+'</strong>'+mark(r)+price(r)+'</button>';
+   const card=r=>{
+     const m=r.relay;
+     const note=m?'<span class="pathProof">'+esc(m.lead.time)+' '+esc(m.lead.name)+' '+m.lead.span+' 秒 '+pct(m.lead.rate)+'　'+
+       (m.followers.length?feedback(m)+'　'+m.followers.map(f=>esc(f.name)+' '+pct(f.rate)+' ('+esc(f.time)+')').join('、'):'等待后续报价 · '+m.age+' / 60 秒')+'</span>':'';
+     return '<article><button class="pathTheme" data-path-theme="'+esc(r.title)+'">'+esc(r.title)+icon('right',14)+'</button>'+
+       '<div><strong>'+r.names.map(a=>esc(a.name)+' '+a.kind).join('、')+'</strong>'+note+'</div>'+
+       '<span>'+(r.targets.length?r.targets.map(p=>esc(p.name)+' · '+relation(p)+' / '+p.label).join('、'):'无关联持仓或计划')+'</span></article>'
+   };
+   const stampNote=(historical||seek!=null?'回放 ':'截至 ')+stamp;
+   set('pathPanel','<div class="pathIntro"><b>'+stampNote+'</b>　'+esc(state.collective?.reason||(state.pending?'此前集体负反馈，当前样本不足，解除待核':'按本日人气榜与复盘名单核对'))+
+     '。同题材只表示名单关联。仅当核心先动、其他个股在 60 秒内随后同向变化时标为跟随。</div>'+
+     (links.length?'<h3>持仓与计划 · 去重 '+links.length+' 只</h3><div class="pathChips">'+
+      links.map(p=>'<button data-path-plan="'+p.code+'"><small>'+relation(p)+'</small><strong>'+esc(p.name)+'</strong><em>'+level(p)+'</em>'+price(p)+'</button>').join('')+'</div>':'')+
+     (paths.length?'<h3>题材与跟随记录</h3>'+paths.map(card).join(''):'')+
+     (stocks.length?'<h3>人气榜异动 · '+stocks.length+' 只</h3><div class="pathChips">'+stocks.map(stock).join('')+'</div>':''))
+ }
+ function init(){
+   const toggle=$('pathStrip'),detail=$('pathPanel');
+   const close=()=>{detail.hidden=true;toggle.setAttribute('aria-expanded','false')};
+   toggle.onclick=()=>{
+     if(!$('hotDetails').hidden)$('hotToggle').click();
+     detail.hidden=!detail.hidden;
+     toggle.setAttribute('aria-expanded',!detail.hidden);
+     HotCore.draw()
+   };
+   $('hotToggle').addEventListener('click',close,true);
+   $('pathPanel').onclick=e=>{
+     const data=e.target.closest('button')?.dataset;
+     if(!data)return;
+     close();
+     if(data.pathTheme)choose(data.pathTheme);
+     if(data.pathPlan)PlanMonitor.select(data.pathPlan,false,!!PlanMonitor.current.get(data.pathPlan)?.planLabel);
+     if(!data.pathStock)$('graph').scrollIntoView({block:'nearest'})
+   }
+ }
+ return {init,draw,trace}
 })();
 
 // A separate model keeps the literal top 30, including 20cm stocks, out of
@@ -19612,8 +20008,10 @@ const HotCore=(()=>{
      const expand=$('hotDetails').hidden;
      $('hotDetails').hidden=!expand;$('hotToggle').setAttribute('aria-expanded',expand);
      $('hotAction').textContent=expand?'收起':'展开';
-     if(expand){sync(true);draw()}
+     if(expand)sync(true);
+     draw()
    };
+   Sentiment.init();
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true)})
  }
  function compile(){
@@ -19647,14 +20045,17 @@ const HotCore=(()=>{
    $('hotStamp').textContent=stamp;
    $('hotToggle').title=snapshot?snapshot.day+' '+snapshot.asof+' 北京时间采集，每天 09:15 更新':'每天北京时间 09:15 更新';
    $('hotCore').classList.toggle('hotAlarm',!!state?.collective);
+   $('hotCore').classList.toggle('hotPending',!!state?.pending);
+   Sentiment.draw(state,stocks,snapshot?.asof,market);
    const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
    const empty=later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
    set('hotSummary',state?
-     (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':'')+
-     '<b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b>'+
-     chip('涨',state.up,'pos')+chip('跌',state.down,'neg')+
-     chip('深水',state.deep.length,'deepCount')+chip('跌停',state.floors.length,'floorCount')+
-     '<small>'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
+     (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':state.pending?'<strong>'+icon('warning',15)+'负反馈待核</strong>':'')+
+     '<span class="hotAverage">均幅 <b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b></span>'+
+     '<span class="hotRatio">'+chip('涨',state.up,'pos')+
+       '<i aria-hidden="true"><i style="width:'+state.up/30*100+'%"></i><i style="width:'+state.down/30*100+'%"></i></i>'+chip('跌',state.down,'neg')+'</span>'+
+     chip('深水',state.deep.length,'deepCount')+chip('其中跌停',state.floors.length,'floorCount')+
+     '<small class="'+(state.n<30?'missing':'')+'">'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
    if($('hotDetails').hidden)return;
    $('hotInfo').textContent=later?'本次榜单采集晚于回放时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':[
      state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
@@ -19677,7 +20078,7 @@ const HotCore=(()=>{
      pin=pin===d.hotStock?'':d.hotStock;render()
    }
    if(!$('hotDetails').hidden)$('hotToggle').click();
-   $('mainchart').scrollIntoView({block:'nearest'})
+   rail(false);$('graph').scrollIntoView({block:'nearest'})
  }
  return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
    get ranked(){return market?snapshot.stocks.map(r=>({...r,captured:snapshot.asof})):[]},
@@ -20060,13 +20461,14 @@ const RiskRail=(()=>{
    const source=e.planLabel&&e.name===e.theme?e.planLabel:area===e.name?'':area;
    const evidence=source&&e.reason?.startsWith(source+' ')?e.reason.slice(source.length+1):e.reason;
    const title=[source,e.c,evidence||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
-   // Keep every timestamp seekable. Only shorten adjacent repeats of
-   // the same plan warning or limit, never a different source or price.
+   // Consecutive threshold crossings share a source line. Every time,
+   // price and replay target stays visible.
    const newer=shown[id-1];
-   const repeat=newer&&e.c&&(e.kind==='退潮预警'||risk==='limit')&&
+   const threshold=['跌超5%','深水'].includes(e.kind);
+   const repeat=newer&&e.c&&(threshold||e.kind==='退潮预警'||risk==='limit')&&
      newer.c===e.c&&newer.kind===e.kind&&newer.type===e.type&&newer.theme===e.theme&&
      newer.planLabel===e.planLabel&&newer.hot===e.hot&&newer.rank===e.rank&&newer.market===e.market&&
-     !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&signalValue(newer)===value;
+     !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&(threshold||signalValue(newer)===value);
    const inline=e.type==='watch'&&!value&&!source&&e.name?.length<=8;
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':inline?' class="riskTheme"':'')+'>'+
@@ -21317,6 +21719,7 @@ function help(){
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+
    '<p><b>市场情绪核心标的</b>　每天北京时间 09:15 采集同花顺 A 股人气日榜前 30 名，保留原排名，包括 20cm 个股。页面标明实际采集时间。报价按盘中频率更新，缺价不参与统计。展开可看明细和预警回放。</p>'+
+   '<p><b>情绪传导</b>　摘要只展示一组关联。点「查明细」可看其他题材、当日持仓与交易计划。深水包含跌停。「同题材」只表示名单关联。只有核心先动、其他个股随后 60 秒内满足跟随条件，才标为跟涨或跟跌。先后顺序不能证明因果。秒数旁的百分比是区间涨速，名单里的涨跌幅相对昨收。</p>'+
    '<p><b>个股预警</b>　相对昨收跌幅达到 5% 进入深水，回升至跌幅小于 4.5% 后允许再次提醒。跌停按实际跌停价和行情记录单独判断。</p>'+
    '<p><b>集体负反馈</b>　任一条件满足即预警。① 至少 20 只下跌且有价股平均跌幅达到 2%。② 近 5 个交易分钟至少 20 只回落且可比股平均回落至少 1 个百分点。③ 至少 6 只深水或 3 只仍跌停。</p>'+
    '<p><b>负面信号</b>　图表右栏按时间倒序保留当前题材、交易计划和情绪核心的风险记录。点记录跳到触发时刻，点「回到最新」或「回到收盘」查看后续。回放只列出截至所选时刻的信号。手机上列表位于图表下方。</p>'+
@@ -21363,6 +21766,7 @@ document.addEventListener('click',e=>{
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
  if(d.channel||d.record!=null)return RiskRail.select(d);
+ if(d.pathStock)return HotCore.select({hotStock:d.pathStock});
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
  if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
  if(d.transmission){

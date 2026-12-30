@@ -93,13 +93,14 @@ const RiskRail=(()=>{
    const source=e.planLabel&&e.name===e.theme?e.planLabel:area===e.name?'':area;
    const evidence=source&&e.reason?.startsWith(source+' ')?e.reason.slice(source.length+1):e.reason;
    const title=[source,e.c,evidence||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
-   // Keep every timestamp seekable. Only shorten adjacent repeats of
-   // the same plan warning or limit, never a different source or price.
+   // Consecutive threshold crossings share a source line. Every time,
+   // price and replay target stays visible.
    const newer=shown[id-1];
-   const repeat=newer&&e.c&&(e.kind==='退潮预警'||risk==='limit')&&
+   const threshold=['跌超5%','深水'].includes(e.kind);
+   const repeat=newer&&e.c&&(threshold||e.kind==='退潮预警'||risk==='limit')&&
      newer.c===e.c&&newer.kind===e.kind&&newer.type===e.type&&newer.theme===e.theme&&
      newer.planLabel===e.planLabel&&newer.hot===e.hot&&newer.rank===e.rank&&newer.market===e.market&&
-     !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&signalValue(newer)===value;
+     !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&(threshold||signalValue(newer)===value);
    const inline=e.type==='watch'&&!value&&!source&&e.name?.length<=8;
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':inline?' class="riskTheme"':'')+'>'+

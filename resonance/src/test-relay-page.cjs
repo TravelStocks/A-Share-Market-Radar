@@ -64,6 +64,12 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.setViewportSize({width:1610,height:1000});
   await click('[data-theme="网络安全"]');assert.match(await read('#relay'),/电科网安/);
   await click('[data-theme="量子科技"]');await click('#manage');await click('#resetStocks');await click('#doneWatch');
+  // Synthetic morning membership for the archived relay. The real 12/22
+  // roster was captured after the close and is tested in test-risk-rail.
+  await p.evaluate(()=>localStorage.setItem('theme-radar.hot.v1',JSON.stringify({
+    day:'2026-12-22',provider:'同花顺',rankingType:'day',asof:'09:15:08',
+    stocks:Array.from({length:30},(_,i)=>({rank:i+1,code:i?String(600000+i):'002268',name:i?'样本'+i:'电科网安'}))
+  })));
   await p.goto(base+'?date=2026-12-22');await tick(1000);
   await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
   await click('#scope [data-scope="2"]');
@@ -75,6 +81,19 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await click('[data-step="3"]');await click('#events '+second);
   assert.equal(await read('#moment'),'09:48:18');assert.match(await read('#relay'),/海能达[\s\S]*吉大正元/);
   await click('#clearFlash');await snap('.chartWorkspace','archive');
+  assert.match(await read('#pathStrip'),/电科网安[\s\S]*跟跌 2 只[\s\S]*已扩散/);
+  assert.match(await read('#pathStrip'),/21 秒后扩散[\s\S]*海能达 已跟跌/);
+  await click('#hotToggle');assert(await $('#hotDetails').isVisible());
+  await click('#pathStrip');assert(!await $('#hotDetails').isVisible());
+  await click('#hotToggle');assert(!await $('#pathPanel').isVisible());
+  await click('#pathStrip');
+  assert.match(await read('#pathPanel'),/海能达[\s\S]*吉大正元/);
+  await snap('#hotCore','path');
+  await click('#pathPanel [data-path-theme="量子科技"]');
+  assert(!await $('#pathPanel').isVisible());
+  assert.equal(await read('#moment'),'09:48:18');
+  await click('#scope [data-scope="2"]');await $('#events '+first).first().click();
+  assert.doesNotMatch(await read('#pathStrip'),/已扩散/);
   await p.goto(base+'?date=2026-12-21&at=09:30:15');await tick(1000);
   await $('#archiveSummary').filter({hasText:'收盘档案'}).waitFor();
   await click('[data-theme="算力与半导体"]');await click('#scope [data-scope="3"]');

@@ -46,8 +46,10 @@ const HotCore=(()=>{
      const expand=$('hotDetails').hidden;
      $('hotDetails').hidden=!expand;$('hotToggle').setAttribute('aria-expanded',expand);
      $('hotAction').textContent=expand?'收起':'展开';
-     if(expand){sync(true);draw()}
+     if(expand)sync(true);
+     draw()
    };
+   Sentiment.init();
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true)})
  }
  function compile(){
@@ -81,14 +83,17 @@ const HotCore=(()=>{
    $('hotStamp').textContent=stamp;
    $('hotToggle').title=snapshot?snapshot.day+' '+snapshot.asof+' 北京时间采集，每天 09:15 更新':'每天北京时间 09:15 更新';
    $('hotCore').classList.toggle('hotAlarm',!!state?.collective);
+   $('hotCore').classList.toggle('hotPending',!!state?.pending);
+   Sentiment.draw(state,stocks,snapshot?.asof,market);
    const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
    const empty=later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
    set('hotSummary',state?
-     (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':'')+
-     '<b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b>'+
-     chip('涨',state.up,'pos')+chip('跌',state.down,'neg')+
-     chip('深水',state.deep.length,'deepCount')+chip('跌停',state.floors.length,'floorCount')+
-     '<small>'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
+     (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':state.pending?'<strong>'+icon('warning',15)+'负反馈待核</strong>':'')+
+     '<span class="hotAverage">均幅 <b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b></span>'+
+     '<span class="hotRatio">'+chip('涨',state.up,'pos')+
+       '<i aria-hidden="true"><i style="width:'+state.up/30*100+'%"></i><i style="width:'+state.down/30*100+'%"></i></i>'+chip('跌',state.down,'neg')+'</span>'+
+     chip('深水',state.deep.length,'deepCount')+chip('其中跌停',state.floors.length,'floorCount')+
+     '<small class="'+(state.n<30?'missing':'')+'">'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
    if($('hotDetails').hidden)return;
    $('hotInfo').textContent=later?'本次榜单采集晚于回放时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':[
      state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
@@ -111,7 +116,7 @@ const HotCore=(()=>{
      pin=pin===d.hotStock?'':d.hotStock;render()
    }
    if(!$('hotDetails').hidden)$('hotToggle').click();
-   $('mainchart').scrollIntoView({block:'nearest'})
+   rail(false);$('graph').scrollIntoView({block:'nearest'})
  }
  return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
    get ranked(){return market?snapshot.stocks.map(r=>({...r,captured:snapshot.asof})):[]},

@@ -98,6 +98,10 @@ const CyclePanel=(()=>{
    const {lead,other,note,exit}=leaders(g);
    const danger=checks.filter(c=>c.risk),fixed=checks.filter(c=>c.repaired);
    const current=danger.find(c=>c.sealed)||danger[0];
+   // A priority name already printed in the discipline line does not
+   // need a second idle reminder. Keep the full warning and all live phases.
+   const combined=!!(current&&focus.length===1&&focus[0].code===current.code&&!phase&&!st.retreat&&!st.lock);
+   if(combined)$('phaseState').hidden=true;
    const progress=current&&(!current.known?'未修复 · 待核':current.sealed?'跌停':
      current.holding?'修复还需 '+(60-current.elapsed)+' 秒':'撬板未达标');
    const core=quick?instant.name+(instant.observedOnly?' 曾触跌停':' 跌停'):current?current.name+' '+progress+(danger.length>1?' · 共 '+danger.length+' 只未修复':''):
@@ -120,7 +124,7 @@ const CyclePanel=(()=>{
    bar.dataset.level=level;
    bar.classList.toggle('underReview',!!pressure.length||q.allBroken||q.warning||!!q.unknown.length);
    set('cycleBar','<strong>'+icon(level?'warning':'pulse',15)+decision+'</strong>'+
-     '<span class="'+(danger.length?'warn':'')+'">核心 <b>'+esc(core)+'</b></span>'+
+     '<span class="'+(danger.length?'warn':'')+'">'+(combined?'重点跟踪':'核心')+' <b>'+esc(core)+'</b></span>'+
      '<span class="'+(absent||q.warning||q.allBroken?'warn':'')+'">后排首板 <b>'+rear+board+'</b></span>'+checkpoint+
      pressure.map(r=>'<span class="cycleReminder">'+r.kind+(r.peer?' → '+esc(r.peer):'')+(r.unknown?' · 待核':'')+'</span>').join('')+
      (reminder?'<span class="cycleReminder">'+esc(reminder)+'</span>':'')+'<small>题材纪律 '+icon('right',13)+'</small>');

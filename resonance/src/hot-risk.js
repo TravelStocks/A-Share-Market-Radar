@@ -17,7 +17,7 @@ const HotRisk=(()=>{
   for(let i=0;i<=market.end;i++){
    // The group cannot have signalled before its constituents were known.
    if(asof&&clock.seconds(clock.times[i])<asof)continue;
-   const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],collective:null};
+   const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],unverified:[],collective:null};
    const at=bySlot.get(i)||[],board=new Map();
    // Preserve verified seal/open/reseal changes even within one chart bucket.
    for(const e of at.slice().sort((a,b)=>clock.seconds(a.time).localeCompare(clock.seconds(b.time)))){
@@ -47,6 +47,7 @@ const HotRisk=(()=>{
     // that a previously reported cluster of six/three has cleared.
     if(!num(v)&&floor!==true&&m.deep)missingDeep++;
     if(floor==null&&m.floor)missingFloors++;
+    if((!num(v)&&floor!==true&&m.deep)||(floor==null&&m.floor))snapshot.unverified.push(s.code);
     if(num(v)){
      values.push(v);snapshot.up+=v>epsilon?1:0;snapshot.down+=v<-epsilon?1:0;
      if(v>-4.5+epsilon)m.deep=false;
@@ -74,6 +75,7 @@ const HotRisk=(()=>{
    if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
    else if(snapshot.n>=20&&(!collectiveRolling||changes.length>=20)&&
      snapshot.deep.length+missingDeep<6&&snapshot.floors.length+missingFloors<3)collectiveOn=false;
+   snapshot.pending=collectiveOn&&!snapshot.collective;
    states[i]=snapshot
   }
   events.sort((a,b)=>a.i-b.i||clock.seconds(a.time).localeCompare(clock.seconds(b.time))||
