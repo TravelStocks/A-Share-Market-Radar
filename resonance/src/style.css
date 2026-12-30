@@ -1189,6 +1189,17 @@ body.big .chartWorkspace{flex:1 0 auto}
 .riskMeta time{font:13px var(--mono);color:#abbbcf}
 .riskMeta span{border-left:1px solid #405265;padding-left:9px;line-height:1.12}
 .riskMeta svg{margin-left:auto;color:#8ba1b6}
+/* Theme-only entries have no price or plan on the second line. Put the
+   time beside the theme, keeping all of the evidence below it. */
+@container riskRail (min-width:300px){
+ #riskList button.riskTheme{
+   display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;align-items:center
+ }
+ .riskTheme .riskRow{min-width:0;gap:6px}
+ .riskTheme .riskRow .num{display:none}
+ .riskTheme .riskMeta{margin-top:0;gap:5px}
+ .riskTheme .riskEvidence{grid-column:1/-1}
+}
 .riskFollowers{display:block;margin-top:4px;font-size:12px;color:#b1e5d7;overflow:hidden;text-overflow:ellipsis}
 .riskEmpty{text-align:center;font-size:13px;color:var(--muted);padding:32px 0}
 @container riskRail (max-width:300px){

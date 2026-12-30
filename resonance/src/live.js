@@ -624,37 +624,61 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // Only a whole group of independent trade pages can replace a late
  // snapshot for direction checks. Require every actual close, including
  // unchanged trades, both ends of the interval and the same group clock.
- function delayedGroup(batch,c,l,source,reply,received){
-   if(batch&&!batch.pending.has(c)||l.tick!==source||source!==Three.observedTick(l)||
+ function delayedGroup({batch,round},c,l,source,anchor,reply,received){
+   if(batch&&!batch.pending.has(c)||l.tick!==source||source.time!==l.time||
+      anchor!==source&&!anchor.group||
       !monitorSets.some(group=>group.includes(c))||
       reply.complete!==true||!Number.isInteger(reply.count)||reply.count>100||
       !reply.points.length||reply.points.length>reply.count)return;
-   const from=source.time,start=Three.toSec(from),now=clock();
-   if(!now.active||from!==l.time||start%Three.step!==0)return;
+   // A proven team close can start another short interval. Keep the
+   // raw owner unchanged so a late snapshot invalidates pending work.
+   const from=anchor.time,start=Three.toSec(from),now=clock();
+   if(!now.active||start%Three.step!==0)return;
    const path=new Map();
    let last=from;
    for(const [t,v] of reply.points){
-     if(t<from)continue;
+     if(t<from){
+       // A changed close or a newly disclosed intermediate trade can
+       // invalidate the nine-second hold. Never certify through it.
+       const at=Three.toSec(t);
+       if(at>=start-9){
+         const i=Three.index(t,true);
+         if(Three.hms(at)!==t||conflicts(l,t,v)||
+            !(l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===at||
+              [l.recentEdges,l.extra3].some(rows=>rows?.some(([time])=>time===t))))return
+       }
+       continue
+     }
      if(t<last||t>now.time||t>'14:57:00'||from<'13:00:00'&&t>'11:30:00'||
         Three.hms(Three.toSec(t))!==t||!Number.isFinite(v)||v<=0||v<=l.down||l.up&&v>l.up||
         path.has(t)&&!eq(path.get(t),v)||conflicts(l,t,v))return;
      path.set(t,v);last=t
    }
    const end=Three.toSec(last);
-   if(!eq(path.get(from),source.price)||end<=start||end-start>2*Three.step||
+   if(!eq(path.get(from),anchor.price)||end<=start||end-start>2*Three.step||
       end%Three.step||Three.toSec(now.time)-end>=5)return;
    for(let t=start+Three.step;t<=end;t+=Three.step)if(!path.has(Three.hms(t)))return;
    path.delete(from);
    // A fast response with the old quote or a blank is still a gap.
    // Join only verified executions, never the transport result. An in-flight
    // page must also still belong to its request when the team completes.
-   slowPages.set(c,{c,l,source,path,reply,received,last,pending:batch?.pending});
+   const observed=Three.observedTick(l);
+   // An immediate downside alert from this very page may have published
+   // its close already. A floor anywhere on the path was rejected above.
+   if(observed!==anchor&&(observed.source!==source||observed.time!==last||!eq(observed.price,path.get(last))))return;
+   slowPages.set(c,{c,l,source,anchor,observed,path,reply,received,last,round,pending:batch?.pending});
    for(const members of monitorSets){
      if(!members.includes(c))continue;
      const pages=members.map(code=>slowPages.get(code));
-     if(!pages.every(x=>x&&x.last===last&&x.source.time===from&&
+     const team=members.slice().sort().join(',');
+     // Two HTTP lanes may start a few milliseconds apart. Never splice
+     // different polls of a lane, even if they report the same time.
+     if(!round||!pages.every(x=>x?.round&&x.last===last&&x.anchor.time===from&&
+        (x.round===round||x.round.lane!==round.lane&&Math.abs(x.round.begin-round.begin)<quoteInterval/2)&&
+        (x.anchor===x.source||x.anchor.team===team)&&
         (!x.pending||x.pending.has(x.c))&&watched.has(x.c)&&s.lines[x.c]===x.l&&x.l.tick===x.source&&
-        Three.observedTick(x.l)===x.source&&![...x.path].some(([t,v])=>conflicts(x.l,t,v))))continue;
+        Three.observedTick(x.l)===x.observed&&![...x.path].some(([t,v])=>conflicts(x.l,t,v)))||
+        new Set(pages.map(x=>x.round)).size!==new Set(pages.map(x=>x.round.lane)).size)continue;
      // Synchronous commit. No chart can see a partial group. These
      // prints still go through normal breadth, wave and lock checks.
      for(const x of pages){
@@ -665,7 +689,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        receipt(x.l,x.received,x.l.repair.times);
        verifyPage(x.c,x.l,last,x.reply,x.received);
        publishClose(x.c,x.l,x.source,last,x.path.get(last),x.received);
-       x.l.confirmedPrint.group=true
+       x.l.confirmedPrint.group=true;
+       x.l.confirmedPrint.team=team;
+       slowPages.delete(x.c)
      }
      // All members are already in this synchronous commit. No more
      // batching delay is needed before the five-second freshness check.
@@ -870,7 +896,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // A 4.8s network timeout plus the 3s sampling interval can already
  // exceed the warning budget. Start independent checks while waiting.
  // Pending includes later batches that have not yet reached the wire.
- function checkDelayed(day,pending,overflow=false){
+ function checkDelayed(day,pending,round,overflow=false){
    const now=clock();
    if(!pending?.size||!now.active||now.day!==day||s.day!==day||protectedDay!==day||
       !Feeds.recent||Date.now()<probePause)return;
@@ -892,15 +918,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // one of five slots open for fresh quotes and continuity checks.
      if(candidates.length>10&&!candidates[10].checked){
        const id=epoch;
-       setTimeout(()=>{if(id===epoch&&!paused)checkDelayed(day,pending,true)},2510)
+       setTimeout(()=>{if(id===epoch&&!paused)checkDelayed(day,pending,round,true)},2510)
      }
    }
    for(const {c,l,q,...order} of candidates.slice(0,overflow?4:10)){
      if(overflow&&order.checked)break;
-     probe(day,c,l,q.time,now.time,{stalled:true,...order,batch})
+     probe(day,c,l,q.time,now.time,{stalled:true,...order,batch,round})
    }
  }
- function checkIntervals(before,day){
+ function checkIntervals(before,day,round){
    const now=clock(),current=s;
    if(!now.active||day!==now.day||s.day!==day)return;
    for(const [c,queue] of gaps){
@@ -954,7 +980,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
      stalled.push(c);
      if(Three.toSec(now.time)-Three.toSec(seen.time)>12)continue;
-     probe(day,c,l,q.time,now.time,{stalled:true,...stallOrder(day,c,l)})
+     probe(day,c,l,q.time,now.time,{stalled:true,round,...stallOrder(day,c,l)})
    }
    if(stalled.length)stalledFloors(day,stalled);
    // An almost flat stock one tick above its floor has no volatility
@@ -1053,6 +1079,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const through=wave&&close<=clock().time&&close<='14:57:00'?close:to;
      if(ordinaryCheck(options))waveProbes.add(c);
      if(options.stalled){
+       slowPages.delete(c);
        const {time,price}=Three.observedTick(l);
        checkedStalls.set(l,{time,price,at:start})
      }
@@ -1075,8 +1102,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
               reply.points.some(([t,p])=>t>=from&&t<=l.tick.time&&conflicts(l,t,p))))return;
            settleDelayed(c,l,source,reply,received);return
          }
-         if(rescueRisk({c,l,from,price:source.price,trades:reply,received,until:clock().time})||
-           delayedGroup(options.batch,c,l,source,reply,received))
+         const anchor=Three.observedTick(l);
+         const rescued=rescueRisk({c,l,from,price:source.price,trades:reply,received,until:clock().time});
+         if(delayedGroup(options,c,l,source,anchor,reply,received)||rescued)
            setTimeout(()=>{if(valid())save()},100);
          return
        }
@@ -1530,6 +1558,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(group.reading)return group.reading;
    clearTimeout(group.timer);group.timer=0;
    const fast=group!==marketLane,begin=prefetched?.begin??Date.now(),n=clock();
+   const round={begin,lane:group===priority?'priority':'following'};
    const day=fast?n.day:s.day;
    if(paused||automatic&&(!n.active||n.day!==day))return;
    const high=n.active?urgentCodes():[],reserved=new Set(high);
@@ -1570,7 +1599,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // Finish against this batch, not the end of an arbitrarily long
      // roster. Later original batches must still check their own gaps.
      if(replacement){repair?.finish();group.retryUntil=0}
-     if(before?.size)checkIntervals(before,day);
+     if(before?.size)checkIntervals(before,day,round);
      if(fast&&quoteTime&&!network){network=true;tickStatus()}
      if(automatic)schedule(fast)
    }
@@ -1613,7 +1642,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const phase=edge?(begin-edge.expected)%quoteInterval:0;
    const early=edge&&phase>=0&&phase<2000?2000-phase:0;
    const slowDelay=1550+early;
-   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding)},Math.max(0,begin+slowDelay-Date.now()));
+   const slowCheck=outstanding&&setTimeout(()=>{if(valid())checkDelayed(day,outstanding,round)},Math.max(0,begin+slowDelay-Date.now()));
    // A multi-stock batch can still be waiting for the previous publication
    // when the next 3 s slot opens. Preserve both slots, including a brief
    // floor that reopens before the second response. Only start the next

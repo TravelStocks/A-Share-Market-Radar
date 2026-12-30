@@ -394,7 +394,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // Stock 81's decisive trade becomes available with its second-batch
          // snapshot. Older prints can still be fetched by the history worker.
          const ready=!overflow||c!=='000158'||log.calls.some(p=>p.slots>=0&&p.focus&&p.received!=null);
-         const available=slow&&at<(stalePhase?1750:3500)||(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>(ready||t<target)&&(!stalePhase||t<=target+Math.floor((at-(brief?1250:1750))/1000)));
+         const available=slow&&!refLag&&at<(stalePhase?1750:3500)||(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>(ready||t<target)&&(!stalePhase||t<=target+Math.floor((at-(brief?1250:1750))/1000)));
          if(slow==='no-proof'&&c==='600410'||printsOnly&&at<1000)available.length=0;
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
@@ -410,7 +410,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const n=now(),slots=Math.floor((n-goal-offset+phaseLag*1000)/3000);
        // The outage control withholds the decisive price until the next
        // request, preserving its original exchange timestamp on release.
-       const source=stalePhase&&slots>=0?-1:cold==='extended'&&slots>=0?(slots<3?-1:0):
+       const source=stalePhase&&refLag?Math.min(slots,-3):stalePhase&&slots>=0?-1:cold==='extended'&&slots>=0?(slots<3?-1:0):
          (cold==='unpublished'||cold==='settled')&&slots>=0?(slots<2?-1:0):
          ['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
@@ -423,7 +423,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(inject)log.failure=fault;
        for(const sym of syms){
          const c=sym.slice(2),line=saved.lines[c],lost=blackout&&slots>=0&&c===focus;
-         if(stalePhase&&slow==='blank'&&slots>=0||cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
+         if(stalePhase&&slow==='blank'&&slots>=(refLag?-2:0)||cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
          const repeat=lost&&blackout==='repeat';
          const x=prints[c]?.find(q=>q.t===(repeat?target-3:t));
          if(lost&&blackout==='blank'){rows.push('v_'+sym+'="";');continue}
@@ -612,7 +612,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received),null,{timeout:13500});
      await p.waitForTimeout(1000)
    }else if(scenario?.chart){
-     await p.waitForFunction(()=>window.bench.background,null,{timeout:10800}).catch(()=>{})
+     await p.waitForFunction(()=>window.bench.background,null,{timeout:10800+(scenario.refLag||0)*1000}).catch(()=>{})
    }else if(touch==='repeat'){
      await p.waitForFunction(()=>window.bench.fastLine,null,{timeout:10800}).catch(()=>{})
    }else if(scenario?.limited&&incomplete){
@@ -621,9 +621,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots===0&&c.received),null,{timeout:15000});
      await p.waitForTimeout(1450)
    }else if(incomplete){
-     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received>5200),null,{timeout:13000});
+     await p.waitForFunction(()=>window.bench.calls.some(c=>c.slots>=1&&c.received>5200),null,{timeout:13000+(scenario?.refLag||0)*1000});
      await p.waitForTimeout(500)
-   }else await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:mode==='window'?14000:10800}).catch(()=>{});
+   }else await p.waitForFunction(need=>window.bench.phaseState&&(!need||window.bench.fastLine),!!stock,{timeout:mode==='window'?14000:10800+(scenario?.refLag||0)*1000}).catch(()=>{});
    if(mode==='burst')await p.waitForFunction(()=>Object.keys(window.bench.simultaneous).length===15,null,{timeout:2000}).catch(()=>{});
    if(scenario?.path?.startsWith('second-anchor')){
      // Keep recording well beyond the old false strong confirmation at :36.
@@ -841,8 +841,10 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const details=['000158','002261','600410'].map(c=>result.repairs.find(x=>x.c===c&&x.hasTarget));
        assert(details.every(r=>r?.received<=shown.submitted));
        if(mode==='stalephase'){
-         const stale=result.calls.filter(c=>c.slots>=0);
-         assert(stale.length&&stale.every(c=>c.source===-1));
+         const chained=!!scenario.refLag,stale=result.calls.filter(c=>c.slots>=(chained?-2:0));
+         assert(stale.length&&stale.every(c=>c.source===(chained?-3:-1)));
+         if(chained)for(const {c} of details)
+           assert(result.repairs.some(r=>r.c===c&&r.rows>0&&!r.hasTarget&&r.received<details.find(x=>x.c===c).at));
          assert(stale.some(c=>c.received<=shown.submitted));
          assert(shown.paint<=8000&&row.total<=8000)
        }else{
@@ -1371,9 +1373,10 @@ if(require.main===module)(async()=>{
    }else if(mode==='slowphase'||mode==='stalephase'){
      const variants=[['split',4],['start',2],['strong',3],['fading',5],['split-away',4],['strong-away',3],['no-proof',3]];
      if(mode==='stalephase')variants.push(['blank',3]);
+     const chain=mode==='stalephase'&&selected==='chain';
      for(const [variant,i] of variants){
-       if(selected&&selected!==variant)continue;
-       results.push(await run(browser,[...cases[i],null,{variant,slowReply:mode==='slowphase'?4600:0,complete:true,
+       if(!chain&&selected&&selected!==variant)continue;
+       results.push(await run(browser,[...cases[i],null,{variant,refLag:chain?6:0,slowReply:mode==='slowphase'?4600:0,complete:true,
          chart:variant.endsWith('away')?'量子科技与AI安全':undefined}]))
      }
    }else if(mode==='slow'){

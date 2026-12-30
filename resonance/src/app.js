@@ -373,6 +373,15 @@ function drawRelay(){
  bar.dataset.side=state?sign(state.lead.dir):'';
  if(!state){
    const n=flows.quoted(theme,top);
+   // The phase strip already offers the same clickable names. Keep the
+   // separate row whenever it adds a stock, a quote issue or a live move.
+   const phase=$('phaseState');
+   if(n&&n===group.cores.length&&!phase.hidden&&
+      group.cores.every(r=>phase.querySelector('button[data-code="'+r.code+'"]'))){
+     bar.hidden=true;
+     set('relay','');
+     return
+   }
    const tip=!group.cores.length?'在「管理个股」中指定核心':!n?'暂无核心秒级报价':n<group.cores.length?'核心秒级报价 '+n+'/'+group.cores.length:'约 15 秒 ±0.8% 触发';
    set('relay','<b>'+icon('pulse',15)+'核心观察</b><div>'+group.cores.map(r=>stock(r)).join('')+'</div><small>'+tip+'</small>');
    return
@@ -417,8 +426,8 @@ function render(){
  set('breadth',c?'近 5 分钟　<b class="pos">'+a+'</b> 同涨　<b class="neg">'+b+'</b> 同跌　共 '+c+' 家':'近 5 分钟 · 等待可比样本');
  const status=reviewMode&&(c<3||c*2<groups[3].length)?'样本不足':dominant?'单股主导':flag||'均变动';
  set('strength',c?'<span class="'+sign(d)+'">'+status+' '+fmt(d)+' 个百分点</span>':'');
- drawRelay();
  CyclePanel.draw();
+ drawRelay();
  const unique=new Map();
  if(reviewMode&&mode===1){
    for(const r of groups[3])unique.set(r.code,r)

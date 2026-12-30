@@ -100,8 +100,9 @@ const RiskRail=(()=>{
      newer.c===e.c&&newer.kind===e.kind&&newer.type===e.type&&newer.theme===e.theme&&
      newer.planLabel===e.planLabel&&newer.hot===e.hot&&newer.rank===e.rank&&newer.market===e.market&&
      !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&signalValue(newer)===value;
+   const inline=e.type==='watch'&&!value&&!source&&e.name?.length<=8;
    return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
-     '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':'')+'>'+
+     '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':inline?' class="riskTheme"':'')+'>'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
      '<span class="riskMeta"><time>'+esc(e.time)+'</time>'+(e.type==='velocity'?'<b>'+e.span+' 秒涨速</b>':e.type==='relay'?'<b>'+(e.followers?e.age+' 秒后':e.span+' 秒变动')+'</b>':'')+(source?'<span>'+esc(source)+'</span>':'')+icon('right',13)+'</span>'+

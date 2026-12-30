@@ -7,7 +7,8 @@ const {codes}=require('./core-prints.cjs');
 async function exercise([day,time,title,kind],offsets,variant,background=false,phaseLag=0,delay=1250,participants){
  const ids=participants||(day==='2026-12-25'?codes:['002467','002017','000555']);
  const lags=Object.fromEntries(ids.map((c,i)=>[c,offsets[i]]));
- const lead=phaseLag?5750+phaseLag*1000:3400;
+ const frozen=variant==='frozen';
+ const lead=frozen?5600:phaseLag?5750+phaseLag*1000:3400;
  if(phaseLag)for(const c of Object.keys(fixture(day,time).saved.lines))lags[c]=phaseLag;
  const brief=variant==='short'||variant==='noTarget';
  const data=fixture(day,time,{lags,complete:!brief||kind==='强回流',clipped:brief,
@@ -21,7 +22,8 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
  const rows=Object.keys(saved.lines).map(code=>({code,name:names[code]}));
  const events=[],probes=[],w=watchRig(),stage=kind==='周期禁做'?'range':'';
  const replay={day,saved,quote(at,sym,c,f){
-   const t=target+3*Math.floor((at-lead+phaseLag*1000)/3000);
+   let t=target+3*Math.floor((at-lead+phaseLag*1000)/3000);
+   if(frozen&&ids.includes(c))t=Math.min(t,target-6);
    const x=data.prints[c]?.find(p=>p.t===t),l=saved.lines[c];
    if(!x)return '';
    const stamp=day.replaceAll('-','')+Three.hms(t-(lags[c]||0)).replaceAll(':','');
@@ -82,6 +84,16 @@ async function main(){
    assert(!test.matches.some(e=>e.time===test.time||e.detected<=5000),mode)
  }
  if(!process.env.CHECK_TIME&&!process.env.ONLY_PHASE){
+   const frozen=[];
+   for(const i of [2,3,4,6]){
+     const item=cases[i],r=await exercise(item,[0,0,0],'frozen',background);
+     const [e]=r.matches;
+     assert(r.matches.length===1&&e.time===item[1]&&e.detected>0&&e.detected<8000,JSON.stringify(r));
+     if(i<4)assert(codes.every(c=>e.leaders.includes(c)));
+     frozen.push(r)
+   }
+   if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,
+     background?'frozen-background.json':'frozen.json'),JSON.stringify(frozen));
    assert.equal(details.length,216);
    assert.equal(shifted.length,32);
    if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,
