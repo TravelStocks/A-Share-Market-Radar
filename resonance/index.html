@@ -11309,13 +11309,26 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      path.set(t,v);last=t;prev=v
    }
    const span=Three.toSec(last)-Three.toSec(from);
-   if(span<=0||span>12||Three.toSec(now.time)-Three.toSec(last)>5)return;
+   if(span<=0||Three.toSec(now.time)-Three.toSec(last)>5)return;
+   if(span>12){
+     // A complete page may contain fresh adverse executions even when
+     // the prior snapshot has long expired. Retain only the fresh tail,
+     // never infer the speed, continuity or first touch across an outage.
+     if(protectedDay!==now.day||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
+        from<'09:30:00'||now.time>'14:57:00'||from<'13:00:00'&&now.time>'11:30:00')return;
+     hit=undefined;
+     for(const [time,v] of path){
+       if(Three.toSec(now.time)-Three.toSec(time)>5)path.delete(time);
+       else if(eq(v,l.down))hit??=time
+     }
+   }
    // A decline has to be present in the actual prints. Never convert
    // missing data or an older daily low into a new adverse execution.
    const falling=prev<price&&(price>l.base*.95&&prev<=l.base*.95+1e-8||
      price-l.down>l.base*.01+1e-8&&prev-l.down<=l.base*.01+1e-8||
      span<=4&&price-prev>=.02-1e-8&&prev<=price*.992+1e-8);
    if(!hit&&!falling){
+     if(span>12)return;
      // A brief sell-off can finish before the first fresh snapshot.
      // Require the page to include the actual starting price. A single
      // path can report a turn but cannot attest a bullish group close.
@@ -11546,7 +11559,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
       !watched.has(c)||s.lines[c]!==l||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
       r.code!==c||r.day!==n.day||!(q.price>l.down&&l.down>0)||q.time<'09:30:00'||
       r.time<=q.time||r.time>n.time||r.time>'14:57:00'||q.time<'13:00:00'&&r.time>'11:30:00'||
-      Three.toSec(r.time)-Three.toSec(q.time)>12||Three.toSec(n.time)-Three.toSec(r.time)>5||
+      Three.toSec(n.time)-Three.toSec(r.time)>5||
       !eq(r.prev,l.base)||!eq(r.up,l.up)||!eq(r.down,l.down)||!eq(r.price,l.down)||
       conflicts(l,r.time,r.price))return;
    putQuotes({[c]:r},boardState());
@@ -11576,7 +11589,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(!seen||!watched.has(c)||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(Three.toSec(now.time)-Three.toSec(seen.time)>12||now.time<seen.time||stalled&&age<5)continue;
+     if(now.time<seen.time||stalled&&age<5)continue;
      owners.push({c,l,q})
    }
    if(!owners.length||stalled&&!owners.some(({c,l,q})=>{
@@ -11593,9 +11606,17 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(!seal||s.lines[c]!==l||!watched.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||
           !seen)continue;
        const {time,price,pct}=seal;
+       const expected=Three.pct(price,l.base);
+       // Some responses retain only hundredths of a percentage point.
+       // Do not widen the tolerance for higher-precision disagreements.
+       const matches=Number.isFinite(pct)&&expected<0&&
+         (Math.abs(pct-expected)<=.001||pct===-Math.round(-expected*100+1e-8)/100);
+       // An independently dated seal can be fresh even if the last
+       // snapshot is minutes old. It proves only this observation. Do
+       // not bridge the gap, certify a hold or infer an earlier touch.
        if(time<=seen.time||time>n.time||q.time<'13:00:00'&&time>'11:30:00'||
-          Three.toSec(time)-Three.toSec(seen.time)>12||Three.toSec(n.time)-Three.toSec(time)>6||
-          !eq(price,l.down)||Math.abs(pct-Three.pct(price,l.base))>.001||conflicts(l,time,price))continue;
+          Three.toSec(n.time)-Three.toSec(time)>6||
+          !eq(price,l.down)||!matches||conflicts(l,time,price))continue;
        const edges=new Map(l.recentEdges||[]);
        edges.set(time,price);
        l.recentEdges=[...edges].sort(([a],[b])=>a.localeCompare(b));
@@ -11629,8 +11650,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(!seen||seen.price-l.down>l.base*.01+1e-8||pending.has(day+c)||floorChecks.has(key))continue;
        if(secondary){
          const age=Three.toSec(now.time)-Three.toSec(q.time);
-         if(age<7||Three.toSec(now.time)-Three.toSec(seen.time)>12||
-            now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue
+         if(age<7||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue
        }else if(start<(floorAfter.get(c)||0))continue;
        floorChecks.add(key);floorStarts.push(start);
        if(!secondary){
@@ -11651,12 +11671,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    },delay)
  }
  // A successful but empty pool can predate publication. Recheck once
- // at the provider's next shared slot, while a seal can still be fresh.
+ // at the provider's next shared slot, including during a longer outage.
  // In particular, a cached empty answer is not a new observation.
  function checkSeals(day,batch,delay,pending){
    const owner=s,id=epoch;
    const valid=()=>id===epoch&&s===owner&&!paused&&Date.now()>=probePause;
-   function check(items,again){
+   function check(items,again,cached=false){
      if(!items.length||!valid())return;
      const start=Date.now(),receive=sealReceiver(day,new Map(items.map(x=>[x.c,x])));
      if(!receive)return;
@@ -11666,15 +11686,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const refreshAt=Feeds.floorRefreshAt?.(day);
        if(again||!Number.isFinite(refreshAt))return;
        const wait=Math.max(0,refreshAt-Date.now()+5);
-       const due=QuoteClock.now()+wait;
        const retry=items.filter(({c,q,l})=>{
          const seen=floorBasis(l,q);
-         return seen&&(!packet||packet.received<start||!packet.seals.has(c))&&
-           due-Date.parse(day+'T'+seen.time+'+08:00')<(seen===l.tick?10000:12000)
+         return seen&&(!packet||packet.received<start||!packet.seals.has(c))
        });
-       // A cached answer predating this check is not the first read.
-       // Keep one real follow-up within the original freshness window.
-       if(retry.length)setTimeout(()=>check(retry,!packet||packet.received>=start),wait)
+       // Permit one cached lookup and one actual follow-up per batch.
+       // Subsequent polls own the next checks. Never loop on a cache.
+       const old=!cached&&packet&&packet.received<start;
+       if(retry.length)setTimeout(()=>check(retry,!old,!!old),wait)
      })
    }
    setTimeout(()=>check(pending?batch.filter(x=>pending.has(x.c)):batch,false),delay)
@@ -11685,14 +11704,19 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  function stalledFloors(day,codes,pending){
    const now=clock();
    if(!codes.length||!now.active||s.day!==day||day!==now.day||protectedDay!==day||
-      Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorPool&&!Feeds.floorQuote)return;
+      Date.now()<probePause||now.time>'14:57:00'||!Feeds.floorPool&&!Feeds.floorQuote&&!Feeds.recent)return;
    const selected=new Set(codes),batches=new Map();
    for(const c of new Set([...protectedCodes,...coreCodes])){
      if(!selected.has(c)||!watched.has(c))continue;
      const l=s.lines[c],q=l?.tick,seen=floorBasis(l,q);
      if(!seen||q.time<'09:30:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue;
      const age=Three.toSec(now.time)-Three.toSec(q.time);
-     if(age<(pending?0:Three.step)||Three.toSec(now.time)-Three.toSec(seen.time)>12)continue;
+     if(age<(pending?0:Three.step))continue;
+     // Omitted symbols and transport errors may never pass through
+     // checkIntervals. Reuse the same bounded queue once ordinary
+     // short-interval recovery has expired, including for blank ticks.
+     if(!pending&&Feeds.recent&&Three.toSec(now.time)-Three.toSec(seen.time)>12)
+       probe(day,c,l,q.time,now.time,{stalled:true,...stallOrder(day,c,l)});
      // If already overdue at dispatch, allow the primary response to
      // settle (including a rejection or a correction) before probing.
      const delay=pending&&age>5?1550:500+Math.max(0,(5-age)*1000-QuoteClock.now()%1000);
@@ -11735,8 +11759,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const l=s.lines[c],q=l?.tick,observed=Three.observedTick(l);
      if(!q||q.time!==l.time||!(l.down>0&&observed.price>l.down&&q.price>l.down)||
         q.time<'09:30:00'||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue;
-     if(Three.toSec(now.time)-Three.toSec(q.time)<Three.step||
-        Three.toSec(now.time)-Three.toSec(observed.time)>12)continue;
+     if(Three.toSec(now.time)-Three.toSec(q.time)<Three.step)continue;
      candidates.push({c,l,q,...stallOrder(day,c,l)})
    }
    candidates.sort(firstStall);
@@ -11805,10 +11828,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const l=current.lines[c],q=l?.tick,seen=Three.observedTick(l);
      if(!prev||!q||q.time!==prev.time||q.price!==prev.price||!watched.has(c)||
         !(l.down>0&&q.price>l.down&&seen?.price>l.down)||repairing.has(c))continue;
-     if(Three.toSec(now.time)-Three.toSec(q.time)<Three.step||
-        Three.toSec(now.time)-Three.toSec(seen.time)>12||q.time<'09:30:00'||now.time>'14:57:00'||
+     if(Three.toSec(now.time)-Three.toSec(q.time)<Three.step||q.time<'09:30:00'||now.time>'14:57:00'||
         q.time<'13:00:00'&&now.time>'11:30:00')continue;
      stalled.push(c);
+     if(Three.toSec(now.time)-Three.toSec(seen.time)>12)continue;
      probe(day,c,l,q.time,now.time,{stalled:true,...stallOrder(day,c,l)})
    }
    if(stalled.length)stalledFloors(day,stalled);
@@ -12018,13 +12041,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          if(fresh.length)receipt(l,received,fresh);
          // A chart hydration can win the race with the next priority
          // check. Use the same strict trade validation for a fresh drop.
-         if(!hit&&latest&&latest.price<observed.price&&fresh.includes(latest.time)&&
+         const longGap=latest&&Three.toSec(latest.time)-Three.toSec(from)>12;
+         if(latest&&(hit?longGap:latest.price<observed.price)&&fresh.includes(latest.time)&&
             protectedDay===day&&(protectedCodes.includes(c)||coreCodes.includes(c)))
            rescueRisk({c,l,from:source.time,price:source.price,trades,received,until});
          // Both prints can arrive before the next snapshot. Their own
          // timestamps bound the touch and break. Never advance l.time.
-         if(hit&&Three.toSec(until)-Three.toSec(hit)<=5&&
-            Three.toSec(latest.time)-Three.toSec(from)<=12&&watched.has(c)){
+         if(hit&&!longGap&&Three.toSec(until)-Three.toSec(hit)<=5&&watched.has(c)){
            if(latest.price>l.down){
              l.repair={times:[hit,latest.time],received:Date.now()};
              recovered(c,hit,latest.time,latest);

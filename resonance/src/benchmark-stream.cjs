@@ -98,6 +98,16 @@ function fixture(day,time,scenario){
          tick:{time:Three.hms(actual),price},frames3,delays3,p:[l.open]}
      }else points.push({t,price,low,high})
    }
+   if(scenario?.gap&&c===scenario.code){
+     // Replay the last price as it was before the outage. Remove all
+     // later samples for this stock, including the startup history.
+     const line=lines[c],cut=target-scenario.gap,slot=Three.index(Three.hms(cut));
+     const price=line.frames3[slot],stamp=Three.hms(cut);
+     assert(price>line.down&&line.time>stamp);
+     line.frames3.length=line.delays3.length=slot+1;
+     line.time=line.tick.time=stamp;line.tick.price=price;
+     for(const x of points)Object.assign(x,{price,lag:x.t-cut,high:price,low:price})
+   }
    prints[c]=points
    const since=scenario?.recentHistory?target-84:stop+1;
    trades[c]=changes.filter(([t])=>t>=since&&t<=target+9).map(([t,p])=>[t,Three.hms(t),p])
@@ -261,6 +271,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      // Conditional stress test. Change only the last pre-event tick in
      // this browser, leaving the archived tape and seal time untouched.
      const step=seals&&seals.includes('step');
+     const printsOnly=seals&&seals.includes('prints');
      if(seals&&/rapid|deep|step/.test(seals)){
        const prev=prints[focusCode].find(q=>q.t===target-3);
        prev.price=+(saved.lines[focusCode].base*(seals.includes('deep')?.925:seals.startsWith('lock')?1.03:1)).toFixed(2);
@@ -335,10 +346,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const pool=[];
          // A synthetic exchange-timed last seal. The end-of-day pool
          // cannot tell us when an intraday response became available.
-         if(urlDate===key&&at>=(seals.includes('later')?4500:2000)){
+         if(!printsOnly&&urlDate===key&&at>=(seals.includes('later')?4500:2000)){
            mark.hit=true;
+           const pct=(line.down/line.base-1)*100;
+           mark.zdp=seals.includes('-gap')?Number(pct.toFixed(2)):pct;
            pool.push({c,m:0,n:stock,p:Math.round(line.down*1000),lbt:time,
-             zdp:(line.down/line.base-1)*100,oc:0,fba:120000})
+             zdp:mark.zdp,oc:0,fba:120000})
          }
          await new Promise(resolve=>setTimeout(resolve,seals==='lagged'?1650:420));
          mark.received=now()-goal;
@@ -372,7 +385,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const data=secondary?{date:key,data:[]}:[{date:key,data:[]}];
          return Response.json({code:0,data:{[sym]:{qt:{[sym]:qt},data}}})
        }
-       if((step&&String(url).includes(focusCode)||slow||blackout&&log.failure||lags||hold||kind==='强回流'&&fault!=='stall'||synthetic==='retry'||synthetic==='second-anchor-proof'||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
+       if(((step||printsOnly)&&String(url).includes(focusCode)||slow||blackout&&log.failure||lags||hold||kind==='强回流'&&fault!=='stall'||synthetic==='retry'||synthetic==='second-anchor-proof'||fault==='stall'&&log.failure||intra&&!fault||reopen&&String(url).includes('sz002467')||touch&&String(url).includes('sz000158'))&&String(url).includes('/dealinfo/getMingxiV2?')){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),at=now()-goal;
          // The detail endpoint publishes the synthetic pair together.
          // Earlier background lookups have no data for this gap yet.
@@ -382,7 +395,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // snapshot. Older prints can still be fetched by the history worker.
          const ready=!overflow||c!=='000158'||log.calls.some(p=>p.slots>=0&&p.focus&&p.received!=null);
          const available=slow&&at<(stalePhase?1750:3500)||(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>(ready||t<target)&&(!stalePhase||t<=target+Math.floor((at-(brief?1250:1750))/1000)));
-         if(slow==='no-proof'&&c==='600410')available.length=0;
+         if(slow==='no-proof'&&c==='600410'||printsOnly&&at<1000)available.length=0;
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
@@ -420,7 +433,9 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          if(!x||!line){rows.push('v_'+sym+'="";');continue}
          if(seals&&c===focus&&x.t===target-3)log.previous={price:x.price,base:line.base,floor:line.down};
          const f=Array(49).fill('');
-         Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(repeat?3+slots*3:x.lag||lags?.[c]||0),33:x.high,34:x.low,47:line.up,48:line.down});
+         const lag=repeat?3+slots*3+(x.lag||0):x.lag||lags?.[c]||0;
+         Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(lag),33:x.high,34:x.low,47:line.up,48:line.down});
+         if(seals&&seals.includes('-gap')&&c===focus)log.lastBeforeGap={stamp:f[30],price:x.price};
          rows.push('v_'+sym+'="'+f.join('~')+'";')
        }
        const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
@@ -518,7 +533,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          setTimeout(check,5500)
        }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
-           seals||reserve==='secondary'?new RealDate(goal+28800000-3000).toISOString().slice(11,19)+' 报 ':
+           seals&&seals.includes('-gap')?stock:seals||reserve==='secondary'?new RealDate(goal+28800000-3000).toISOString().slice(11,19)+' 报 ':
            ['outage','withheld','nearDeadline','pastDeadline','unpublished','extended','settled'].includes(cold)&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
          const el=document.getElementById(id);
@@ -647,7 +662,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
    },{time,expected,linked:linked||mode==='seals'&&kind==='集体退潮'},{timeout:2200}).catch(()=>{});
    result.ledger=await p.evaluate(({time,kind})=>{
      const data=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}');
-     return (data.rows||[]).filter(r=>r.time===time&&[kind,'触跌停已撬','退潮预警','跌停'].includes(r.kind))
+     return (data.rows||[]).filter(r=>r.time===time&&[kind,'触跌停已撬','退潮预警','跌停','已在跌停'].includes(r.kind))
    },{time,kind});
    if(mode==='seals'&&kind==='集体退潮')
      result.notices=await p.locator('#riskList [data-kind="退潮预警"]').allInnerTexts();
@@ -683,9 +698,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      assert.equal(logged.length,1,'one delivery per verified signal');
      const [row]=logged;
      if(mode==='seals'){
-       const proof=result.pool.find(r=>r.hit&&r.received);
+       const printsOnly=scenario.variant.includes('prints');
+       const proof=printsOnly?result.repairs.find(r=>r.c===scenario.code&&r.hasTarget&&r.received):
+         result.pool.find(r=>r.hit&&r.received);
        const alert=scenario.chart?result.background:result.phaseState;
-       assert(proof&&proof.at>=2000&&proof.received<8000);
+       assert(proof&&proof.at>=(printsOnly?1000:2000)&&proof.received<8000);
        if(scenario.variant.includes('later')){
          const earlier=result.pool.find(r=>r.at>=2000&&r.at<4500&&!r.hit);
          assert(earlier&&proof.at>=4500&&proof.at-earlier.at>=3000)
@@ -704,7 +721,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          result.early=early[0];
          assert.equal(early[0].time,Three.hms(Three.toSec(time)-1));
          assert(early[0].total<=8000&&early[0].total-1000<proof.received)
-       }else assert(!result.repairs.length);
+       }else if(printsOnly)assert(!result.pool.some(r=>r.hit));
+       else assert(!result.repairs.length);
        if(/rapid|deep|step/.test(scenario.variant)){
          const {price,base,floor}=result.previous;
          assert(price-floor>base*.01);
@@ -714,14 +732,30 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
            assert.match(result.quoteCaution.caption,/二六三[\s\S]*同组 2 只深水[\s\S]*关联计划 海能达/);
            assert.doesNotMatch(result.quoteCaution.caption,/跌停|整组禁做/)
          }
+       }else if(scenario.gap){
+         const before=result.lastBeforeGap;
+         assert.equal(before.stamp,day.replaceAll('-','')+Three.hms(Three.toSec(time)-scenario.gap).replaceAll(':',''));
+         assert(before.price>result.previous.floor);
+         if(!printsOnly){
+           assert.equal(proof.zdp,scenario.code==='000158'?-9.98:-9.96);
+           assert(result.pool.some(r=>!r.hit&&r.received<proof.at))
+         }
+         assert(result.pool.slice(1).every((r,i)=>r.at-result.pool[i].at>=3000))
        }else assert(result.quoteCaution.paint<proof.received&&result.quoteCaution.caption.includes(stock));
        for(const item of [result.fastLine,alert]){
          assert(item.submitted>=proof.received&&item.paint<=8000);
          assert(item.caption.includes(time)&&item.caption.includes(stock))
        }
-       assert.match(result.fastLine.caption,/东财末封/);
+       assert.match(result.fastLine.caption,printsOnly?/成交核实/:/东财末封/);
        assert(row.input>=proof.received&&row.total<=8000);
-       assert.equal(result.ledger.filter(x=>x.kind==='跌停'&&!x.verified&&x.total<=8000).length,1);
+       if(scenario.gap){
+         // An old price from a restored session is not a prior live
+         // observation. Only the current decision can be timed.
+         assert.match(result.fastLine.caption,/已在跌停.*首触时刻待核/);
+         const floor=result.ledger.filter(x=>x.kind==='已在跌停'||x.kind==='跌停');
+         assert.equal(floor.length,1);
+         assert(floor[0].observedOnly&&floor[0].verified===printsOnly&&floor[0].input>=proof.received)
+       }else assert.equal(result.ledger.filter(x=>x.kind==='跌停'&&!x.verified&&x.total<=8000).length,1);
        if(kind==='集体退潮'){
          assert.equal(result.ledger.filter(x=>x.kind==='退潮预警'&&x.input>=proof.received&&x.total>0&&x.total<=8000).length,2);
          for(const name of ['海能达','电科网安'])assert(result.notices.some(s=>s.includes(name)&&s.includes(time)))
@@ -1310,10 +1344,12 @@ if(require.main===module)(async()=>{
    }else if(mode==='seals'){
      for(const variant of ['lock','quantum','lock-away','quantum-away','lagged','lock-rapid','quantum-rapid','lock-rapid-away','quantum-deep',
          'lock-reset','lock-server','lock-rapid-reset-away','quantum-later','quantum-later-away','quantum-rapid-later','quantum-rapid-later-away',
-         'lock-step-later','lock-step-later-away','quantum-step-later','quantum-step-later-away']){
-       if(selected&&selected!==variant)continue;
+         'lock-step-later','lock-step-later-away','quantum-step-later','quantum-step-later-away',
+         'lock-gap','lock-gap-away','quantum-gap','quantum-gap-away',
+         'lock-gap-prints','lock-gap-prints-away','quantum-gap-prints','quantum-gap-prints-away']){
+       if(selected&&selected!==variant&&!(['gap','prints'].includes(selected)&&variant.includes('-'+selected)))continue;
        const quantum=variant.startsWith('quantum'),away=variant.endsWith('away');
-       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,code:quantum?'002467':'000158',
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,gap:variant.includes('-gap')?24:0,code:quantum?'002467':'000158',
          slowReply:quantum?0:4600,cold:quantum?false:'extended',chart:away?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
    }else if(mode==='stuck'){
