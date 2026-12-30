@@ -1,14 +1,18 @@
 function graphView(goto){
  const plot=$('plot'),cross=$('cross'),tip=$('tip'),el=$('graph');
- let w,h,left,right,low,high,zero,base,bottom,X,Y,S,hover=-1,hoverY=-1,px=1;
+ let w,h,left,right,low,high,zero,base,bottom,X,Y,S,timeLabels=[],hover=-1,hoverY=-1,px=1;
  function ctx(canvas){
   const a=Math.round(w*px),b=Math.round(h*px);
   if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
   const c=canvas.getContext('2d');c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);return c
  }
  const mono='"Cascadia Mono",Consolas,monospace';
- function draw(data){
-  S=data;w=el.clientWidth;h=el.clientHeight;if(!w||!h)return;
+ function draw(data,resize=false){
+  S=data;
+  // ResizeObserver delivers layout changes before paint. Do not force
+  // a full layout between updating the overview and drawing the table.
+  if(resize||!w||!h){w=el.clientWidth;h=el.clientHeight}
+  if(!w||!h)return;
   const small=w<600;
   px=Math.min(window.devicePixelRatio||1,2.5);
   const g=ctx(plot),n=S.end,{start,span}=S;
@@ -52,20 +56,28 @@ function graphView(goto){
     return slot===timeline.mid?split:slot+(slot>timeline.mid?1:0)
   });
   if(zoom&&split>start&&split<start+span)line(X(split),base,X(split),zero+17,'#486176',1,[5,5]);
+  timeLabels=[];
   for(const i of ticks){
    const x=X(i);line(x,base,x,zero+17,i===split?'#434f61':'#242b36',1,i===split?[5,5]:[]);
-   label(i===split?(small?'午休':'11:30 / 13:00'):zoom?times[i]:times[i].slice(0,5),x,h-13,'#90a4ba','center',small?10:12);
+   const text=i===split?(small?'午休':'11:30 / 13:00'):zoom?times[i]:times[i].slice(0,5);
+   label(text,x,h-13,'#90a4ba','center',small?10:12);
+   timeLabels.push({x,half:g.measureText(text).width/2+2});
   }
   const bars=(S.stats[3]||S.stats[0]).same;
   line(left,zero,right,zero,'#364753');
   label('同涨',left-8,zero-10,'#ed8889','right',11,'Microsoft YaHei');
   label('同跌',left-8,zero+10,'#53cba3','right',11,'Microsoft YaHei');
   label('100%',right+7,zero-12,'#8297ac','left',10);label('100%',right+7,zero+12,'#8297ac','left',10);
+  const bw=Math.max(.7,wide/span*.76);
+  // The two halves never overlap. Keep individual translucent strokes
+  // but change the drawing state twice, not once per observation.
+  g.fillStyle='#ff787aa8';
   for(let i=start;i<=n;i++){
-    const {a,b,c}=bars[i];if(!c)continue;
-    let bw=Math.max(.7,wide/span*.76);
-    g.fillStyle='#ff787aa8';g.fillRect(X(i)-bw/2,zero-1,bw,-17*a/c);
-    g.fillStyle='#37c89caa';g.fillRect(X(i)-bw/2,zero+1,bw,17*b/c)
+    const {a,c}=bars[i];if(a&&c)g.fillRect(X(i)-bw/2,zero-1,bw,-17*a/c)
+  }
+  g.fillStyle='#37c89caa';
+  for(let i=start;i<=n;i++){
+    const {b,c}=bars[i];if(b&&c)g.fillRect(X(i)-bw/2,zero+1,bw,17*b/c)
   }
   function curve(v,color,width,alpha=1,from=start,until=n,dash=[]){
     g.strokeStyle=color;g.globalAlpha=alpha;g.lineWidth=width;g.lineJoin='round';g.lineCap='round';g.setLineDash(dash);
@@ -162,6 +174,16 @@ function graphView(goto){
   const x=X(i);
   g.strokeStyle='#829eb5';g.setLineDash([4,4]);g.beginPath();g.moveTo(x,base);g.lineTo(x,zero+20);
   if(y>=base&&y<=bottom){g.moveTo(left,y);g.lineTo(right,y)}g.stroke();g.setLineDash([]);
+  // Keep the hovered time legible against any density of price lines.
+  const stamp=timeLabel(i),tagW=stamp.length>5?70:50;
+  const tagX=Math.min(w-tagW-2,Math.max(2,x-tagW/2));
+  // Mask the entire underlying tick, including any partially covered digits.
+  g.fillStyle='#0c1420';
+  for(const tick of timeLabels)if(tick.x+tick.half>tagX-3&&tick.x-tick.half<tagX+tagW+3)
+    g.fillRect(tick.x-tick.half,h-22,tick.half*2,18);
+  g.fillStyle='#294d77';g.beginPath();g.roundRect(tagX,h-25,tagW,21,4);g.fill();
+  g.fillStyle='#f2f8ff';g.font='600 12px '+mono;g.textAlign='center';g.textBaseline='middle';
+  g.fillText(stamp,tagX+tagW/2,h-14);
   const mark=(v,c)=>{
     if(!num(v))return;g.beginPath();g.fillStyle=c;g.arc(x,Y(v),3.5,0,Math.PI*2);g.fill();g.strokeStyle='#0e1b25';g.stroke()
   };
@@ -193,6 +215,6 @@ function graphView(goto){
   if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
   if(e.key==='Enter'&&hover>=0)goto(hover);if(e.key==='Escape')inspect(-1,0)
  });
- new ResizeObserver(()=>{if(S)draw(S)}).observe(el);
+ new ResizeObserver(()=>{if(S)draw(S,true)}).observe(el);
  return draw
 }

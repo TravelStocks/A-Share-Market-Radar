@@ -17,6 +17,7 @@
  <nav class="deskNav" aria-label="页内定位">
    <button id="jumpChart" aria-controls="graph"><i data-icon="pulse"></i>看主图</button>
    <button id="jumpStocks" aria-controls="stockSheet"><i data-icon="list"></i>成分股</button>
+   <button id="jumpRisk" aria-controls="riskRail" aria-label="查看负面信号"><i data-icon="warning"></i>风险</button>
  </nav>
  <div class="status">
   <button id="historyButton" title="选择历史交易日" aria-haspopup="dialog" aria-controls="historyDialog"><i data-icon="calendar"></i><span id="date"></span><span class="historyLabel">历史回看</span><i data-icon="chev"></i></button>
@@ -82,6 +83,7 @@
       <span id="hotSummary"></span>
       <span class="hotEnd"><small id="hotStamp">读取榜单…</small><b id="hotAction">展开</b><i data-icon="chev"></i></span>
      </button>
+     <div id="hotWait" hidden></div>
      <button id="pathStrip" hidden aria-expanded="false" aria-controls="pathPanel"></button>
      <section id="pathPanel" hidden aria-label="情绪传导明细"></section>
      <div id="hotDetails" hidden>
@@ -136,7 +138,7 @@
      <button id="speed" title="每秒回放格数">5×</button><button id="latest" title="退出回放，跟随最新行情">回到最新</button>
     </div>
     </div>
-    <aside id="riskRail" aria-labelledby="riskTitle">
+    <aside id="riskRail" tabindex="-1" aria-labelledby="riskTitle">
      <section id="limitScope" aria-label="当前题材涨跌停扩散" hidden></section>
      <div class="riskHead"><h2 id="riskTitle"><i data-icon="warning"></i>负面信号</h2><b id="riskCount" class="num"></b><small>点击回放</small></div>
      <div id="riskChannels" role="group" aria-label="负面信号来源">

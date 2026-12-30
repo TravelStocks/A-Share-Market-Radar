@@ -3,6 +3,9 @@
 const RiskRail=(()=>{
  let channel='all',source,entries=[],shown=[],day='',view='',lastCount=-1;
  const observed=new Map();
+ const list=document.getElementById('riskList');
+ let scrolled=false;
+ list.addEventListener('scroll',()=>{scrolled=list.scrollTop>=3},{passive:true});
  const family=e=>signalStyle(e.kind).risk;
  const order={critical:4,limit:3,drop:2,rush:2,break:1,slide:1};
  const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
@@ -123,11 +126,11 @@ const RiskRail=(()=>{
    if(source!==cache||next!==view)collect();
    const offset=entries.findIndex(e=>e.i<=top),count=offset<0?0:entries.length-offset;
    if(lastCount===count&&count)return;
-   const el=$('riskList'),follow=next!==view||el.scrollTop<3||count<shown.length;
+   const reset=scrolled&&(next!==view||count<shown.length);
    shown=count?entries.slice(offset):[];
    $('riskCount').textContent=count+' 条';
    set('riskList',shown.map(item).join('')||'<div class="riskEmpty">截至 '+timeLabel(top)+' 暂无负面信号</div>');
-   if(follow)el.scrollTop=0;
+   if(reset){list.scrollTop=0;scrolled=false}
    lastCount=count;view=next
  }
  function select(d){

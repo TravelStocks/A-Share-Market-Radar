@@ -1,7 +1,7 @@
 /* A single price desk. Keep directional color for prices and amber for risk. */
 :root{
- --tape:#0b0e14;--surface:#131820;--surface-raised:#1a202b;--field:#0f131b;
- --rule:#2b323e;--divider:#232b35;--ink:#f1f4f9;--read:#c1ccd9;--hint:#98a7bc;
+ --tape:#090f18;--surface:#111a26;--surface-raised:#192536;--field:#0d1520;
+ --rule:#2a394c;--divider:#202e3f;--ink:#f1f4f9;--read:#c1ccd9;--hint:#98a7bc;
  --selection:#7eb5ff;--selected:#1a304d;--warn:#ffb764;--warn-paper:#35271c;
  --bg:var(--tape);--panel:var(--surface);--panel2:var(--surface-raised);--line:var(--rule);--faint:var(--divider);
  --fg:var(--ink);--muted:var(--hint);--sub:var(--read);--teal:var(--selection);--blue:var(--selection);
@@ -65,6 +65,11 @@ header .tool,#historyButton,.soundTools,.search,.segments{border-color:var(--rul
 #rail .ladderRow .themeIndex{color:var(--hint);font:600 11px var(--mono);margin:0}
 #rail .ladderRow.active .themeIndex,#rail .ladderRow.active .ladderPhase em{color:#afd2ff}
 .watching #rail .ladderRow>span:first-child strong{font-size:16px;white-space:nowrap}
+.watching #rail .ladderRow>span:first-child strong.longName{font-size:14px;letter-spacing:-.35px}
+@media(min-width:961px) and (max-width:1470px){
+ .watching #rail .ladderRow>span:first-child:has(.longName){gap:4px}
+ .watching #rail .ladderRow>span:first-child:has(.longName) .themeIndex{display:none}
+}
 .watching #rail .ladderRow .num{font-size:17px;letter-spacing:-.5px}
 .watching #rail .ladderRow .num.pos{color:var(--red)}
 .watching #rail .ladderRow .num.neg{color:var(--green)}
@@ -488,4 +493,175 @@ dialog .tool:hover{background:var(--selected)}
  .sealGrid>div{min-width:0;overflow-wrap:anywhere}
  .sealSamples>div{font-size:11px}
  .sealNote{margin:10px}
+}
+
+/* Scanning order: watchlist, price, exposure and the time-ordered alerts. */
+#radarPage header{background:#101925;border-bottom:1px solid #29384d}
+#radarPage header .identity>svg{color:#84c2ff}
+#radarPage .deskNav{padding:2px;border-radius:7px;gap:2px;background:#0b131d;border:1px solid #25344a}
+#radarPage .deskNav button{border-radius:4px;min-height:26px;padding:4px 9px}
+#radarPage .deskNav button:is(:hover,:focus-visible){color:#f3f9ff;background:#223853}
+#radarPage #jumpRisk i{color:var(--warn)}
+#radarPage #jumpChart{background:#203956;color:#cce5ff}
+#radarPage .deskNav button:active{transform:translateY(1px)}
+#radarPage #archiveBar{padding-block:3px;background:#0b131d;border-color:var(--divider)}
+#archiveSummary{line-height:1.45;color:#acbdd2}
+#radarPage header #asof,#moment{font-variant-numeric:tabular-nums;color:#c4deff}
+#radarPage #guard{border-radius:var(--corner)}
+#guard :is(.guardHead,.guardStats){font-variant-numeric:tabular-nums}
+#guard .guardStats,#guard #riskWatch button{border-color:var(--rule)}
+#guard[data-band=warn] .guardHead,#guard[data-band=severe] .guardHead{background:#251e1c}
+#guard[data-band=severe] #guardPins button{border-color:#8e5230}
+#guard #guardToggle strong{letter-spacing:.4px}
+#guard #guardPins button{font-weight:500}
+#guard #guardPins button:focus-visible,#guard #guardPins button:hover{background:#3b2a20}
+.watching #rail .ladderRow{background:var(--surface)}
+.watching #rail .ladderRow.active{background:linear-gradient(to right,#1a3453,#14253a);box-shadow:inset 3px 0 #82c1ff}
+.watching #rail .ladderRow .themeIndex{align-self:center;color:#889bb6;font-size:12px;font-weight:600;letter-spacing:.2px}
+.watching #rail .ladderRow.active .themeIndex{color:#a0d0ff}
+.watching #rail .ladderRow .ratio{border-radius:3px;overflow:hidden;height:4px;opacity:.93}
+.watching #rail .ladderRow .ladderPhase em{font-weight:550}
+.watching #rail .ladderPhase .themeMini{width:38%}
+.watching #rail .ladderRow .ladderDetail{color:#afbed1}
+.watching #rail .ladderRow .ladderDetail .cycleMark.c1{color:#ffbf77}
+#rail #hotLeaders{background:#101923}
+#rail #hotLeaders .leaderHead b{color:#ffca8f}
+#mainchart .overview{background:#111c2a}
+#mainchart #holdings{background:#101923}
+#mainchart #plans{background:transparent}
+#mainchart .planList .planStock:not(.serious){border-color:#2d3c50}
+#mainchart .planStock:hover{outline:1px solid #6486ae;outline-offset:-1px}
+#mainchart #hotCore{background:#152235}
+#mainchart #hotCore.hotAlarm,#mainchart #hotCore.hotPending{background:#251f1f}
+#mainchart #hotCore #pathStrip{background:#121d2a;border-top:1px solid #2b3c51}
+#mainchart #hotCore #pathStrip:hover{background:#1d3046}
+#mainchart #hotCore #pathStrip .pathStep>strong{line-height:1.35}
+#mainchart #hotCore #pathStrip .pathStep:first-child>strong{font-weight:750}
+#mainchart #hotCore .pathAction{color:#b9daff}
+#mainchart #hotCore.awaiting{background:#131e2c}
+#mainchart #hotCore.awaiting #hotToggle{display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px;padding:11px 14px 4px;width:100%;text-align:left}
+#mainchart #hotCore.awaiting #hotToggle .hotHeading{grid-area:1/1;display:flex;gap:5px;min-width:0;align-items:center;justify-content:flex-start}
+#mainchart #hotCore.awaiting .hotHeading small{display:none}
+#mainchart #hotCore.awaiting #hotToggle .hotEnd{grid-area:1/2;display:flex;justify-content:flex-end;align-items:center;gap:6px}
+#mainchart #hotCore.awaiting #hotStamp{white-space:normal;text-align:right}
+#mainchart #hotCore.awaiting #hotSummary:not(:empty){grid-area:2/1/3/3;display:block;font-size:14px;color:#d6e5fc;font-weight:650}
+#mainchart #hotWait{font-size:12px;color:#abbcd1;line-height:1.6;padding:0 14px 10px}
+#mainchart .graphhead{background:#111b28}
+#mainchart #choose strong{letter-spacing:.45px}
+#mainchart #cycleBar:not([hidden]){padding-block:6px}
+#mainchart #cards:not(.singleLayer) .card.off{background:#141e2b}
+#mainchart #cards:not(.singleLayer) .card.off .metric{color:#c8d4e5}
+#mainchart #cards .card:not(.off){background:linear-gradient(110deg,#1d3654 0%,#172839 100%)}
+#mainchart #cards .card .detail{font-size:12px;color:#b5c4d9}
+#mainchart #cards .card.off.noSamples{background:#111a26}
+#mainchart #cards .card.off.noSamples .metric{color:#8396af}
+#mainchart #cards .card .caption{font-weight:600}
+#mainchart #observeList button[data-observe][aria-pressed=false]{background:#182333}
+#mainchart #observeList button[data-observe]:hover{border-color:var(--selection)}
+#mainchart #graph{background:#0c1420;box-shadow:inset 0 0 0 1px #1b2b3d}
+#mainchart .player{background:#101a27;gap:6px}
+#mainchart .player #moment{color:#edf6ff;letter-spacing:.1px}
+#mainchart .player .play{background:#84beff;box-shadow:none}
+#mainchart .player #track{accent-color:#7bb8fa;background-color:transparent}
+#mainchart .player button:focus-visible,#mainchart .player button:not(:disabled):hover{outline:1px solid #83bfff;outline-offset:-1px}
+#mainchart #riskRail{scroll-margin-top:calc(var(--guard-height,0px) + 10px);background:#101924}
+#riskRail:focus-visible,#stockSheet:focus-visible{outline:2px solid #719fd8;outline-offset:-2px}
+#mainchart #riskRail #limitScope{background:#131f2e;border-color:#324157}
+#mainchart #riskRail #poolDetail:hover{background:#172a3e}
+#mainchart #riskRail .poolTop b,#mainchart #riskRail .riskHead h2{font-size:15px}
+#mainchart #riskRail .poolCounts{padding-block:2px}
+#mainchart #riskRail .poolCounts b{letter-spacing:-.45px}
+#mainchart #riskRail .riskHead{background:#201c1c}
+#mainchart #riskRail .riskHead h2{color:#ffd19b}
+#mainchart #riskRail #riskCount{font-weight:600;font-variant-numeric:tabular-nums}
+#mainchart #riskChannels{border-bottom-color:var(--rule)}
+#mainchart #riskChannels [aria-pressed="true"]{background:#2b2421;color:#ffcc95}
+#mainchart #riskList .riskMeta time{font-variant-numeric:tabular-nums;color:#b1c5dc}
+#mainchart #riskList button[data-risk="break"]{box-shadow:inset 2px 0 #d68f45}
+#mainchart #riskList button[data-risk="critical"]{background:#30211e}
+#mainchart #riskList button[data-risk="limit"]{background:#102f2d}
+#mainchart #riskList button:hover,#mainchart #riskList button:focus-visible{background:#24374b}
+
+
+
+.lower :is(.members,.monitor)>.head,.lower #stockSheet thead th{background:#162232}
+#stockSheet tbody tr td{border-color:#233244}
+#stockSheet tbody tr.yday-row:not(.active,.down-row,:hover) td{background:#132133}
+#stockSheet tbody tr.active td{background:#203d5e}
+#stockSheet tbody tr:hover td{background:#1d314a}
+#stockSheet tbody tr:focus-within .stock-id button,#stockSheet tbody tr:hover .stock-id button{color:#d1e6ff}
+#stockSheet td.latest-col:has(.sealChip){padding-block:5px}
+#stockSheet .rankCell{font-weight:500}
+#stockSheet .rankCell .stockRank.leader{background:#44331b;color:#ffd284}
+#stockSheet .rankCell .stockRank.key{background:#143637;color:#81e7df}
+#stockSheet .rankCell .stockRank.volume{background:#213858;color:#adcffa}
+#stockSheet .rankCell small{color:#b8c6db}
+#stockSheet .sealChip{border-radius:4px}
+#stockSheet .sealChip.thinner{box-shadow:inset 2px 0 #eca14e}
+@media(min-width:1240px) and (max-width:1490px){
+ #radarPage header{gap:9px}
+ #radarPage .deskNav button{padding-inline:6px}
+}
+@media(min-width:961px) and (max-width:1239px){
+ #radarPage #jumpStocks{display:flex}
+ #radarPage .deskNav i,#radarPage header .identity b,#radarPage header .identity>i{display:none}
+ #radarPage .deskNav button{padding-inline:6px}
+}
+@media(min-width:961px) and (max-height:850px){
+ .watching #mainchart #hotWait{padding-bottom:5px}
+ .watching #mainchart .overview #hotCore.awaiting #hotToggle{padding:8px 12px 3px}
+ #mainchart #cycleBar:not([hidden]){padding-block:4px}
+ .watching #mainchart #phaseState[data-tone=idle]{padding-block:3px}
+ .watching #mainchart #observeBar{padding-block:3px}
+ .watching #mainchart #riskRail .poolCounts{padding-block:0}
+}
+@media(min-width:1250px) and (max-height:850px){
+ .archiveView.watching:not(.big) #mainchart #graph{height:clamp(196px,calc(100dvh - 570px),280px)}
+ .archiveView.watching #mainchart .planStack #plans:not([hidden]):has(.planStock:nth-child(3):last-child){
+   display:grid;align-items:center;grid-template-columns:80px 1fr;gap:6px;padding:6px 10px
+ }
+ .archiveView.watching #mainchart .planStack #plans:has(.planStock:nth-child(3):last-child) .planHeading{flex-wrap:wrap;margin-bottom:0;justify-content:center;gap:4px}
+}
+@media(max-width:960px){
+ #radarPage .deskNav #jumpStocks{display:flex}
+ #radarPage .deskNav button{font-size:12px;padding-inline:7px}
+ #radarPage .deskNav i{display:none}
+}
+@media(max-width:720px){
+ #radarPage .deskNav{background:transparent;padding:0;border:0;gap:4px}
+ #radarPage .deskNav button{font-size:12px;min-height:29px;padding:5px 7px}
+ #radarPage .deskNav #jumpRisk{color:#ffd29a;background:#32251c}
+ #radarPage header .status{gap:4px}
+ #radarPage header #asof{font-size:11px}
+ #radarPage #archiveBar{font-size:11px;padding-inline:8px}
+ #radarPage #archiveSummary{line-height:1.45}
+ #mainchart #hotCore.awaiting #hotToggle{padding:7px 10px 4px}
+ #mainchart #hotCore.awaiting #hotSummary:not(:empty){font-size:13px}
+ #mainchart #hotCore.awaiting #hotWait{padding:0 10px 9px}
+ #mainchart #hotCore.awaiting .hotHeading strong{white-space:normal}
+ #mainchart #plans .planList:has(.planStock:nth-child(3):last-child){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:100%}
+ #mainchart #plans .planList:has(.planStock:nth-child(3):last-child) .planStock{width:100%;max-width:none}
+ #mainchart #plans .planList:has(.planStock:nth-child(3):last-child) .planStock:last-child{grid-column:1/-1}
+ .watching #mainchart #quickThemes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:0 10px 8px}
+ .watching #mainchart #quickThemes:empty{display:none}
+ .watching #mainchart #quickThemes button{display:flex;align-items:center;justify-content:space-between;white-space:normal;gap:3px;min-height:34px;text-align:left;padding:4px 7px}
+ .watching #mainchart #quickThemes b{font:700 13px var(--mono);margin:0;flex:none}
+}
+@media(max-width:540px){
+ #radarPage header .status{font-size:11px;gap:4px!important;flex:1 0 auto}
+ #radarPage header #state{padding:5px 6px;font-size:11px}
+ #radarPage header #historyButton i:first-child{display:none}
+ #radarPage header #historyButton{gap:2px;font-size:11px}
+ #radarPage header .deskNav{gap:3px}
+ #radarPage header #asof{letter-spacing:-.35px}
+ #radarPage header .deskNav button,#radarPage header .deskNav #jumpChart{font-size:11px;padding:4px 5px}
+ #radarPage header .status .historyLabel{display:none}
+ #radarPage header #historyButton{gap:3px;padding-inline:5px;font-size:11px}
+}
+@media(max-width:380px){
+ #radarPage header .deskNav{width:100%;display:grid;grid-template-columns:repeat(3,1fr)}
+ #radarPage header .deskNav button{justify-content:center;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+ #radarPage :is(.card,.planStock,.ladderRow,.tool,.riskRow,.deskNav button){transition:none}
 }

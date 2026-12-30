@@ -85,6 +85,13 @@ const HotCore=(()=>{
    $('hotCore').classList.toggle('hotAlarm',!!state?.collective);
    $('hotCore').classList.toggle('hotPending',!!state?.pending);
    Sentiment.draw(state,stocks,snapshot?.asof,market);
+   // A ranking captured after this cursor must not leak later prices.
+   $('hotCore').classList.toggle('awaiting',!state);
+   const wait=$('hotWait');
+   wait.hidden=!!state;
+   if(!state)wait.textContent=later?'榜单采集晚于当前回放时刻，暂不计算情绪传导。':
+     snapshot?'有同日行情后显示涨跌分布和传导关系。':historical?'该交易日没有可用榜单，暂不计算情绪传导。':
+     loading?'正在读取同日人气榜。':'暂未收到同日榜单，可点击上方重试。';
    const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
    const empty=later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
    set('hotSummary',state?

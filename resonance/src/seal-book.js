@@ -101,7 +101,7 @@ const SealBook=(()=>{
      const t=cutoff();
      for(const btn of $('tb').querySelectorAll('.sealChip:not(.past)')){
        const r=tableRows.find(x=>x.code===btn.dataset.seal);
-       if(r&&!inspect(r,t)?.fresh)btn.outerHTML=chip(r,t)
+       if(r&&!inspect(r,t)?.fresh){invalidatePane('tb');btn.outerHTML=chip(r,t)}
      }
      refresh(t)
    },1000)

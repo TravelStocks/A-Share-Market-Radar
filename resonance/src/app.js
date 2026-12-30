@@ -32,7 +32,22 @@ const paths={
 };
 const icon=(k,n=17)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(k==='pause'?3:1.8)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
-const set=(id,html)=>{if($(id).innerHTML!==html)$(id).innerHTML=html};
+// Compare source markup for render-only containers. Reading innerHTML
+// serializes all descendants and normalizes SVG and boolean attributes.
+// Editable controls stay separate. Seal expiry invalidates the table.
+const painted=new Map(),staticPanes=new Set([
+ 'events','riskList','cards','themes','quickThemes','market','th','tb','hotSummary','hotLeaders','hotStocks',
+ 'hotLog','plans','holdings','guardPins','cycleBar','phaseState','pathStrip','pathPanel','limitScope'
+]);
+function invalidatePane(id){painted.delete(id)}
+function set(id,html){
+ const el=$(id);
+ if(staticPanes.has(id)){
+   const before=painted.get(id);
+   if(before?.el===el&&before.html===html)return;
+   el.innerHTML=html;painted.set(id,{el,html})
+ }else if(el.innerHTML!==html)el.innerHTML=html
+}
 // Break averages when too few names still have prices between minute
 // closes. The board pools grow intraday: use only members already admitted.
 // Raw means, stock quotes, signal markers and alarm rules stay independent.
@@ -326,7 +341,11 @@ function report(p){
  $('warning').textContent=msg.join('　·　');$('warning').hidden=!msg.length;
  $('warning').classList.toggle('brief',msg.length===1&&msg[0].length<=16);
 }
-function rebuild(data){
+// A snapshot owns at most four review themes. Never reuse its series
+// across a quote, history day, edited roster or clock change.
+const themeSnapshots=new Map();
+function rebuild(data,at){
+ themeSnapshots.clear();
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;resetTableSort()}
  s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
  let native;
@@ -340,6 +359,7 @@ function rebuild(data){
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
+ if(at)seek=Math.min(max,index(at,true));
  cache=null;render();spotlight.prune(RiskWatch.discard);announce(native)
 }
 function visible(r){return timeline.visible(r,top,max)}
@@ -373,19 +393,39 @@ function themes(){
  $('numTheme').textContent=counts.length+' 个题材';buttons('rail','order',order);
  $('st').setAttribute('aria-pressed',st);$('primary').textContent=primary?'首标签':'多标签'
 }
+// Each series belongs to one immutable compilation. Keep a single
+// cursor image per series; never retain a trail of replay frames.
+const miniatureCache=new WeakMap();
+function miniature(values,rows,color,fill=false,key=null,accent=false){
+ const last=miniatureCache.get(values);
+ if(last&&last.at===top&&last.color===color&&last.key===key&&last.accent===accent&&last.fill===fill)return last.svg;
+ const path=reviewMode?Trend.trace(values,rows,timeline,top):values;
+ const svg=spark(path.slice(0,top+1),color,fill,key,accent);
+ miniatureCache.set(values,{at:top,color,fill,key,accent,svg});
+ return svg
+}
 function calculate(){
  const sets=compiled.groups.get(theme).map((rows,j)=>globalPool(j)?compiled.groups.get('全市场')[j]:rows);
  $('compare').disabled=reviewMode||theme==='全市场';
  $('compare').classList.toggle('active',theme!=='全市场'&&$('compare').value!=='0');
  const color=new Map();let k=0;
  for(const r of sets.flat()){if(!color.has(r.code))color.set(r.code,palette[k++%palette.length]);r.color=color.get(r.code)}
- const stats=sets.map(rs=>timeline.stat(rs,max));
- const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus,
-   historical?historical.tape:TRADE_TAPE);
- const signals=timeline.signals(sets,stats,max);
- if(reviewMode)stats.forEach((stat,j)=>{stat.curve=themeCurve(stat,sets[j])});
- if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
- cache={sets,stats,velocity,signals};
+ // The live session can receive a batch before its next rebuild. Only
+ // reuse velocity calculations when the source is a fixed archive.
+ const reusable=reviewMode&&historical;
+ cache=reusable&&themeSnapshots.get(theme);
+ if(!cache){
+   const stats=sets.map(rs=>timeline.stat(rs,max));
+   const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus,
+     historical?historical.tape:TRADE_TAPE);
+   const signals=timeline.signals(sets,stats,max);
+   if(reviewMode){
+     stats.forEach((stat,j)=>{stat.curve=themeCurve(stat,sets[j])});
+     signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle))
+   }
+   cache={sets,stats,velocity,signals};
+   if(reusable&&themeSnapshots.size<4)themeSnapshots.set(theme,cache)
+ }
  if(!historical){
    stream.prefer(sets.flat(),reviewMode);
    const lagging=[];
@@ -444,8 +484,7 @@ function render(){
    if(j===3&&!rows.length)sub='请添加个股';
    const label=globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j];
    const state=(on[j]?'':' off')+(rows.length?'':' noSamples');
-   const path=reviewMode?Trend.trace(curve,sets[j],timeline,top):curve;
-   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(path.slice(0,top+1),c,true,j)+'</button>'
+   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+miniature(curve,sets[j],c,true,j)+'</button>'
  }).join(''));
  const breadth=stats[3]||stats[0],{a,b,c,d,dominant}=breadth.same[top],flag=breadth.moves[top];
  set('breadth',c?'近 5 分钟　<b class="pos">'+a+'</b> 同涨　<b class="neg">'+b+'</b> 同跌　共 '+c+' 家':'近 5 分钟 · 等待可比样本');
@@ -588,8 +627,7 @@ function renderTable(groups){
  const cell=(x,cls='',v=pct(x))=>'<td class="num '+sign(x)+' '+cls+'">'+v+'</td>';
  const trend=r=>{
    const tone=r.latest>0?'#ff7b80':r.latest<0?'#3be3b2':'#a8c9e1';
-   const path=reviewMode?Trend.trace(r.v,[r],timeline,top):r.v;
-   const svg=spark(path.slice(0,top+1),reviewMode?tone:r.color,false,null,reviewMode);
+   const svg=miniature(r.v,[r],reviewMode?tone:r.color,false,null,reviewMode);
    return reviewMode?'<button data-trend="'+r.code+'" title="放大分时与 5 分 K" aria-label="放大查看'+esc(r.name)+'分时与 5 分 K">'+(svg||'暂无分时')+'</button>':svg
  };
  const speedCell=(v,limit,t)=>'<span class="num '+sign(v?.rate)+(Velocity.qualifies(v,limit)?' fast':'')+'" title="'+
@@ -602,6 +640,7 @@ function renderTable(groups){
  (tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice):'<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline.step<60?8:5)||'—'))+'</td></tr>').join('')||'<tr><td colspan="'+cols.length+'"><div class="empty">该时点没有'+['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>')
  SealBook.refresh(bookTime)
 }
+let eventSource,eventScope;
 function renderEvents(groups){
  buttons('scope','scope',scope);
  const market=reviewMode?groups[2]:compiled.groups.get('全市场')[2].filter(visible),[n,m]=boardCounts(market);
@@ -637,6 +676,7 @@ function renderEvents(groups){
    events.push(e)
  }
  const priority=e=>e.kind==='退潮预警'?3:e.type==='board'?2:e.type==='move'?0:1;
+ const previous=allEvents;
  allEvents=events.sort((a,b)=>Model.seconds(b.time).localeCompare(Model.seconds(a.time))||priority(b)-priority(a));
  // Aggregate counts may exceed what minute prices and live samples can timestamp.
  const gaps=[];
@@ -652,6 +692,12 @@ function renderEvents(groups){
    $('untimed').querySelector('div').textContent=gaps.map(g=>g.name+' '+g.miss+' 次').join(' · ')
  }
  set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span class="'+(n?'atFloor':'')+'">仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
+ // The cursor can advance without adding a single alert. A same-size
+ // replacement or correction must still redraw and preserve click indices.
+ const unchanged=cache===eventSource&&scope===eventScope&&previous.length===allEvents.length&&
+   allEvents.length&&allEvents.every((e,i)=>previous[i]===e);
+ eventSource=cache;eventScope=scope;
+ if(unchanged)return;
  set('events',allEvents.map((e,i)=>{
    const {tone:cls,rank,risk}=signalStyle(e.kind);
    const marker=risk?icon(risk==='break'||risk==='critical'?'warning':risk,15):'';
@@ -817,6 +863,10 @@ function deskJump(stocks){
 }
 $('jumpChart').onclick=()=>deskJump(false);
 $('jumpStocks').onclick=()=>deskJump(true);
+$('jumpRisk').onclick=()=>{
+ const panel=$('riskRail');
+ panel.scrollIntoView({block:'start'});panel.focus({preventScroll:true})
+};
 document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.dataset.seal)return SealBook.open(el.dataset.seal);
@@ -905,6 +955,7 @@ function viewArchive(record){
  $('events').scrollTop=0;$('toast').hidden=true;
  const wasReplay=!!historical;
  historical=record;
+ document.body.classList.toggle('archiveView',!!record);
  if(record||wasReplay){
    Watch.useArchive(record);updateWatch();
    if(reviewMode&&!watchGroups.some(g=>g.title===theme))theme=watchGroups[0].title;
@@ -926,8 +977,7 @@ function viewArchive(record){
        watchGroups.find(g=>g.stocks.some(r=>r.code===record.focus));
      if(target)theme=target.title
    }
-   rebuild(record.session);
-   if(record.at)jump(index(record.at,true))
+   rebuild(record.session,record.at)
  }else{
    timeline=Three;({times,back,index,atLimit}=Three);
    stream.start()
