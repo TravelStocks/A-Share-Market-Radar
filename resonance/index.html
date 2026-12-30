@@ -11339,6 +11339,53 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    if(!queue.length)gaps.delete(c);
    return changed
  }
+ // After an extended outage a complete recent page can still prove a
+ // local sell-off. Start at a real trade in the fresh tail, never at the
+ // pre-outage quote. Do not fill the gap or release a group confirmation.
+ function recoverTail(c,l,anchor,close,reply,received){
+   const n=clock(),frozen=!close,owner=frozen?Three.observedTick(l):l.tick;
+   const to=close?.time||reply.points.at(-1)?.[0];
+   if(!to||!n.active||n.day!==s.day||protectedDay!==n.day||!watched.has(c)||
+      !protectedCodes.includes(c)&&!coreCodes.includes(c)||s.lines[c]!==l||
+      !owner||owner.time!==(close||anchor).time||!eq(owner.price,(close||anchor).price)||
+      anchor.time<'09:30:00'||anchor.time<'13:00:00'&&n.time>'11:30:00'||n.time>'14:57:00'||
+      to>n.time||Three.toSec(n.time)-Three.toSec(to)>5||
+      reply.complete!==true||!Number.isInteger(reply.count)||reply.count>100||
+      !reply.points.length||reply.points.length>reply.count)return;
+   const cut=Three.toSec(to)-12,tail=[];
+   let prior=anchor.time,price=anchor.price;
+   for(const [t,p] of reply.points){
+     if(t<anchor.time)continue;
+     if(t<prior||t>n.time||Three.hms(Three.toSec(t))!==t||!Number.isFinite(p)||p<=0||
+        p<l.down||l.up&&p>l.up||t===prior&&!eq(price,p)||conflicts(l,t,p))return;
+     if(t>to||t===prior)continue;
+     if(Three.toSec(t)>=cut){
+       if(close&&(p<close.low||p>close.high))return;
+       if(Three.toSec(t)-Three.toSec(prior)>4)tail.length=0;
+       tail.push([t,p])
+     }
+     prior=t;price=p
+   }
+   if(prior!==to||close&&!eq(price,close.price)||tail.length<2)return;
+   // An actual floor needs no preceding peak. Other drops need both
+   // sides of the move. A quiet or rising page cannot refresh a quote.
+   const floor=tail.find(([t,p])=>t<to&&eq(p,l.down));
+   const adverse=tail.some(([t,p],i)=>{
+     if(!i||p>=price||recorded(l,t))return false;
+     const a=tail[i-1][1];
+     return a-p>=.02-1e-8&&p<=a*.992+1e-8||a>l.base*.95&&p<=l.base*.95+1e-8||
+       l.down>0&&a-l.down>l.base*.01+1e-8&&p-l.down<=l.base*.01+1e-8
+   });
+   if(floor?frozen||recorded(l,floor[0]):!adverse)return;
+   if(!mergeGap(c,l,anchor.time,to,tail,received,{edgesOnly:true,inclusive:frozen}))return;
+   if(frozen&&(!s.asof||s.asof<to))s.asof=to;
+   if(!floor&&onTurn){
+     const [[start,base],...path]=tail;
+     if(onTurn(s,c,start,to,base,path,received,frozen?price:undefined,
+       frozen?anchor:undefined))waitForPaint()
+   }
+   return true
+ }
  // A failed replacement must not hide a dated floor. Only a complete,
  // non-conflicting trade page can stand alone, and only for downside
  // evidence. Never move the HTTP quote or resolve a bullish hold here.
@@ -11384,8 +11431,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const falling=prev<price&&(price>l.base*.95&&prev<=l.base*.95+1e-8||
      price-l.down>l.base*.01+1e-8&&prev-l.down<=l.base*.01+1e-8||
      span<=4&&price-prev>=.02-1e-8&&prev<=price*.992+1e-8);
+   const turn=span>12&&!hit&&recoverTail(c,l,observed,null,trades,received);
    if(!hit&&!falling){
-     if(span>12)return;
+     if(span>12)return turn;
      // A brief sell-off can finish before the first fresh snapshot.
      // Require the page to include the actual starting price. A single
      // path can report a turn but cannot attest a bullish group close.
@@ -11881,6 +11929,22 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      probe(day,c,l,q.time,now.time,{stalled:true,...order,batch,round})
    }
  }
+ // The first returned snapshot can beat its own trade page. Give an
+ // empty or lagging complete page one more shared slot. A new quote,
+ // a transport denial, cancellation or a full queue takes precedence.
+ function checkTail(day,c,l,anchor,close){
+   const id=epoch,options={turn:true,tail:anchor,again:true};
+   const run=()=>probe(day,c,l,anchor.time,close.time,options);
+   run();
+   setTimeout(()=>{
+     const now=clock(),q=l.tick;
+     if(!options.again||id!==epoch||paused||s.day!==day||day!==now.day||!now.active||
+        s.lines[c]!==l||!watched.has(c)||protectedDay!==day||
+        !protectedCodes.includes(c)&&!coreCodes.includes(c)||
+        q?.time!==close.time||!eq(q.price,close.price)||Three.toSec(now.time)-Three.toSec(q.time)>5)return;
+     run()
+   },2020)
+ }
  function checkIntervals(before,day,round){
    const now=clock(),current=s;
    if(!now.active||day!==now.day||s.day!==day)return;
@@ -11893,7 +11957,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
     const turns=new Set();
     if(protectedDay===day)for(const c of [...protectedCodes,...coreCodes]){
       const l=current.lines[c],prev=before.get(c);
-      if(!prev||!l?.tick||!watched.has(c)||!newTurn(l,prev,l.tick))continue;
+      if(!prev||!l?.tick||!watched.has(c))continue;
+      // A rebound need not set a new daily extreme. Inspect the first
+      // fresh quote after a long gap once, even if the price is unchanged.
+      if(Three.toSec(l.tick.time)-Three.toSec(prev.time)<=12&&!newTurn(l,prev,l.tick))continue;
       turns.add(c);
       if(!candidates.includes(c))candidates.push(c)
     }
@@ -11910,8 +11977,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const wave=!floor&&inspect;
      if(!wave&&!floor&&!turns.has(c))continue;
      const from=prev.time,to=next.time,span=Three.toSec(to)-Three.toSec(from);
-     if(span<2||span>12||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
+     if(span<2||from<'09:30:00'||from<'13:00:00'&&to>'11:30:00'||
         to>'14:57:00'||Three.toSec(now.time)-Three.toSec(to)>5)continue;
+     if(span>12){
+       if(turns.has(c))checkTail(day,c,l,prev,next);
+       continue
+     }
      const impulse=floor?null:{prev:prev.price,next:next.price,wave};
      const close=Three.hms(Three.at(Three.index(to,true)));
      if(wave&&!turns.has(c)&&close>now.time&&close<='14:57:00'){
@@ -12121,6 +12192,11 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      Promise.resolve().then(()=>valid()&&Feeds.recent(c,day)).then(reply=>{
        const received=Date.now();
        if(!valid()||reply?.day!==day||reply.code!==c||received-start>4500||!Array.isArray(reply.points))return;
+       if(options.tail){
+         options.again=reply.complete===true&&(!reply.points.length||reply.points.at(-1)[0]<to);
+         if(recoverTail(c,l,options.tail,source,reply,received))setTimeout(()=>{if(valid())save()},100);
+         return
+       }
        if(options.breadth){
          if(acceptDepth(c,l,source,options.breadth,reply,received))setTimeout(()=>{if(valid())save()},100);
          return
@@ -17891,14 +17967,17 @@ const FastRisk=(()=>{
    return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:!proof?.snapshot,
      snapshot:!!proof?.snapshot,quiet:previous!==-1},proof?.received??Date.now())
  }
- function turn(session,c,from,to,price,prints,received,endPrice){
+ function turn(session,c,from,to,price,prints,received,endPrice,owner){
    const known=quotes.get(c);
    if(historical||day!==session.day||!members.has(c)||!known)return;
    // For a complete trade page ahead of the frozen quote, show the
    // actual rebound without updating the live quote or its risk state.
    let latest=known;
    if(endPrice!=null){
-     if(known.time!==from||!Three.eq(known.price,price)||from>=to||!(endPrice>0)||
+     // The stale quote still owns the lookup, but a recovered tail
+     // measures the fall only from its independently verified first trade.
+     if(known.time!==(owner?.time??from)||!Three.eq(known.price,owner?.price??price)||
+        owner&&owner.time>=from||from>=to||!(endPrice>0)||
         prints.at(-1)?.[0]!==to||!Three.eq(prints.at(-1)[1],endPrice))return;
      latest={...known,time:to,price:endPrice,received}
    }else if(known.time!==to)return;

@@ -310,14 +310,17 @@ const FastRisk=(()=>{
    return display(session,c,{...q,time},{kind:'触跌停已撬',rank:4,verified:!proof?.snapshot,
      snapshot:!!proof?.snapshot,quiet:previous!==-1},proof?.received??Date.now())
  }
- function turn(session,c,from,to,price,prints,received,endPrice){
+ function turn(session,c,from,to,price,prints,received,endPrice,owner){
    const known=quotes.get(c);
    if(historical||day!==session.day||!members.has(c)||!known)return;
    // For a complete trade page ahead of the frozen quote, show the
    // actual rebound without updating the live quote or its risk state.
    let latest=known;
    if(endPrice!=null){
-     if(known.time!==from||!Three.eq(known.price,price)||from>=to||!(endPrice>0)||
+     // The stale quote still owns the lookup, but a recovered tail
+     // measures the fall only from its independently verified first trade.
+     if(known.time!==(owner?.time??from)||!Three.eq(known.price,owner?.price??price)||
+        owner&&owner.time>=from||from>=to||!(endPrice>0)||
         prints.at(-1)?.[0]!==to||!Three.eq(prints.at(-1)[1],endPrice))return;
      latest={...known,time:to,price:endPrice,received}
    }else if(known.time!==to)return;
