@@ -17,8 +17,9 @@ const GuardPanel=(()=>{
    // probes and synchronized team checks on the independent 3 s clock.
    monitorCycle=fullCycle;
    if(!historical){
-     const teams=fullCycle?[...fullCycle.groups.values()].map(g=>g.monitors):[];
-     stream.guard(s.day,plans,teams.flat().map(r=>r.code),teams)
+     const groups=fullCycle?[...fullCycle.groups]:[];
+     const teams=groups.map(([,g])=>g.monitors);
+     stream.guard(s.day,plans,teams.flat().map(r=>r.code),teams,groups.map(([title])=>native.groups.get(title)[3]))
    }
    if(!plans.size){
      items=[];open=false;RiskWatch.compile(native,nativeFlows,plans,new Map(),fullCycle,checking);return

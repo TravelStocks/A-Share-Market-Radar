@@ -31,7 +31,9 @@ const RiskLink=(()=>{
    let at=0;
    for(const c of participants(e,market)){
      const r=repairs.get(c);
-     if(r&&r!==prior.repairs?.get(c)&&r.times.some(t=>Three.index(t,true)===slot))at=Math.max(at,r.received)
+     if(!r||r===prior.repairs?.get(c))continue;
+     const depth=e.kind==='集体退潮'&&e.time===r.depthAt&&e.focus===r.depthLead;
+     if(depth||r.times.some(t=>Three.index(t,true)===slot))at=Math.max(at,r.received)
    }
    return at
  }

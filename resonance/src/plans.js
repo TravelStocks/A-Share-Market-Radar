@@ -55,7 +55,7 @@ const PlanMonitor=(()=>{
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
          e.i===end&&e.time>latest?latest:e.time;
        const proof=repairs.get(e.triggerCode||code);
-       const repairedAt=clock===Three&&(e.groupRetreat?RiskLink.repairedAt({theme:e.theme,time},market,previous,repairs):
+       const repairedAt=clock===Three&&(e.groupRetreat?RiskLink.repairedAt({theme:e.theme,time,kind:'集体退潮',focus:e.retreatFocus},market,previous,repairs):
          (e.boardKind||e.triggerCode)&&proof&&proof!==previous.repairs?.get(e.triggerCode||code)&&proof.times.includes(time)&&proof.received);
        if(!repairedAt&&time<=previous.latest){
          const group=(market.groups.get(e.theme)?.[3]||[]).map(x=>x.code);

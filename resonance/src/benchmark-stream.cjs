@@ -267,7 +267,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
  try{
    await p.route('**/*',route=>route.request().url()===base?
      route.fulfill({path:path.join(__dirname,'../index.html'),contentType:'text/html; charset=utf-8'}):route.abort());
-   await p.addInitScript(({day,saved,review,prints,trades,target,refLag,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,stalePhase,brief,cold,reserve,dayFault,seals})=>{
+   await p.addInitScript(({day,saved,review,prints,trades,target,refLag,theme,kind,stock,delay,fault,touch,focusCode,synthetic,burst,intra,hold,reopen,skew,lags,chart,phaseLag,delayedPrint,overflow,slowReply,blackout,slow,stalePhase,brief,cold,reserve,dayFault,seals,frozen})=>{
      // Conditional stress test. Change only the last pre-event tick in
      // this browser, leaving the archived tape and seal time untouched.
      const step=seals&&seals.includes('step');
@@ -395,7 +395,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // snapshot. Older prints can still be fetched by the history worker.
          const ready=!overflow||c!=='000158'||log.calls.some(p=>p.slots>=0&&p.focus&&p.received!=null);
          const available=slow&&!refLag&&at<(stalePhase?1750:3500)||(touch||reopen||delayedPrint)&&at<2000?[]:(trades[c]||[]).filter(([t])=>(ready||t<target)&&(!stalePhase||t<=target+Math.floor((at-(brief?1250:1750))/1000)));
-         if(slow==='no-proof'&&c==='600410'||printsOnly&&at<1000)available.length=0;
+         if(slow==='no-proof'&&c==='600410'&&(!frozen||at>=1750)||printsOnly&&at<1000)available.length=0;
          const data=available.filter(([t])=>t<=target+Math.floor(at/1000))
            .map(([,time,p],i)=>[i,time,p].join('/')).reverse();
          log.repairs.push({c,at,rows:data.length,hasTarget:available.some(([t])=>t===target&&t<=target+Math.floor(at/1000))});
@@ -415,7 +415,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          ['outage','withheld','nearDeadline','pastDeadline'].includes(cold)&&slots>=0?(slots===0?-1:0):
          (cold==='stale'||cold==='sparse')&&slots===-1?-2:slots,t=target+source*3+shift;
        const stamp=lag=>new RealDate(goal+28800000+source*3000+offset-1000*lag).toISOString().slice(0,19).replace(/\D/g,'');
-       const rows=[],syms=String(url).split('=')[1].split(',');
+       const rows=[],syms=String(url).split('=')[1].split(','),clocks={};
        // Remove the decisive print, e.g. the first move through +3%
        // rather than a laggard that was already below -3% last poll.
        const focus=focusCode||(kind==='集体退潮'?'002467':kind==='题材分歧'&&new RealDate(goal+28800000).toISOString().slice(11,19)==='09:53:18'?'600410':'000158');
@@ -423,9 +423,10 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        if(inject)log.failure=fault;
        for(const sym of syms){
          const c=sym.slice(2),line=saved.lines[c],lost=blackout&&slots>=0&&c===focus;
-         if(stalePhase&&slow==='blank'&&slots>=(refLag?-2:0)||cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
+         const advancing=frozen&&!frozen.includes(c);
+         if(stalePhase&&!advancing&&slow==='blank'&&slots>=(refLag?-2:0)||cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
          const repeat=lost&&blackout==='repeat';
-         const x=prints[c]?.find(q=>q.t===(repeat?target-3:t));
+         const x=prints[c]?.find(q=>q.t===(advancing?target+slots*3:repeat?target-3:t));
          if(lost&&blackout==='blank'){rows.push('v_'+sym+'="";');continue}
          if(!repeat&&(inject&&fault==='partial'&&c===focus||lost))continue;
          // Return an explicit unpriced entry for missing tapes. Never
@@ -434,11 +435,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          if(seals&&c===focus&&x.t===target-3)log.previous={price:x.price,base:line.base,floor:line.down};
          const f=Array(49).fill('');
          const lag=repeat?3+slots*3+(x.lag||0):x.lag||lags?.[c]||0;
-         Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(lag),33:x.high,34:x.low,47:line.up,48:line.down});
+         Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(advancing?lag-3*(slots-source):lag),33:x.high,34:x.low,47:line.up,48:line.down});
+         if(frozen&&['000158','002261','600410','002467','002017','000555'].includes(c))clocks[c]=x.t-target;
          if(seals&&seals.includes('-gap')&&c===focus)log.lastBeforeGap={stamp:f[30],price:x.price};
          rows.push('v_'+sym+'="'+f.join('~')+'";')
        }
-       const entry={poll:n-goal,slots,source,rows:rows.length,requested:syms.length,
+       const entry={poll:n-goal,slots,source,...(frozen?{clocks}:{}),rows:rows.length,requested:syms.length,
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
        // A fast failure settles before the slow-request watchdog. The
        // primary and its normal retry must both fail in this fixture.
@@ -558,7 +560,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      focusCode:scenario?.code,seals:mode==='seals'&&scenario.variant,dayFault:scenario?.dayFault,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='seals'&&scenario.code==='002467'?'repeat':mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase','stalephase','brief'].includes(mode)&&scenario.variant,
-     stalePhase:mode==='stalephase'||mode==='brief',brief:mode==='brief'});
+     stalePhase:mode==='stalephase'||mode==='brief',brief:mode==='brief',frozen:scenario?.frozen});
    await p.goto(base);
    const chartButton=p.locator('[data-theme="'+(scenario?.chart||theme)+'"]');
    if(mode==='pressure'||smallBurst){
@@ -659,12 +661,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      const rows=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}').rows||[];
      const count=kind=>rows.filter(r=>r.time===time&&r.kind===kind&&r.total!=null).length;
      return count(expected)>0&&(!linked||count('退潮预警')>=2)
-   },{time,expected,linked:linked||mode==='seals'&&kind==='集体退潮'},{timeout:2200}).catch(()=>{});
+   },{time,expected,linked:linked||(mode==='seals'||scenario?.frozen)&&kind==='集体退潮'},{timeout:2200}).catch(()=>{});
    result.ledger=await p.evaluate(({time,kind})=>{
      const data=JSON.parse(sessionStorage.getItem('theme-radar.tab-delay.v1')||'{}');
      return (data.rows||[]).filter(r=>r.time===time&&[kind,'触跌停已撬','退潮预警','跌停','已在跌停'].includes(r.kind))
    },{time,kind});
-   if(mode==='seals'&&kind==='集体退潮')
+   if((mode==='seals'||scenario?.frozen)&&kind==='集体退潮')
      result.notices=await p.locator('#riskList [data-kind="退潮预警"]').allInnerTexts();
    assert.deepEqual(errors,[]);
    console.log(day,time,kind,touch,JSON.stringify(result));
@@ -838,11 +840,31 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      if(mode==='slowphase'||mode==='stalephase'){
        const late=result.calls.find(c=>c.slots===0&&c.focus);
        const shown=scenario.chart?result.background:result.phaseState;
+       if(kind==='集体退潮'){
+         for(const c of ['002467','000555','002017']){
+           const frozen=scenario.frozen.includes(c);
+           assert.equal(late.clocks[c],frozen?-9:0);
+           if(frozen)assert(result.repairs.some(r=>r.c===c&&r.at>0&&r.rows>0&&r.received<=shown.submitted))
+         }
+         assert(shown.caption.includes(time)&&shown.caption.includes('二六三'));
+         assert(!result.strongShown&&result.fastLine.paint<=8000&&shown.paint<=8000&&row.total<=8000);
+         for(const name of ['海能达','电科网安'])
+           assert.equal(result.notices.filter(s=>s.includes(name)&&s.includes(time)).length,1);
+         const inputs=scenario.frozen.map(c=>result.repairs.find(r=>r.c===c&&r.at>0&&r.rows>0).received);
+         assert.equal(result.ledger.filter(x=>x.kind==='退潮预警'&&x.input>=Math.max(...inputs)&&x.total>0&&x.total<=8000).length,2);
+         if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,scenario.variant+'.png')});
+         return {day,time,kind,theme,variant:scenario.variant,...result}
+       }
        const details=['000158','002261','600410'].map(c=>result.repairs.find(x=>x.c===c&&x.hasTarget));
        assert(details.every(r=>r?.received<=shown.submitted));
        if(mode==='stalephase'){
          const chained=!!scenario.refLag,stale=result.calls.filter(c=>c.slots>=(chained?-2:0));
          assert(stale.length&&stale.every(c=>c.source===(chained?-3:-1)));
+         if(scenario.frozen){
+           const decisive=stale.find(x=>x.slots===0);
+           for(const {c} of details)assert.equal(decisive.clocks[c],scenario.frozen.includes(c)?
+             scenario.variant==='blank'?undefined:-9:0)
+         }
          if(chained)for(const {c} of details)
            assert(result.repairs.some(r=>r.c===c&&r.rows>0&&!r.hasTarget&&r.received<details.find(x=>x.c===c).at));
          assert(stale.some(c=>c.received<=shown.submitted));
@@ -1370,13 +1392,23 @@ if(require.main===module)(async()=>{
        results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,slowReply:4600,cold:'stale',
          code:quantum?'002467':'000158',chart:away?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
+   }else if(mode==='stalephase'&&selected==='depth'){
+     for(const [variant,frozen] of [['depth-east',['002017']],['depth-shen',['000555']],
+         ['depth-both',['002017','000555']],['depth-away',['002467','002017','000555']]]){
+       results.push(await run(browser,[...cases[0],{variant,frozen,refLag:6,complete:true,
+         chart:variant.endsWith('away')?'机器人':undefined}]))
+     }
    }else if(mode==='slowphase'||mode==='stalephase'){
      const variants=[['split',4],['start',2],['strong',3],['fading',5],['split-away',4],['strong-away',3],['no-proof',3]];
      if(mode==='stalephase')variants.push(['blank',3]);
-     const chain=mode==='stalephase'&&selected==='chain';
+     const mixed=mode==='stalephase'&&selected==='mixed';
+     const chain=mixed||mode==='stalephase'&&selected==='chain';
+     const masks={split:1,start:2,strong:4,fading:5,'split-away':3,'strong-away':6,'no-proof':1,blank:2};
      for(const [variant,i] of variants){
        if(!chain&&selected&&selected!==variant)continue;
+       const frozen=mixed?['000158','002261','600410'].filter((c,i)=>masks[variant]&(1<<i)):null;
        results.push(await run(browser,[...cases[i],null,{variant,refLag:chain?6:0,slowReply:mode==='slowphase'?4600:0,complete:true,
+         frozen,
          chart:variant.endsWith('away')?'量子科技与AI安全':undefined}]))
      }
    }else if(mode==='slow'){

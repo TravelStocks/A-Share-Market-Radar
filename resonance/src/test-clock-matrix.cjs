@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {fixture,Three,Discipline,names,cases}=require('./benchmark-stream.cjs');
 const {rig,watchRig}=require('./test-priority-stream.cjs');
 const {codes}=require('./core-prints.cjs');
-async function exercise([day,time,title,kind],offsets,variant,background=false,phaseLag=0,delay=1250,participants){
+async function exercise([day,time,title,kind],offsets,variant,background=false,phaseLag=0,delay=1250,participants,options={}){
  const ids=participants||(day==='2026-12-25'?codes:['002467','002017','000555']);
  const lags=Object.fromEntries(ids.map((c,i)=>[c,offsets[i]]));
  const frozen=variant==='frozen';
@@ -23,7 +23,7 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
  const events=[],probes=[],w=watchRig(),stage=kind==='周期禁做'?'range':'';
  const replay={day,saved,quote(at,sym,c,f){
    let t=target+3*Math.floor((at-lead+phaseLag*1000)/3000);
-   if(frozen&&ids.includes(c))t=Math.min(t,target-6);
+   if(frozen&&(options.frozenCodes||ids).includes(c))t=Math.min(t,target-6);
    const x=data.prints[c]?.find(p=>p.t===t),l=saved.lines[c];
    if(!x)return '';
    const stamp=day.replaceAll('-','')+Three.hms(t-(lags[c]||0)).replaceAll(':','');
@@ -50,7 +50,7 @@ async function exercise([day,time,title,kind],offsets,variant,background=false,p
    const page=rows.filter(([u])=>!(variant==='missing'&&c==='000158'&&u===target))
      .map(([,t,p],i)=>[i,t,p].join('/')).reverse();
    if(variant==='broken'&&c==='000158')page.push('broken');
-   return page
+   return options.trades?options.trades(c,page,target,now-lead):page
  });
  await x.until(lead+7600);x.stream.stop();
  assert.deepEqual(x.exceptions,[]);

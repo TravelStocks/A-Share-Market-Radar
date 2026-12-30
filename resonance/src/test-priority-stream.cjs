@@ -123,7 +123,7 @@ const watchRig=new Function(['model','relay','cycle','position-risk','theme-risk
    const late=[];
    if(selected!=='甲'){
      const teams=[...cycle.groups.values()].map(g=>g.monitors);
-     stream.guard(s.day,plans,teams.flat().map(r=>r.code),teams)
+     stream.guard(s.day,plans,teams.flat().map(r=>r.code),teams,[...cycle.groups.keys()].map(t=>m.groups.get(t)[3]))
    }
    stream.inspect(s.day,RiskWatch.inspecting(selected,late),late);
    return RiskWatch.take()
