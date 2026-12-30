@@ -277,7 +277,7 @@ async function staleSnapshot(mode){
    dayQuote:async(sym,at,sleep)=>{
      requests.push([sym.slice(2),at]);
      const key='20261225',q=Array(49).fill('');
-     Object.assign(q,{2:sym.slice(2),3:'9',4:'10',30:key+(mode==='future'?'100012':'100006'),33:'10',34:'9',47:'11',48:'9'});
+     Object.assign(q,{2:sym.slice(2),3:'9',4:'10',30:key+(mode==='future'?(at<12000?'100012':'100018'):'100006'),33:'10',34:'9',47:'11',48:'9'});
      if(mode==='fresh')q[3]=q[34]='9.01';
      await sleep(500);
      return {ok:true,json:async()=>({code:0,data:{[sym]:{qt:{[sym]:q},data:[{date:key,data:[]}]}}})}
@@ -294,7 +294,7 @@ async function staleSnapshot(mode){
  const success=['repeat','blank','omit','backward','lateRepeat','lateBlank','holding','plan','many'].includes(mode);
  const floors=x.observed.filter(q=>q.price===9);
  if(success){
-   assert.equal(floors.length,mode==='many'?2:1,mode);
+   assert.equal(floors.length,mode==='many'?4:1,mode);
    if(mode==='many'){
      assert.equal(requests[0][0],held);
      assert.equal(new Set(requests.map(([c])=>c)).size,requests.length);
@@ -302,7 +302,7 @@ async function staleSnapshot(mode){
    }else assert.equal(requests.length,1,mode);
    for(const hit of floors){
      assert.equal(hit.time,'10:00:06');
-     assert.equal(hit.at-6000,slow?2550:3000,mode)
+     assert.equal(hit.at-6000,mode==='many'?([held,code].includes(hit.c)?2500:5500):slow?2550:3000,mode)
    }
    assert.equal(x.scan().state(6000).lock.time,'10:00:06')
  }else{
@@ -361,12 +361,31 @@ async function spareSlot(mode){
  await x.until(15000);
  for(const [,at] of requests)assert(requests.filter(([,t])=>t>=at&&t<at+3000).length<=2);
  const none=['revised','fresh','stop','removed','unprotected','denied','limited','accepted'].includes(mode);
- if(mode==='budget'){
-   assert.deepEqual(requests.slice(0,2).map(q=>q[0]),['day','day']);
-   assert(requests.filter(([k])=>k==='second').every(([,t,c])=>t>=11500&&c.endsWith(rows[2].code)))
- }
- assert.equal(requests.filter(([k])=>k==='second').length,none?0:1,mode);
  const hit=x.observed.filter(r=>r.price===9);
+ if(mode==='budget'){
+   // Two shared starts per interval. The third stock gets its first
+   // request before the remaining slot goes to a deferred verification.
+   assert.deepEqual(requests.map(([api,at,c])=>[api,at,c.slice(-1)]),[
+    ['day',8000,'1'],['day',8000,'2'],['day',11000,'3'],['second',11000,'1'],
+    ['second',14000,'2'],['second',14000,'3']]);
+   assert.deepEqual(hit.map(r=>[r.c,r.time,r.at]),[[code,'10:00:06',11500]]);
+   assert.equal(x.scan().state(6000).lock.time,'10:00:06');
+   assert.deepEqual(x.exceptions,[]);x.stream.stop();return
+ }
+ // The original check and a later independent fetch are separate.
+ // Never count an old response that had a future timestamp on receipt.
+ const checks=requests.filter(([k])=>k==='second');
+ assert.equal(checks.filter(([,at])=>at<13000).length,none?0:1,mode);
+ const repeat=['bar','wrongDay','wrongStock','wrongTick','old','future','broken','conflict','late'].includes(mode);
+ if(mode==='revised'){
+   assert.deepEqual(requests.map(([api,t])=>[api,t]),[['day',8500],['day',13350],['second',13900]]);
+   assert.equal(hit.length,0,'the old snapshot expired before requalification');
+ }else assert.equal(checks.length,none?0:repeat?2:1,mode);
+ if(mode==='future'){
+   assert.equal(checks[1][1],13050);
+   assert.deepEqual(hit.map(r=>[r.time,r.at]),[['10:00:11',13550]]);
+   assert.deepEqual(x.exceptions,[]);x.stream.stop();return
+ }
  const positive=['ok','expired','differentBase','accepted','timeout','network','unavailable','badData','dayWins','alternateWins'].includes(mode);
  assert.equal(hit.length,Number(positive),mode);
  if(hit.length){

@@ -6,7 +6,7 @@ const day='2026-12-25',code='600001',rows=[{code,name:'样本甲'}];
 const time=s=>'10:00:'+String(s).padStart(2,'0');
 const packet=pool=>({ok:true,json:async()=>({rc:0,data:{qdate:20261225,tc:pool.length,pool}})});
 const result=[],percentages=[];
-async function outage(source,transport,sec,price,control=''){
+async function outage(source,transport,sec,price,control='',snapshotDelay=250){
  const calls=[],pages=[],snapshots=[],t=sec*1000;
  const second=source==='alternate',isSnapshot=source==='snapshot'||second;
  const active=at=>at>=t&&control!=='missing';
@@ -14,7 +14,7 @@ async function outage(source,transport,sec,price,control=''){
    snapshots.push({at,alt});
    const key='20261225',qt=Array(49).fill('');
    Object.assign(qt,{2:code,3:'9',4:'10',30:key+'1000'+(control==='expired'?sec-9:sec),33:'10',34:'9',47:'11',48:'9'});
-   await sleep(250);
+   await sleep(snapshotDelay);
    const data=alt?{date:key,data:[]}:[{date:key,data:[]}];
    return {ok:true,json:async()=>({code:0,data:active(at)&&alt===second?{[sym]:{qt:{[sym]:qt},data}}:{}})}
  };
@@ -52,7 +52,7 @@ async function outage(source,transport,sec,price,control=''){
  const l=x.stream.session.lines[code],events=x.observed.filter(e=>e.price<price),open=x.recovered[0];
  const hit=events[0]||open,seen=hit?.time,arrival=events[0]?.at??(open?l.repair.received-Date.parse(day+'T10:00:00+08:00'):null);
  const lock=hit&&x.scan().state(t)?.lock?.time;
- const r={source,transport,sec,price,control,seen,lock,ms:arrival==null?null:arrival-t,calls,pages,snapshots};
+ const r={source,transport,sec,price,control,snapshotDelay,seen,lock,ms:arrival==null?null:arrival-t,calls,pages,snapshots};
  result.push(r);
  const trace=JSON.stringify(r);
  assert.deepEqual(x.exceptions,[],trace);
@@ -109,7 +109,14 @@ async function main(){
    for(const sec of [21,26,42])for(const type of ['trade','open','deep','near'])await outage(type,transport,sec,10);
  }
  for(const source of ['pool','trade','snapshot','alternate']){
-   if(['snapshot','alternate'].includes(source))await outage(source,'repeat',20,9.01);
+   // Sweep the trigger second rather than aligning an outage to one
+   // convenient backup lookup. Neither endpoint has the other's proof.
+   if(['snapshot','alternate'].includes(source)){
+     for(const transport of ['repeat','slow','blank','omit','503'])
+       for(let sec=10;sec<=45;sec++)await outage(source,transport,sec,9.01);
+     for(const transport of ['repeat','slow'])for(const ms of [1250,1900])
+       for(let sec=10;sec<=27;sec++)await outage(source,transport,sec,9.01,'',ms)
+   }
    for(const mode of ['expired','missing','collision','removed','stop'])
      await outage(source,'repeat',20,9.01,mode)
  }

@@ -222,7 +222,10 @@ async function stepDown(mode){
  assert.equal(hits.length,Number(success),trace);
  assert(calls.length>=1,trace);
  for(let i=1;i<calls.length;i++)assert(calls[i]-calls[i-1]>=3000,trace);
- if(backup)assert.equal(reads.length,mode==='snapshot'?1:2,trace);
+ if(backup){
+   assert.equal(reads.filter(t=>t<12500).length,mode==='snapshot'?1:2,trace);
+   assert.equal(reads.length,mode==='snapshot'?1:mode==='snapshot-old'?4:2,trace)
+ }
  if(success){
    const sec=mode==='second'?9:7;
    assert.equal(hits[0].time,'10:00:0'+sec,trace);

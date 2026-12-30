@@ -888,49 +888,88 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(changed)setTimeout(()=>{if(!paused&&id===epoch&&s===current)save()},100)
    }
  }
- // At most two supplemental Tencent snapshots per interval across both lanes.
- // A successful detail page gets first use of the interval. Discard any
- // reply whose owner, stock list, reference price or live day changed.
- const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[];
- function checkFloorQuotes(day,candidates,delay=500,secondary=false){
-   const current=s,id=epoch;
-   // A settled HTTP request may contain only blanks or a replay of the
-   // very same tick. Only an actual change can retire its backup.
-   const valid=(c,l,q)=>current===s&&id===epoch&&!paused&&s.day===day&&protectedDay===day&&
-     watched.has(c)&&(protectedCodes.includes(c)||coreCodes.includes(c))&&
-     s.lines[c]===l&&floorBasis(l,q);
-   const read=secondary?Feeds.minuteFloor:Feeds.floorQuote;
-   if(!read||!candidates.length)return;
-   setTimeout(()=>{
-     const start=Date.now(),now=clock();
-     if(id!==epoch||current!==s||paused||now.day!==day||!now.active||start<probePause)return;
-     while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
-     for(const {c,l,q} of candidates){
-       if(floorChecks.size>=2||floorStarts.length>=2)break;
-       const key=secondary?'minute:'+c:c;
-       const seen=valid(c,l,q);
-       if(!seen||seen.price-l.down>l.base*.01+1e-8||pending.has(day+c)||floorChecks.has(key))continue;
-       if(secondary){
-         const age=Three.toSec(now.time)-Three.toSec(q.time);
-         if(age<7||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00')continue
-       }else if(start<(floorAfter.get(c)||0))continue;
-       floorChecks.add(key);floorStarts.push(start);
-       if(!secondary){
-         floorAfter.set(c,start+12000);
-         // A failed or outdated day response must not consume the
-         // remaining freshness window. Reserve at most one independent
-         // check. A new tick, cancellation or rate limit retires it.
-         const due=Date.parse(day+'T'+q.time+'+08:00')+7000;
-         checkFloorQuotes(day,[{c,l,q}],Math.max(550,due-QuoteClock.now()),true)
+ // Both snapshot endpoints share a rolling two-start budget. Keep a
+ // pending check per owner and endpoint instead of losing it on a full
+ // slot. No minute bar, old response or trigger time is queued.
+ const floorChecks=new Set(),floorAfter=new Map(),floorStarts=[],floorQueue=new Map();
+ // Leave room for a snapshot request's two-second transport timeout.
+ const floorInterval=4000;
+ let floorTimer=0;
+ function clearFloorQueue(){
+   clearTimeout(floorTimer);floorTimer=0;floorQueue.clear()
+ }
+ function floorOwner(job,now){
+   const {id,current,day,c,l,q}=job;
+   if(current!==s||id!==epoch||paused||s.day!==day||protectedDay!==day||
+      !now.active||now.day!==day||now.time>'14:57:00'||q.time<'13:00:00'&&now.time>'11:30:00'||
+      !watched.has(c)||!protectedCodes.includes(c)&&!coreCodes.includes(c)||s.lines[c]!==l)return false;
+   const seen=floorBasis(l,q);
+   return !!seen&&seen.price-l.down<=l.base*.01+1e-8
+ }
+ function checkFloorQuotes(day,candidates,delay=500){
+   if(!Feeds.floorQuote||!candidates.length||paused||Date.now()<probePause)return;
+   const now=clock(),start=Date.now();
+   for(const {c,l,q} of candidates){
+     const old=floorQueue.get(c);
+     if(old&&floorOwner(old,now))continue;
+     const ready=Math.max(start+delay,floorAfter.get(c)||0);
+     const job={day,c,l,q,current:s,id:epoch,ready,round:0};
+     if(floorOwner(job,now))floorQueue.set(c,job)
+   }
+   scheduleFloors()
+ }
+ function scheduleFloors(){
+   clearTimeout(floorTimer);floorTimer=0;
+   const start=Date.now();
+   if(paused||start<probePause){floorQueue.clear();return}
+   if(!floorQueue.size||floorChecks.size>=2)return;
+   while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
+   let due=Infinity;
+   for(const job of floorQueue.values())due=Math.min(due,job.ready);
+   if(floorStarts.length>=2)due=Math.max(due,floorStarts[0]+quoteInterval);
+   floorTimer=setTimeout(drainFloors,Math.max(0,due-start))
+ }
+ function drainFloors(){
+   const now=clock(),start=Date.now();
+   if(paused||start<probePause||!now.active){clearFloorQueue();return}
+   while(floorStarts.length&&floorStarts[0]<=start-quoteInterval)floorStarts.shift();
+   // Give holdings and plans their first two sources before a repeat.
+   // Old work within the same class goes first, including across lanes.
+   const rank=c=>protectedCodes.includes(c)?protectedCodes.indexOf(c):protectedCodes.length+Number(!priorityCores.has(c));
+   const jobs=[...floorQueue].filter(([,j])=>j.ready<=start)
+     .sort(([,a],[,b])=>a.round-b.round||rank(a.c)-rank(b.c)||a.ready-b.ready);
+   for(const [key,job] of jobs){
+     if(floorChecks.size>=2||floorStarts.length>=2)break;
+     floorQueue.delete(key);
+     const {c,l,q,day,round,alternate}=job;
+     if(!floorOwner(job,now)||pending.has(day+c)||floorChecks.has(key))continue;
+     const age=Three.toSec(now.time)-Three.toSec(q.time);
+     if((alternate&&age<7)||(round&&age<5))continue;
+     const read=alternate?Feeds.minuteFloor:Feeds.floorQuote;
+     if(!read)continue;
+     floorChecks.add(key);floorStarts.push(start);
+     if(!alternate){
+       // A new frozen quote qualifies separately. It cannot inherit the
+       // previous reply or skip the minimum spacing between day queries.
+       floorAfter.set(c,start+floorInterval);
+       const second='minute:'+c,old=floorQueue.get(second);
+       if(Feeds.minuteFloor&&(!old||!floorOwner(old,now))){
+         const after=Date.parse(day+'T'+q.time+'+08:00')+7000-QuoteClock.now();
+         floorQueue.set(second,{...job,alternate:true,ready:start+Math.max(550,after)})
        }
-       read(c,day).then(r=>{
-         if(r&&Date.now()-start<=2000&&valid(c,l,q))acceptFloorQuote(c,l,r)
-       }).catch(e=>{
-         if(id===epoch&&current===s&&(e?.status===429||e?.status===403))
-           probePause=Math.max(probePause,Date.now()+100000)
-       }).finally(()=>floorChecks.delete(key))
+       // Refresh while the primary is stuck. A 12 s gap can lose a
+       // valid snapshot which expires after five seconds. Never catch
+       // up missed timers in a burst. Revalidate before every request.
+       floorQueue.set(c,{...job,round:round+1,ready:start+floorInterval})
      }
-   },delay)
+     read(c,day).then(r=>{
+       if(r&&Date.now()-start<=2000&&floorOwner(job,clock()))acceptFloorQuote(c,l,r)
+     }).catch(e=>{
+       if(job.id===epoch&&job.current===s&&(e?.status===429||e?.status===403))
+         probePause=Math.max(probePause,Date.now()+100000)
+     }).finally(()=>{floorChecks.delete(key);scheduleFloors()})
+   }
+   scheduleFloors()
  }
  // A successful but empty pool can predate publication. Recheck once
  // at the provider's next shared slot, including during a longer outage.
@@ -989,7 +1028,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    // both lanes, keeping the per-stock budget for near-floor names only.
    for(const [delay,batch] of batches){
      if(Feeds.floorPool)checkSeals(day,batch,delay,pending);
-     if(!pending)checkFloorQuotes(day,batch.filter(({l})=>Three.observedTick(l).price-l.down<=l.base*.01+1e-8),delay)
+     if(!pending){
+       const near=batch.filter(({l})=>Three.observedTick(l).price-l.down<=l.base*.01+1e-8);
+       // Two near floors will fill both slots. Start at the five-second
+       // stale mark so the next interval can still see the original hit.
+       checkFloorQuotes(day,near,near.length>1?Math.max(0,delay-500):delay)
+     }
    }
  }
  // A repeated quote is often a new object. Track an actual lookup by
@@ -1636,14 +1680,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    Object.assign(group,lane())
  }
  function cancelQuotes(){
-   clearDeferred();
+   clearFloorQueue();clearDeferred();
    checkedStalls=new WeakMap();
    receipts=new WeakMap();
    epoch++;lanes.forEach(resetLane);lastPoll=0;
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
-   clearDeferred();
+   clearFloorQueue();floorAfter.clear();clearDeferred();
    receipts=new WeakMap();
    probing.clear();waveProbes.clear();waiting.clear();slowPages.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
    resetLane(marketLane);

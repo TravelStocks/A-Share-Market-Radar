@@ -357,7 +357,8 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          mark.received=now()-goal;
          return Response.json({rc:0,data:{tc:pool.length,qdate:Number(key),pool}})
        }
-       const secondary=reserve==='secondary'&&String(url).includes('/appstock/app/minute/query?code=');
+       const outage=reserve==='outage'||reserve==='outage-alt';
+       const secondary=(reserve==='secondary'||reserve==='outage-alt')&&String(url).includes('/appstock/app/minute/query?code=');
        if(reserve&&String(url).includes('/appstock/app/day/query?code=')||secondary){
          const sym=new URL(url).searchParams.get('code'),c=sym.slice(2),line=saved.lines[c];
          const at=now()-goal,entry={at,c,secondary};(log.reserve??=[]).push(entry);
@@ -365,8 +366,12 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          // In the early case a background chart request already has
          // the fresh snapshot. In the other cases only a later call has it.
          const failed=dayFault&&!secondary&&at>=2000;
-         if(!line||!x||c!==focusCode||!failed&&(reserve==='secondary'&&!secondary||
-            reserve!=='early'&&at<(reserve==='stuck'?2000:3500)))return Response.json({code:0,data:{}});
+         // A long outage starts well before the dated trigger. Both
+         // fallbacks initially lack evidence. Only a NEW fetch can
+         // return the original target print after publication.
+         const missing=outage?at<500||secondary!==(reserve==='outage-alt'):
+           reserve==='secondary'&&!secondary||reserve!=='early'&&at<(reserve==='stuck'?2000:3500);
+         if(!line||!x||c!==focusCode||!failed&&missing)return Response.json({code:0,data:{}});
          if(failed){
            entry.failure=dayFault;
            if(dayFault==='unavailable')return new Response('',{status:503});
@@ -422,11 +427,11 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
        const inject=fault&&slots===0&&syms.some(sym=>sym.slice(2)===focus)&&!log.failure;
        if(inject)log.failure=fault;
        for(const sym of syms){
-         const c=sym.slice(2),line=saved.lines[c],lost=blackout&&slots>=0&&c===focus;
+         const c=sym.slice(2),line=saved.lines[c],lost=blackout&&slots>=(outage?-3:0)&&c===focus;
          const advancing=frozen&&!frozen.includes(c);
          if(stalePhase&&!advancing&&slow==='blank'&&slots>=(refLag?-2:0)||cold==='sparse'&&slots===-1&&c!==focus){rows.push('v_'+sym+'="";');continue}
          const repeat=lost&&blackout==='repeat';
-         const x=prints[c]?.find(q=>q.t===(advancing?target+slots*3:repeat?target-3:t));
+         const x=prints[c]?.find(q=>q.t===(advancing?target+slots*3:repeat?target-(outage?12:3):t));
          if(lost&&blackout==='blank'){rows.push('v_'+sym+'="";');continue}
          if(!repeat&&(inject&&fault==='partial'&&c===focus||lost))continue;
          // Return an explicit unpriced entry for missing tapes. Never
@@ -434,13 +439,13 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          if(!x||!line){rows.push('v_'+sym+'="";');continue}
          if(seals&&c===focus&&x.t===target-3)log.previous={price:x.price,base:line.base,floor:line.down};
          const f=Array(49).fill('');
-         const lag=repeat?3+slots*3+(x.lag||0):x.lag||lags?.[c]||0;
+         const lag=repeat?(outage?12:3)+slots*3+(x.lag||0):x.lag||lags?.[c]||0;
          Object.assign(f,{2:c,3:x.price,4:line.base,5:line.open,30:stamp(advancing?lag-3*(slots-source):lag),33:x.high,34:x.low,47:line.up,48:line.down});
-         if(frozen&&['000158','002261','600410','002467','002017','000555'].includes(c))clocks[c]=x.t-target;
+         if(outage&&c===focus||frozen&&['000158','002261','600410','002467','002017','000555'].includes(c))clocks[c]=x.t-target;
          if(seals&&seals.includes('-gap')&&c===focus)log.lastBeforeGap={stamp:f[30],price:x.price};
          rows.push('v_'+sym+'="'+f.join('~')+'";')
        }
-       const entry={poll:n-goal,slots,source,...(frozen?{clocks}:{}),rows:rows.length,requested:syms.length,
+       const entry={poll:n-goal,slots,source,...(frozen||outage?{clocks}:{}),rows:rows.length,requested:syms.length,
          focus:rows.some(row=>row.startsWith((focus[0]==='6'?'v_sh':'v_sz')+focus+'="~'))};log.calls.push(entry);
        // A fast failure settles before the slow-request watchdog. The
        // primary and its normal retry must both fail in this fixture.
@@ -535,6 +540,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          setTimeout(check,5500)
        }
        for(const [id,word] of [['phaseState',kind],['fastLine',stock],['quoteCaution',
+           reserve==='outage'||reserve==='outage-alt'?new RealDate(goal+28800000-12000).toISOString().slice(11,19)+' 报 ':
            seals&&seals.includes('-gap')?stock:seals||reserve==='secondary'?new RealDate(goal+28800000-3000).toISOString().slice(11,19)+' 报 ':
            ['outage','withheld','nearDeadline','pastDeadline','unpublished','tenWindow','extended','settled'].includes(cold)&&'14:16:39 报 16.60 元']]){
          if(!word)continue;
@@ -542,7 +548,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          const shown=()=>{
            const b=el.getBoundingClientRect();
            return b.height&&b.top>=0&&b.bottom<=innerHeight&&!el.hidden&&el.innerText.includes(word)&&
-             (id!=='fastLine'||(step?el.innerText.includes('东财末封'):brief?el.innerText.includes(kind)&&el.innerText.includes('补查'):touch?el.innerText.includes('成交核实')&&el.innerText.includes('14:16:42'):el.innerText.includes('跌停')))&&
+             (id!=='fastLine'||(reserve==='outage'||reserve==='outage-alt'?el.innerText.includes('备用快照'):step?el.innerText.includes('东财末封'):brief?el.innerText.includes(kind)&&el.innerText.includes('补查'):touch?el.innerText.includes('成交核实')&&el.innerText.includes('14:16:42'):el.innerText.includes('跌停')))&&
              (id!=='phaseState'||el.querySelector('time')?.textContent===new RealDate(goal+28800000).toISOString().slice(11,19))
          };
          const observer=new MutationObserver(()=>{
@@ -556,7 +562,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          observer.observe(el,{childList:true,attributes:true,subtree:true})
        }
      })
-   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:scenario?.secondary?'secondary':mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant,
+   },{...fixture(day,time,scenario),theme,kind,stock,delay:fault==='partial'?90:fault?180:1250,fault,touch,cold:scenario?.cold,reserve:scenario?.outage|| (scenario?.secondary?'secondary':mode==='stuck'?'stuck':mode==='reserve'&&scenario.variant),
      focusCode:scenario?.code,seals:mode==='seals'&&scenario.variant,dayFault:scenario?.dayFault,synthetic:scenario?.path,skew:scenario?.offset||0,lags:scenario?.lags,chart:scenario?.chart,
      phaseLag:scenario?.phaseLag||0,delayedPrint:mode==='skew'&&kind==='题材分歧'||largeView,blackout:mode==='seals'&&scenario.code==='002467'?'repeat':mode==='stuck'?scenario.loss:mode==='blackout'&&scenario.variant,
      overflow:mode==='overflow'||scenario?.path==='crowded',slowReply:scenario?.slowReply,slow:['slow','slowphase','stalephase','brief'].includes(mode)&&scenario.variant,
@@ -769,11 +775,19 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
      }
      if(mode==='stuck'){
        const proof=result.reserve?.filter(r=>r.c===scenario.code&&r.received);
-       const packets=result.calls.filter(r=>r.slots>=0);
+       const packets=result.calls.filter(r=>r.slots>=(scenario.outage?-3:0));
        const alert=scenario.chart?result.background:result.phaseState;
        assert.equal(proof?.length,1,'one dated backup');
        const [qt]=proof;
-       if(scenario.secondary){
+       if(scenario.outage){
+         const prior=result.reserve.filter(r=>r.c===scenario.code&&r.at<0);
+         assert(prior.some(r=>r.at>-8000&&r.secondary===qt.secondary&&!r.received),'first lookup must predate proof');
+         assert(packets.length>=3&&packets.every(r=>r.clocks[scenario.code]===-12));
+         assert(packets.some(r=>r.received>0&&r.received<qt.received));
+         assert.equal(qt.secondary,scenario.outage==='outage-alt');
+         assert(result.quoteCaution?.paint<0&&result.quoteCaution.caption.includes(stock));
+         assert(qt.at>=500&&qt.received>=qt.at+495);
+       }else if(scenario.secondary){
          assert(qt.secondary&&qt.at>=3500&&qt.received>=qt.at+495);
          assert(result.reserve.some(r=>r.c===scenario.code&&!r.secondary&&r.at>=2000&&r.at<qt.at));
          if(scenario.dayFault){
@@ -784,7 +798,7 @@ async function run(browser,[day,time,theme,kind,stock,scenario],touch=''){
          assert(result.quoteCaution?.paint>=2000&&result.quoteCaution.paint<qt.received&&result.quoteCaution.caption.includes(stock),
             'the last pre-trigger quote must be visible before proof')
        }
-       assert(qt.at>=2000&&packets.length&&!result.strongShown&&!result.repairs.length);
+       assert(qt.at>=(scenario.outage?500:2000)&&packets.length&&!result.strongShown&&!result.repairs.length);
        assert(packets.every(r=>r.focus===(scenario.loss==='repeat')));
        assert(packets[0].received<qt.received,'stale HTTP settlement cannot cancel independent proof');
        assert.equal(packets[0].rows<packets[0].requested,scenario.loss==='omit');
@@ -1378,12 +1392,13 @@ if(require.main===module)(async()=>{
          slowReply:quantum?0:4600,cold:quantum?false:'extended',chart:away?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
    }else if(mode==='stuck'){
-     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late','secondary','expired','unavailable','timeout']){
+     for(const name of ['lock','quantum'])for(const failure of ['repeat','blank','omit','late','secondary','expired','unavailable','timeout','outage','outage-alt']){
        const variant=name+'-'+failure,quantum=name==='quantum',late=failure==='late';
        if(selected&&selected!==variant)continue;
        const dayFault=['expired','unavailable','timeout'].includes(failure)?failure:null;
-       const secondary=failure==='secondary'||!!dayFault;
-       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,secondary,dayFault,loss:late||secondary?'repeat':failure,
+       const secondary=failure==='secondary'||!!dayFault,outage=failure.startsWith('outage')?failure:'';
+       results.push(await run(browser,[...cases.at(quantum?0:-1),{variant,secondary,dayFault,outage,refLag:outage?9:0,
+         loss:late||secondary||outage?'repeat':failure,
          slowReply:late?2350:0,code:quantum?'002467':'000158',chart:late?(quantum?'机器人':'量子科技与AI安全'):undefined}]))
      }
    }else if(mode==='reserve'){
