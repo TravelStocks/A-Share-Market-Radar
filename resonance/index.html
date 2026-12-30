@@ -18206,12 +18206,18 @@ const paths={
 const icon=(k,n=17)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(k==='pause'?3:1.8)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
 const set=(id,html)=>{if($(id).innerHTML!==html)$(id).innerHTML=html};
-// A review roster is fixed. A single surviving print between minute
-// closes is not a jump by the whole theme. Only break the displayed line;
-// retain the original means, stock quotes, markers and risk calculations.
-function themeCurve(stat,size){
- const min=Math.max(Math.min(3,size),Math.ceil(size/2));
- return stat.avg.map((value,i)=>stat.n[i]>=min?value:null)
+// Break averages when too few names still have prices between minute
+// closes. The board pools grow intraday: use only members already admitted.
+// Raw means, stock quotes, signal markers and alarm rules stay independent.
+function themeCurve(stat,rows){
+ const joins=new Uint32Array(stat.avg.length);
+ for(const r of rows)if(r.first>=0&&r.first<joins.length)joins[r.first]++;
+ let size=0;
+ return stat.avg.map((value,i)=>{
+   size+=joins[i];
+   const min=Math.max(Math.min(3,size),Math.ceil(size/2));
+   return stat.n[i]>=min?value:null
+ })
 }
 function spark(v,c,fill,key){
  // Rendering thousands of SVG vertices per 100px row can block the
@@ -18532,7 +18538,7 @@ function calculate(){
  const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus,
    historical?historical.tape:TRADE_TAPE);
  const signals=timeline.signals(sets,stats,max);
- if(reviewMode)stats[3].curve=themeCurve(stats[3],sets[3].length);
+ if(reviewMode)stats.forEach((stat,j)=>{stat.curve=themeCurve(stat,sets[j])});
  if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
  cache={sets,stats,velocity,signals};
  if(!historical){

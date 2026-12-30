@@ -5,11 +5,16 @@ const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
 const spark=new Function('num',src.slice(src.indexOf('function spark('),src.indexOf('let s,compiled'))+';return spark')(Number.isFinite);
 const themeCurve=new Function(src.slice(src.indexOf('function themeCurve('),src.indexOf('function spark('))+';return themeCurve')();
 const sample={n:[8,1,1,8,7,8],avg:[4.18,10.02,10.02,4.04,9.97,3.78]};
-const curve=themeCurve(sample,8);
+const members=n=>Array.from({length:n},()=>({first:0}));
+const curve=themeCurve(sample,members(8));
 assert.deepEqual(curve,[4.18,null,null,4.04,9.97,3.78]);
 assert.deepEqual(sample.avg,[4.18,10.02,10.02,4.04,9.97,3.78]);
-assert.deepEqual(themeCurve({n:[0,1],avg:[null,9]},1),[null,9]);
-assert.deepEqual(themeCurve({n:[4,5],avg:[-1,-3]},9),[null,-3]);
+assert.deepEqual(themeCurve({n:[0,1],avg:[null,9]},members(1)),[null,9]);
+assert.deepEqual(themeCurve({n:[4,5],avg:[-1,-3]},members(9)),[null,-3]);
+// A genuine one-stock pool remains visible before the other three join.
+// After admission, the same one-stock quote must not stand for all four.
+assert.deepEqual(themeCurve({n:[1,1,2,3,4],avg:[10,9,8,7,6]},
+ [{first:0},{first:1},{first:2},{first:2},{first:9}]),[10,null,null,7,6]);
 assert.deepEqual(trace(curve,true).map(p=>p[0]),['M','M','L','L']);
 function trace(values,fill=false){
  const svg=spark(values,'#fff',fill,'test');
