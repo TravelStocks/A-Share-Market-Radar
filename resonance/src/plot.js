@@ -1,6 +1,7 @@
 function graphView(goto){
  const plot=$('plot'),cross=$('cross'),tip=$('tip'),el=$('graph');
  let w,h,left,right,low,high,zero,base,bottom,X,Y,S,timeLabels=[],hover=-1,hoverY=-1,px=1;
+ let cursorFrame=0,lastPointer,tipMarkup='';
  function ctx(canvas){
   const a=Math.round(w*px),b=Math.round(h*px);
   if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
@@ -169,6 +170,7 @@ function graphView(goto){
   inspect(hover,hoverY)
  }
  function inspect(i,y){
+  if(!S||!w||!h)return;
   const g=ctx(cross);hover=i;hoverY=y;
   if(i<S.start||i>S.end||!w){hover=-1;tip.hidden=true;return}
   const x=X(i);
@@ -204,14 +206,30 @@ function graphView(goto){
   });
   const {a,b,c}=(S.stats[3]||S.stats[0]).same[i];
   if(c)html+='<div class="sep">5 分钟 <span>'+a+' 涨 · '+b+' 跌 / '+c+'</span></div>';
-  tip.innerHTML=html;tip.hidden=false;
-  tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x+tip.offsetWidth+18<w?x+12:x-tip.offsetWidth-12))+'px';tip.style.top='4px'
+  if(tipMarkup!==html){tip.innerHTML=html;tipMarkup=html}
+  tip.hidden=false;
+  // Resolve % against the rendered tooltip. No width read or forced
+  // layout after changing its contents, even for long names on mobile.
+  const side=x<w/2?(x+12)+'px':'calc('+(x-12)+'px - 100%)';
+  tip.style.transform='translateX(clamp(0px,'+side+',calc('+w+'px - 100%)))'
  }
  const point=e=>{let b=el.getBoundingClientRect();return [Math.min(S.end,Math.max(S.start,S.start+Math.round((e.clientX-b.left-left)/(right-left)*S.span))),e.clientY-b.top]};
- el.addEventListener('pointermove',e=>{if(S)inspect(...point(e))});
- el.addEventListener('pointerleave',()=>inspect(-1,0));
- el.addEventListener('click',e=>{if(S){goto(point(e)[0]);inspect(-1,0)}});
+ function cancelPointer(){
+  if(cursorFrame)cancelAnimationFrame(cursorFrame);
+  cursorFrame=0;lastPointer=null
+ }
+ el.addEventListener('pointermove',e=>{
+  if(!S||!w)return;
+  lastPointer=e;
+  if(!cursorFrame)cursorFrame=requestAnimationFrame(()=>{
+   cursorFrame=0;inspect(...point(lastPointer));lastPointer=null
+  })
+ },{passive:true});
+ el.addEventListener('pointerleave',()=>{cancelPointer();inspect(-1,0)});
+ el.addEventListener('click',e=>{cancelPointer();if(S&&w){goto(point(e)[0]);inspect(-1,0)}});
  el.addEventListener('keydown',e=>{
+  if(!S||!w)return;
+  cancelPointer();
   if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
   if(e.key==='Enter'&&hover>=0)goto(hover);if(e.key==='Escape')inspect(-1,0)
  });

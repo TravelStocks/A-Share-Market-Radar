@@ -26,7 +26,7 @@ function mock(overrides={}){
     assert.equal(opts.credentials,'omit');
     if(u.hostname==='datacenter-web.eastmoney.com')return Response.json({success:true,result:{pages:1,
       data:[{SECURITY_CODE:dt.c,BOARD_NAME:'机器人',IS_PRECISE:'1'}]}});
-    const value=plans[kind||file];
+    const value=await plans[kind||file];
     if(!value)return new Response('',{status:503});
     if(kind)return Response.json({rc:0,data:{qdate:'20261230',tc:value.length,pool:value}});
     return Response.json(value);
@@ -34,10 +34,22 @@ function mock(overrides={}){
   const window={};
   vm.runInNewContext(src,{window,fetch,URLSearchParams,AbortController,setTimeout,clearTimeout,
     Date:class extends Date{static now(){return now}}});
-  return {calls,get:async()=>JSON.parse(JSON.stringify(await window.Feeds.pools())),
+  return {calls,get:async onSeals=>JSON.parse(JSON.stringify(await window.Feeds.pools(onSeals))),
     set:t=>{now=Date.parse(day+'T'+t+'+08:00')}};
 }
 (async()=>{
+  for(const intraday of [true,false]){
+    let release,notified=false;
+    const slow=mock({ztlive_all:new Promise(resolve=>{release=resolve})});
+    if(!intraday)slow.set('09:24:00');
+    const result=slow.get(packet=>{notified=packet.seals.has(dt.c)});
+    await new Promise(resolve=>setImmediate(resolve));
+    const early=notified,started=slow.calls.includes('DT');
+    release(live);await result;
+    assert.equal(started,intraday,'before 09:25 the board fixes the session first');
+    assert.equal(early,intraday,'independent intraday floor arrives before a blocked upper-limit feed');
+    assert.equal(slow.calls.filter(k=>k==='DT').length,1)
+  }
   const x=mock(),q=await x.get();
   assert.deepEqual(q.poolSources,{up:'短线侠',down:'东方财富'});
   assert.equal(q.day,day);assert.equal(q.up.length,2);

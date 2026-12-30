@@ -320,7 +320,7 @@ const RiskReport=(()=>{
  }
  function init(){
    PhasePanel.init(render);
-   $('feedStatus').onclick=$('feedAlert').onclick=$('quoteCaution').onclick=()=>open('feed');
+   $('coverage').onclick=$('feedStatus').onclick=$('feedAlert').onclick=$('quoteCaution').onclick=()=>open('feed');
    $('reportOpen').onclick=()=>open('stats');
    $('closeReport').onclick=()=>$('riskReport').close();
    for(const b of $('reportTabs').children)b.onclick=()=>open(b.dataset.report)
@@ -337,5 +337,5 @@ const RiskReport=(()=>{
      return x?.overdue||x?.age===Infinity
    })
  }
- return {update,draw,init,expired}
+ return {update,draw,init,expired,get status(){return data&&health?.status}}
 })();

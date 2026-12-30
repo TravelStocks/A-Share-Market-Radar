@@ -101,10 +101,22 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    schedule()
  }
  restoreFrames(s).then(keepDay);
- function save(){
-   keepDay();
+ // Quotes for the review roster, overflow and market often arrive in
+ // the same frame. Write the small synchronous cache once per burst.
+ // The first deadline is fixed; later arrivals cannot postpone it.
+ let pendingWrite=0;
+ function flushStartup(){
+   if(!pendingWrite)return;
+   clearTimeout(pendingWrite);pendingWrite=0;
    try{localStorage.setItem(key,JSON.stringify(startupSnapshot()));storageFull=false}catch{storageFull=true}
  }
+ function save(){
+   keepDay();
+   if(!pendingWrite)pendingWrite=setTimeout(flushStartup,125);
+   if(!started||paused||globalThis.document?.hidden)flushStartup()
+ }
+ globalThis.addEventListener?.('pagehide',flushStartup);
+ globalThis.document?.addEventListener?.('visibilitychange',()=>{if(document.hidden)flushStartup()});
  function tickStatus(){
    const notes=[...new Set([...failures,...lanes.flatMap(group=>group.errors)])];
    if(storageFull)notes.push('浏览器缓存空间不足');
@@ -1653,19 +1665,51 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    }
    if(maxTime>s.stamp)s.stamp=maxTime;
  }
+ // A slow minute endpoint must not create a new fleet of readers per
+ // refresh. Share four slots across roster edits, retries and day changes.
+ // Pick the next symbol at dispatch, so a theme switch takes effect even
+ // while old requests are outstanding.
+ const minutes=new Set();
+ let minuteDirty=false;
+ function resetMinutes(){
+   minutes.clear();minuteDirty=false;
+   for(const key of pending)lastFetch.delete(key)
+ }
  function queueMinutes(){
+   if(paused)return;
    const day=s.day,now=Date.now(),end=index(s.stamp);
-   let updated=false;
-   const todo=codes().filter(c=>{
-    if(pending.has(day+c)||now-(lastFetch.get(day+c)||0)<65000)return false;
-    const l=s.lines[c];
-    return !l||l.filled==null&&!l.p?.[0]||!l.complete&&
-       (l.filled==null||l.filled<end-4||end===241&&l.filled!==241)
-   });
-   if(!todo.length)return;
-   async function load(){
-    while(!paused&&day===s.day&&todo.length){
-      const k=todo.findIndex(c=>preferred.has(c)),c=todo.splice(k<0?0:k,1)[0];
+   for(const c of codes()){
+     if(now-(lastFetch.get(day+c)||0)<65000)continue;
+     const l=s.lines[c];
+     if(!l||l.filled==null&&!l.p?.[0]||!l.complete&&
+       (l.filled==null||l.filled<end-4||end===241&&l.filled!==241))minutes.add(c)
+   }
+   pumpMinutes()
+ }
+ function pumpMinutes(){
+   while(!paused&&minutes.size&&progress<4&&[...minutes].some(c=>!pending.has(s.day+c))){
+     progress++;
+     loadMinutes().finally(()=>{
+       progress--;
+       if(!paused&&minutes.size)pumpMinutes();
+       else if(!progress){
+         if(minuteDirty&&!paused){minuteDirty=false;save()}
+         tickStatus()
+       }
+     })
+   }
+ }
+ async function loadMinutes(){
+    while(!paused&&minutes.size){
+      const day=s.day;
+      let c,priority=-1;
+      for(const code of minutes){
+        if(pending.has(day+code))continue;
+        const rank=day===protectedDay&&protectedCodes.includes(code)?4:preferred.has(code)?3:urgent.has(code)?2:watched.has(code)?1:0;
+        if(rank>priority){c=code;priority=rank;if(rank===4)break}
+      }
+      if(!c)return;
+      minutes.delete(c);
       if(!wanted(c)||pending.has(day+c)||floorChecks.has(c)||floorChecks.has('minute:'+c)||
          Date.now()-(lastFetch.get(day+c)||0)<65000)continue;
       pending.add(day+c);lastFetch.set(day+c,Date.now());
@@ -1674,14 +1718,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        const m=await Feeds.minute(c,day,r=>{
          if(line&&current===s&&id===epoch)acceptFloorQuote(c,line,r)
        });
-       if(paused||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
+       if(paused||id!==epoch||current!==s||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
        const l=s.lines[c]??={base:m.prev,p:Array(242).fill(null)};
        if(!eq(l.base,m.prev)||!consistentLimits(l,m.prev,m.limitUp,m.limitDown))continue;
        let changed=!!(m.limitUp&&m.limitUp!==l.up||m.limitDown&&m.limitDown!==l.down);
        l.up=m.limitUp||l.up;l.down=m.limitDown||l.down;
+       const end=index(s.stamp);
        let latest=-1;
+       const now=clock();
        for(const [t,p] of m.points){
-         const i=idx.get(t);if(i==null||!Number.isFinite(p)||p<=0||s.day===clock().day&&t>clock().hm)continue;
+         const i=idx.get(t);if(i==null||!Number.isFinite(p)||p<=0||s.day===now.day&&t>now.hm)continue;
          if(l.p[i]!==p)changed=true;
          l.p[i]=p;
          latest=Math.max(latest,i)
@@ -1690,19 +1736,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          if(l.filled!==latest||times[latest]>s.stamp)changed=true;
          l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]
        }
-       if(changed){updated=true;schedule()}
+       if(changed){
+         minuteDirty=true;
+         // An unrelated stock's minute history is not a review input.
+         // Still redraw if the session clock advances or it is watched.
+         if(!reviewFocus||watched.has(c)||preferred.has(c)||latest>end)schedule()
+       }
       }catch{}finally{pending.delete(day+c)}
       await new Promise(r=>setTimeout(r,95));
     }
-   }
-   progress++;
-   // Each changed line already scheduled a paint. A failed/empty minute
-   // batch must not start another full-day computation across the next poll.
-   Promise.all(Array.from({length:5},load)).finally(()=>{
-     progress--;
-     if(updated&&s.day===day)save();
-     tickStatus()
-   });
  }
  const boardState=()=>new Map([...s.up.map(r=>['0'+r.code,r.liveState??r.sealed]),...s.down.map(r=>['2'+r.code,r.liveState??!r.opened])]);
  function resetLane(group){
@@ -1710,6 +1752,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    Object.assign(group,lane())
  }
  function cancelQuotes(){
+   if(minuteDirty)save();
+   flushStartup();resetMinutes();
    clearFloorQueue();clearDeferred();
    checkedStalls=new WeakMap();
    receipts=new WeakMap();
@@ -1717,6 +1761,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    probing.clear();waveProbes.clear();waiting.clear();starts.length=0
  }
  function openDay(day){
+   if(minuteDirty)save();
+   flushStartup();resetMinutes();
    clearFloorQueue();floorAfter.clear();clearDeferred();
    receipts=new WeakMap();
    probing.clear();waveProbes.clear();waiting.clear();slowPages.clear();starts.length=0;gaps.clear();probeAfter.clear();probePause=0;
@@ -1898,7 +1944,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // roster. Later original batches must still check their own gaps.
      if(replacement){repair?.finish();group.retryUntil=0}
      if(before?.size)checkIntervals(before,day,round);
-     if(fast&&quoteTime&&!network){network=true;tickStatus()}
+     if(fast&&quoteTime&&!network){
+       network=true;tickStatus();
+       // On a new trading day do not wait for pool metadata to start
+       // hydrating the review chart after the first dated batch.
+       if(reviewFocus&&busy&&watched.size)queueMinutes()
+     }
      if(automatic)schedule(fast)
    }
    // Protect both review lanes against a single hung packet. After
@@ -2148,7 +2199,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      if(fresh)repairFrames();
      // A failed background pool poll with no market-lane quotes must
      // not queue a second full-day rebuild ahead of the priority quote.
-     if(p||!fresh||manual||!urgent.size||!independent&&list.some(c=>!urgent.has(c))){save();schedule()}
+     // With no pool and no quote request the old session is unchanged.
+     // Do not let a deferred write of the bundled fallback overwrite a
+     // more recent observation on reload.
+     if(p||manual||fresh&&(!urgent.size||!independent&&list.some(c=>!urgent.has(c)))){save();schedule()}
    }catch(e){errors.push('部分数据异常，稍后重试');console.warn(e)}
    finally{
      busy=false;failures=[...new Set(errors.filter(f=>f!=='昨封池待核验'||!s.yest.length))];tickStatus();

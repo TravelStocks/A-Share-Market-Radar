@@ -4,8 +4,12 @@
 const Velocity=(()=>{
  const short=1,long=2,minTickMove=.02,epsilon=1e-9;
  const qualifies=(v,limit)=>v&&Math.abs(v.rate)+epsilon>=limit&&v.distance+epsilon>=minTickMove;
- function scan(row,line,clock,end,latest,first=0,archive){
-   const rates=[],events=[],samples=[],cursor={10:0,60:0};
+ // The review list, plans and popularity list share a lot of history.
+ // Only keep one generation. Verify the entire normalized input prefix
+ // (including intra-cell observations) before continuing its two cursors.
+ let previous=new Map();
+ function scan(row,line,clock,end,latest,first=0,archive,memo){
+   let rates=[],events=[],samples=[],cursor={10:0,60:0};
    let lastTime=-Infinity,lastDirection=0,armed=true;
    const cutoff=Ten.toSec(latest);
    const tape=row.history&&row.raw?.length?row.raw:archive;
@@ -29,12 +33,18 @@ const Velocity=(()=>{
      if(!ref||Math.abs(target-ref.t)>tolerance)return null;
      return {span:t-ref.t,rate:Ten.pct(price,ref.price),distance:Math.abs(price-ref.price),from:ref.price}
    }
+   let prior=null,matched=0;
    function observe(t,price,grid,slot){
      if(!(price>0)||t<34200||t>54000||t>cutoff||t>41400&&t<46800)return;
+     if(prior){
+       const q=prior.samples[matched];
+       if(q&&q.t===t&&q.price===price&&q.slot===slot){matched++;return}
+       resume()
+     }
      const previous=samples[samples.length-1];
      if(!previous||t-previous.t>65)armed=true;
      const fast=measure(t,price,10,4),minute=measure(t,price,60,5);
-     samples.push({t,price});
+     samples.push({t,price,slot});
      const i=grid===clock?slot:Math.min(end,clock.index(Ten.hms(t),true));
      rates[i]={fast,minute,t};
      if(i<first)return;
@@ -52,6 +62,21 @@ const Velocity=(()=>{
      events.push({i,time:Ten.hms(t),type:'velocity',kind:direction<0?'快速下杀':'快速拉升',
        name:row.name,c:row.code,change:Ten.pct(price,row.base),span,rate,
        source:span+' 秒涨速 '+(rate>0?'+':'')+rate.toFixed(2)+'% · '+move.from.toFixed(2)+' → '+price.toFixed(2)})
+   }
+   function resume(){
+     const old=prior;prior=null;
+     if(matched===old.samples.length){
+       // Copy array shells so old chart snapshots remain immutable.
+       samples=old.samples.slice();rates=old.rates.slice();events=old.events.slice();
+       cursor={...old.cursor};({armed,lastTime,lastDirection}=old)
+     }else{
+       // Corrections, backfills and truncated feeds invalidate the state.
+       // Replay only the already verified samples, then process the new tail.
+       for(let i=0;i<matched;i++){
+         const {t,price,slot}=old.samples[i];
+         observe(t,price,clock,slot)
+       }
+     }
    }
    if(tape){
      // Iterate the actual changes, including a dip and recovery inside
@@ -80,6 +105,10 @@ const Velocity=(()=>{
      const tick=line.tick?.time?Ten.toSec(line.tick.time):-1;
      const grid=line.frames3?.length||line.recentEdges?.length||line.extra3?.length?Three:Ten;
      const frames=grid===Three?line.frames3:line.frames,delays=grid===Three?line.delays3:line.delays;
+     if(memo&&grid===Three&&clock===grid){
+       const old=previous.get(line);
+       if(old&&old.code===row.code&&old.name===row.name&&old.base===row.base&&old.first===first)prior=old
+     }
      const perMinute=60/grid.step;
      // Do not infer an order for conflicting prices in one second.
      const extra=new Map();
@@ -117,13 +146,16 @@ const Velocity=(()=>{
      }
      // A last poll at 14:59:58 shares a slot with the official closing quote.
      // Preserve the earlier observation, but finish the slot at its true close.
+     if(prior)resume();
      if(cutoff>=54000&&line.p?.[241]>0&&samples[samples.length-1]?.t!==54000)
-       observe(54000,line.p[241],grid,grid.last)
+       observe(54000,line.p[241],grid,grid.last);
+     if(memo&&grid===Three&&clock===grid&&samples.length)
+       memo.set(line,{code:row.code,name:row.name,base:row.base,first,samples,rates,events,cursor,armed,lastTime,lastDirection})
    }
    return {rates,events}
  }
  function compile(sets,market,session,clock,plans,ranked,hotRow,archive){
-   const stocks=new Map(),rates=new Map(),events=[];
+   const stocks=new Map(),rates=new Map(),events=[],memo=new Map();
    for(const r of sets.flat()){
      const old=stocks.get(r.code);
      if(!old||r.first<old.first)stocks.set(r.code,{row:r,first:r.first,j:r.j})
@@ -146,7 +178,7 @@ const Velocity=(()=>{
        if(tape[0][0]>34200&&(line.open||line.p?.[0]))tape.unshift([34200,line.open||line.p[0]]);
        if(line.p?.[241]>0&&tape.at(-1)[0]<54000)tape.push([54000,line.p[241]])
      }
-     const result=scan(row,line,clock,market.end,latest,meta.hot||meta.planLabel?0:first,tape);
+     const result=scan(row,line,clock,market.end,latest,meta.hot||meta.planLabel?0:first,tape,memo);
      rates.set(code,result.rates);
      for(const e of result.events){
        const inTheme=first!=null&&e.i>=first;
@@ -160,6 +192,7 @@ const Velocity=(()=>{
        }else events.push({...e,...meta,inTheme})
      }
    }
+   previous=memo;
    return {rates,events}
  }
  return {scan,compile,qualifies,short,long}

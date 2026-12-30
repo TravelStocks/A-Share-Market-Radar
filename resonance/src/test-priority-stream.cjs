@@ -11,6 +11,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  const day=replay?.day||'2026-12-25';
  const base=Date.parse(day+'T10:00:00+08:00');
  let now=0,id=0,peak=0;
+ const writes=[];
  const timers=new Map(),calls=[],observed=[],paints=[],pending=new Set(),collisions=[],exceptions=[];
  const later=(fn,ms)=>{timers.set(++id,{fn,t:now+ms});return id};
  const sleep=ms=>new Promise(resolve=>later(resolve,ms));
@@ -64,7 +65,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  }
  class FakeDate extends Date{static now(){return base+now+offset}}
  const ctx={setTimeout:later,clearTimeout:i=>timers.delete(i),Date:FakeDate,fetch,TextDecoder,AbortController,URLSearchParams,
-   console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(){}}};
+   console:{warn:(...args)=>exceptions.push(args)},localStorage:{getItem(){},setItem(k,value){writes.push({at:now,key:k,stamp:JSON.parse(value).asof})}}};
  ctx.window=ctx;
  if(frameMs)ctx.requestAnimationFrame=fn=>later(fn,frameMs);
  const {marketStream,Three,Cycle,Velocity,Relay,PositionRisk}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle,Velocity,Relay,PositionRisk})',ctx);
@@ -104,7 +105,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
      ...PositionRisk.drawdown(row,m).events];
    return alerts.map(e=>(e.kind||'持仓回撤')+' '+e.time)
  }
- return {stream,calls,observed,paints,until,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,useTrades,Three,get peak(){return peak}}
+ return {stream,calls,observed,paints,until,writes,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,useTrades,Three,get peak(){return peak}}
 }
 // Drive the real watch engine on every render, including partial replies,
 // without creating a second timer that could miss a one-frame false alarm.
@@ -318,6 +319,46 @@ async function peerTiming(review,lag){
  assert.deepEqual(x.calls.map(r=>r.at),review&&lag?[0,3000,5400,8400]:[0,3000,6000,9000])
 }
 async function main(){
+ {
+   const x=rig({delay:()=>60});
+   let active=0,peak=0;
+   const seen=new Set();
+   x.feeds.minute=async code=>{
+     assert(!seen.has(code));seen.add(code);
+     peak=Math.max(peak,++active);await x.sleep(8600);active--;return {}
+   };
+   await x.until(2900);
+   assert.equal(x.writes.length,1,'three simultaneous batches share a startup write');
+   assert.equal(x.writes[0].stamp,'10:00:00');
+   await x.until(20000);
+   x.stream.watch([...watched,{code:'600500'}]);x.stream.prefer([{code:'600500'}],true);
+   await x.until(32100);
+   assert(seen.has('600500'),'new focus jumps the pending backlog');
+   assert.equal(peak,4,'one shared minute queue, including edits and repeated refreshes');
+   assert.deepEqual(x.writes.filter(w=>w.at<20000).map(w=>w.at),
+     [185,3185,6185,9185,10125,12185,15185,18185],'one write per burst plus the independent pool update');
+   const newest=x.stream.session.asof;
+   assert.equal(newest,'10:00:32');
+   assert.notEqual(x.writes.at(-1).stamp,newest);
+   x.stream.stop();
+   assert.equal(x.writes.at(-1).stamp,newest,'stop flushes the trailing quote')
+ }
+ {
+   const x=rig({delay:()=>60,rows:watched.slice(0,2)});
+   let read=0;
+   x.feeds.minute=async(code,day)=>{
+     if(code!==leader)return {};
+     const stale=++read===1;
+     await x.sleep(stale?600:900);
+     return {code,day,prev:10,points:[['09:30',stale?9.13:10.22]]}
+   };
+   await x.until(200);x.stream.stop();x.stream.start();
+   await x.until(800);
+   assert.notEqual(x.stream.session.lines[leader].p[0],9.13,'ignore replies from before the archive switch');
+   await x.until(1800);
+   assert.equal(x.stream.session.lines[leader].p[0],10.22,'new epoch may refill that minute');
+   x.stream.stop()
+ }
  for(const lag of [0,1000,2000])for(const review of [true,false])await peerTiming(review,lag);
  for(const mode of ['shift','aligned','other','stall','edge'])await teamTiming(2600,1250,mode);
  await teamTiming(2600,200,'short reply');

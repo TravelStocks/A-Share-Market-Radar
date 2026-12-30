@@ -102,17 +102,26 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.evaluate(()=>{freeze['002268']=true});await tick(5600);
   assert.match(await read('#feedAlert'),/报价停更.*贵州茅台.*5 秒无新报价.*电科网安/);
   assert.match(await read('#quoteCaution'),/交易计划 · 电科网安[\s\S]*距跌停 0\.09 元[\s\S]*关联持仓 海能达/);
+  assert.match(await read('#coverage'),/实时 .*待核/);
+  assert.match(await read('#tb [data-quote="002268"]'),/延迟 .*秒/);
+  await click('#coverage');
+  assert.match(await read('#reportContent'),/高风险报价待核[\s\S]*电科网安/);
+  await click('#closeReport');
   await click('#quoteCaution');
   assert.match(await read('#reportContent'),/高风险报价待核[\s\S]*电科网安[\s\S]*海能达/);
   await click('#closeReport');
   for(const width of [1440,390,320]){
     await p.setViewportSize({width,height:850});
     assert(await $('#quoteCaution').evaluate(el=>el.clientWidth>=el.scrollWidth-1));
+    assert(await $('#coverage').isVisible());
+    assert(await $('.subbar').evaluate(el=>el.clientWidth>=el.scrollWidth-1));
     if(width!==320)await snap('#guard','risk-gap-'+width)
   }
   await p.setViewportSize({width:1610,height:1000});
   await p.evaluate(()=>{delete freeze['600519'];delete freeze['002268']});
   await move({'002268':9});await tick(800);
+  assert.equal(await read('#tb [data-quote="002268"]'),'');
+  assert.doesNotMatch(await read('#coverage'),/停更|待核/);
   assert(!await $('#quoteCaution').isVisible());
   assert.match(await guard(),/未解除/);await click('#guardToggle');
   assert.match(await read('[data-guard-pin="002583"]'),/2 个题材/);

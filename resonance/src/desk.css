@@ -243,7 +243,16 @@ header .tool,#historyButton,.soundTools,.search,.segments{border-color:var(--rul
 #mainchart .player .play{background:var(--selection);color:#0b1930}
 #mainchart #moment{color:#edf4ff}
 #mainchart .subbar{padding-inline:var(--gutter)}
-#mainchart .subbar #coverage{color:var(--hint)}
+#mainchart .subbar #coverage{color:var(--hint);opacity:1;font-variant-numeric:tabular-nums}
+#mainchart #coverage:enabled{display:inline-flex;align-items:center;color:#add2fa;min-height:22px}
+@media(max-width:720px){#mainchart #coverage:enabled{margin-left:auto;padding:3px 0}}
+#mainchart #coverage.lagging{color:#ffc17e}
+#mainchart #coverage:enabled:hover{text-decoration:underline;text-underline-offset:3px}
+#tb .quoteGap:not(:empty){display:block;color:#ffc17e;font:600 11px/1.35 var(--font);letter-spacing:0;margin-top:2px}
+#tb .quoteGap:empty{display:none}
+#graph #tip{left:0;top:4px;width:max-content;max-width:100%;overflow-wrap:anywhere}
+#graph #tip b{flex-shrink:0}
+@media(max-width:500px){#tb .quoteGap:not(:empty){font-size:10px}#graph #tip div{gap:6px}}
 #mainchart #track{accent-color:var(--selection)}
 #stockSheet{scroll-margin-top:calc(var(--guard-height,0px) + 8px)}
 /* Read across a row from evidence to price. */

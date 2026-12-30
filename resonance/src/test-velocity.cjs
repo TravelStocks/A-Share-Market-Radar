@@ -110,4 +110,27 @@ for(const clock of [Three,Ten,Model]){
  }
  assert.equal(scan({...samples,extra3:edges,recentEdges:[['09:30:10',10]]},clock,'09:30:12').events.length,0)
 }
+// A cached scan and a cold scan must agree even if the provider edits
+// old prices, adds an earlier same-cell tick or truncates the stream.
+{
+ const line=three([['09:30:03',10],['09:30:06',10],['09:30:09',10],['09:30:12',10.3]]);
+ const session={day:'2026-12-28',lines:{[row.code]:line}},sets=[[{...row,first:0,j:3}]];
+ let saved,snapshot;
+ function compare(at='09:30:15'){
+   const end=Three.index(at,true),market={end,latest:at};
+   const warm=Velocity.compile(sets,market,session,Three,new Map(),[],()=>null);
+   const cold=Velocity.scan(sets[0][0],line,Three,end,at,sets[0][0].first);
+   assert.deepEqual(warm.rates.get(row.code),cold.rates);
+   assert.deepEqual(structuredClone(warm.events).map(({inTheme,j,...e})=>e),structuredClone(cold.events));
+   if(!saved){saved=warm.rates.get(row.code);snapshot=JSON.stringify(saved)}
+   assert.equal(JSON.stringify(saved),snapshot,'previous display not mutated')
+ }
+ compare();line.frames3[5]=9.1;compare();
+ line.delays3[5]=2;compare();
+ line.extra3=[['09:30:10',9.45],['09:30:11',9.55]];compare();
+ line.recentEdges=[['09:30:10',9.44]];compare();
+ line.frames3[1]=10.52;compare();compare('09:30:06');compare();
+ sets[0][0].first=5;compare();sets[0][0].base=9.8;compare();
+ line.p={241:10.21};compare('15:00:00');compare('15:00:00')
+}
 console.log('Velocity 3s, legacy frames, cross-display reversals, thresholds, timing, session boundaries and tape passed.');

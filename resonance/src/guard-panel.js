@@ -135,7 +135,7 @@ const GuardPanel=(()=>{
    function heartbeat(){
      if(historical||!s||!compiled||!book&&!reviewMode)return;
      draw();
-     if(reviewMode&&seek==null){CyclePanel.draw();drawRelay();themes()}
+     if(reviewMode&&seek==null){CyclePanel.draw();drawRelay();themes();quoteCoverage()}
      spotlight.prune(RiskWatch.discard)
    }
    // Quote timestamps have second precision. Check at the exchange clock

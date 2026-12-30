@@ -105,7 +105,7 @@ const RiskRail=(()=>{
      newer.planLabel===e.planLabel&&newer.hot===e.hot&&newer.rank===e.rank&&newer.market===e.market&&
      !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&(threshold||signalValue(newer)===value);
    const inline=e.type==='watch'&&!value&&!source&&e.name?.length<=8;
-   return '<button data-record="'+id+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
+   return '<button data-record="'+(shown.length-1-id)+'" data-kind="'+esc(e.kind)+'" data-stock="'+(e.c||'')+
      '" data-risk="'+risk+'" title="'+esc(title)+'"'+(repeat?' class="riskRepeat"':inline?' class="riskTheme"':'')+'>'+
      '<span class="riskRow"><strong>'+esc(e.kind)+'</strong><b>'+esc(e.name)+'</b>'+
      '<span class="num '+sign(e.rate??e.change??e.d)+'">'+esc(value)+'</span></span>'+
@@ -129,13 +129,13 @@ const RiskRail=(()=>{
    const reset=scrolled&&(next!==view||count<shown.length);
    shown=count?entries.slice(offset):[];
    $('riskCount').textContent=count+' 条';
-   set('riskList',shown.map(item).join('')||'<div class="riskEmpty">截至 '+timeLabel(top)+' 暂无负面信号</div>');
+   setLog('riskList',shown.map(item),'<div class="riskEmpty">截至 '+timeLabel(top)+' 暂无负面信号</div>');
    if(reset){list.scrollTop=0;scrolled=false}
    lastCount=count;view=next
  }
  function select(d){
    if(d.channel){channel=d.channel;draw();return}
-   const e=shown[+d.record];
+   const e=shown[shown.length-1-Number(d.record)];
    if(!e)return;
    if(group(e)==='plan'&&!reviewMode)switchView(true);
    if(e.market&&theme!=='全市场')choose('全市场');

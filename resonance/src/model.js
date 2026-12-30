@@ -130,6 +130,10 @@ function observedAt(r,i,t){
 }
 const clock=()=>{const d=new Date(QuoteClock.now()+28800000),s=d.toISOString(),time=s.slice(11,19),hm=time.slice(0,5);
  return {day:s.slice(0,10),time,hm,active:d.getUTCDay()%6!==0&&((hm>='09:25'&&hm<='11:31')||(hm>='12:59'&&hm<='15:03'))}}
+// A live frame array usually appends one price per poll. Reuse only
+// the immutable raw print, never its computed status or grid validity.
+// A changed second or price replaces that slot without mutating history.
+const rawFrames=new WeakMap();
 function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[]){
  const minuteStamp=seconds(s.stamp||'09:30');
  const latest=fine&&s.asof>minuteStamp?s.asof:minuteStamp;
@@ -137,6 +141,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
  const byCode=new Map(),groups=new Map(),memberships=new Map(),events=[],end=index(latest,fine);
  const eventIndex=t=>fine?index(t,true):Math.min(index(t,true),t?.slice(0,5)===times[end]?end:last);
  const tape=fine&&archive?.day===s.day?archive.stocks:null;
+ const sourceEnd=fine?[Ten.index(latest,true),Three.index(latest,true)]:null;
  function series(code,name,L){
    const p=Array(N).fill(null),raw=[],quality=new Uint8Array(N),bucket=new Int32Array(N);
    let extra;
@@ -152,11 +157,17 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      extra.set(i,cell)
    }
    // 1 minute source, 2 live or trade observation, 3 last known price, 4 dated trade tape.
-   function sample(time,price,qualityCode,source,snapshot=false,x=toSec(time)){
+   function sample(time,price,qualityCode,source,snapshot=false,x=toSec(time),saved,slot){
      if(!(price>0))return;
      const i=fine?indexSec(x,true):eventIndex(time);
      if(i<0||i>end||fine&&x>cutoff)return;
-     raw.push({i,time,price,source,sec:x});
+     const prior=saved?.[slot];
+     if(prior&&prior.sec===x&&prior.price===price&&prior.source===source)raw.push(prior);
+     else{
+       const print={i,time,price,source,sec:x};
+       if(saved)saved[slot]=print;
+       raw.push(print)
+     }
      const old=bucket[i];
      if(step===3&&quality[i]>=2&&qualityCode>=2&&old!==x&&Math.abs(old-x)<3)
        remember(i,Math.min(old,x),old<x?p[i]:price,snapshot);
@@ -184,12 +195,15 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        // using the actual quote second, never the latest display interval.
        for(const [source,frames,delays] of [[Ten,L.frames,L.delays],[Three,L.frames3,L.delays3]]){
          if(!frames)continue;
-         const n=Math.min(source.index(latest,true),frames.length-1),label=source.step+' 秒采样';
+         const n=Math.min(sourceEnd[source===Ten?0:1],frames.length-1),label=source.step+' 秒采样';
+         let saved=rawFrames.get(frames);
+         if(!saved){saved=[];rawFrames.set(frames,saved)}
          for(let i=0;i<=n;i++){
            const price=frames[i];
            if(!(price>0))continue;
            const delay=delays?.[i]||0,x=source.at(i)-delay;
-           sample(delay?hms(x):source.times[i],price,2,label,false,x)
+           const time=delay?(saved[i]?.sec===x?saved[i].time:hms(x)):source.times[i];
+           sample(time,price,2,label,false,x,saved,i)
          }
        }
        for(const [t,v] of L.extra3||[]){
@@ -228,7 +242,9 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        }
      }
    }
-   return {code,name,p,quality,bucket,raw,extra,history:!!history,open:pct(L.open,L.base),v:p.map(x=>pct(x,L.base)),base:L.base}
+   const v=Array(N).fill(null);
+   if(L.base>0)for(let i=0;i<=end;i++)if(p[i]>0)v[i]=pct(p[i],L.base);
+   return {code,name,p,quality,bucket,raw,extra,history:!!history,open:pct(L.open,L.base),v,base:L.base}
  }
  // Review membership is explicit and fixed from the open. It is independent
  // of concept labels and of the first intraday touch of either price limit.
@@ -308,14 +324,13 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
    logs.get(e.c).push(e);
  }
  for(const [c,stock] of byCode){
-   const rows=memberships.get(c),L=s.lines[c]||{},points=[],{name,base}=stock;
+   const rows=memberships.get(c),L=s.lines[c]||{},points=stock.raw.slice(),{name,base}=stock;
    const entry=rows.filter(Boolean).sort((a,b)=>a.first-b.first||a.at.localeCompare(b.at))[0];
    const point=(time,price,source,extra={})=>{
      if(!time)return;
      const i=eventIndex(time);
      if(i>=0&&i<=end&&(!fine||toSec(time)<=cutoff))points.push({time,i,price,source,...extra})
    };
-   points.push(...stock.raw);
    if(!fine)for(const [time,price] of L.alertSamples||[])point(time,price,'实时采样');
    for(const j of [0,2]){
      const r=rows[j];if(!r)continue;
@@ -339,6 +354,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
    if(rows[2])for(const q of stock.raw)if(q.source!=='分钟价'&&q.source!=='开盘价'&&eq(q.price,rows[2].limit))
      floorQuotes.add(seconds(q.time));
    let zone=0;
+   const sides=rows[0]?(rows[2]?[0,2]:[0]):rows[2]?[2]:[];
    const state=[],breaks=[0,0,0],sealedAt=[];
    for(const x of points){
      const {time,i,source,price}=x,delta=pct(price,base);
@@ -348,9 +364,9 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
          !floorQuotes.has(seconds(time))&&source!=='实时采样';
        events.push({c,name,i,j,time,source,kind,change,type,...(indirect?{observedOnly:true}:{})})
      };
-     for(const j of [0,2]){
+     for(const j of sides){
        const r=rows[j];
-       if(!r||i<r.first||seconds(time)<seconds(r.at))continue;
+       if(i<r.first||seconds(time)<seconds(r.at))continue;
        const hit=x.j===j?x.hit:x.j==null&&price>0&&r.limit>0?eq(price,r.limit):null;
        if(hit==null||state[j]==null&&!hit)continue;
        // A timestamped final reseal can survive a break shorter than a sample.
@@ -377,27 +393,32 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
 }
 function visible(r,i,top){return r.first<=i||(!fine&&i===top&&i<last&&r.first===i+1&&r.at.slice(0,5)===times[i])}
 function breadth(rows,i,end){
- const k=back(i),values=[],changes=[],review=rows[0]?.j===3;
+ const k=back(i),review=rows[0]?.j===3;
+ let total=0,n=0,sum=0,c=0,a=0,b=0,min=Infinity,max=-Infinity;
  // A line may hold a price for drawing. A 5-minute pair cannot use that
  // hold as a new quote. Allow up to two live polls of clock skew.
  const usable=(r,t)=>!review||r.quality?.[t]!==3||at(t)-r.bucket[t]<=6;
  for(const r of rows){
    if(!visible(r,i,end)||!num(r.v[i]))continue;
-   values.push(r.v[i]);
-   if(k>=r.first&&num(r.v[k])&&usable(r,i)&&usable(r,k))changes.push(r.v[i]-r.v[k]);
+   total+=r.v[i];n++;
+   if(k>=r.first&&num(r.v[k])&&usable(r,i)&&usable(r,k)){
+     const delta=r.v[i]-r.v[k];
+     sum+=delta;c++;
+     if(delta>.0001)a++;else if(delta<-.0001)b++;
+     min=Math.min(min,delta);max=Math.max(max,delta)
+   }
  }
- const a=changes.filter(x=>x>.0001).length,b=changes.filter(x=>x<-.0001).length,
-   c=changes.length,d=mean(changes);
+ const d=c?sum/c:null;
  const insufficient=c<3||review&&c*2<rows.length;
  const dir=insufficient?0:a/c>=2/3&&d>=.5-1e-9?1:b/c>=2/3&&d<=-.5+1e-9?-1:0;
  // One leader and several tiny ticks are not yet a broad move.
  let dominant=false;
  if(review&&dir){
-   const extreme=dir>0?Math.max(...changes):Math.min(...changes);
+   const extreme=dir>0?max:min;
    dominant=dir*(d*c-extreme)/(c-1)<.2-1e-9
  }
  const flag=dominant?'':dir>0?'同步走强':dir<0?'同步回落':'';
- return {avg:mean(values),n:values.length,same:{a,b,c,d,dominant},flag,insufficient}
+ return {avg:n?total/n:null,n,same:{a,b,c,d,dominant},flag,insufficient}
 }
 function stat(rows,end){
  const avg=[],n=[],same=[],moves=[],events=[]; let state='',neutral=null;

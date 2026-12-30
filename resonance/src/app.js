@@ -36,7 +36,7 @@ document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.i
 // serializes all descendants and normalizes SVG and boolean attributes.
 // Editable controls stay separate. Seal expiry invalidates the table.
 const painted=new Map(),staticPanes=new Set([
- 'events','riskList','cards','themes','quickThemes','market','th','tb','hotSummary','hotLeaders','hotStocks',
+ 'cards','themes','quickThemes','market','th','hotSummary','hotLeaders','hotStocks',
  'hotLog','plans','holdings','guardPins','cycleBar','phaseState','pathStrip','pathPanel','limitScope'
 ]);
 function invalidatePane(id){painted.delete(id)}
@@ -47,6 +47,25 @@ function set(id,html){
    if(before?.el===el&&before.html===html)return;
    el.innerHTML=html;painted.set(id,{el,html})
  }else if(el.innerHTML!==html)el.innerHTML=html
+}
+// Newest first. Number buttons from the oldest end, so a new arrival
+// does not renumber every older row. Compare complete markup to catch
+// same-size corrections and changed neighbours. Keep the scroll anchor.
+const logMarkup=new Map();
+function setLog(id,rows,empty){
+ const list=$(id),prev=logMarkup.get(id)||[];
+ if(!rows.length){
+   if(prev.length||list.innerHTML!==empty)list.innerHTML=empty
+ }else{
+   let keep=0;
+   while(keep<prev.length&&keep<rows.length&&prev[prev.length-1-keep]===rows[rows.length-1-keep])keep++;
+   if(!keep||list.childElementCount!==prev.length)list.innerHTML=rows.join('');
+   else{
+     for(let n=prev.length-keep;n>0;n--)list.firstElementChild.remove();
+     if(rows.length>keep)list.insertAdjacentHTML('afterbegin',rows.slice(0,rows.length-keep).join(''))
+   }
+ }
+ logMarkup.set(id,rows)
 }
 // Break averages when too few names still have prices between minute
 // closes. The board pools grow intraday: use only members already admitted.
@@ -505,7 +524,11 @@ function render(){
  const wasSealed=r=>!!compiled.memberships.get(r.code)?.[1];
  const lines=[...unique.values()].sort((a,b)=>Number(wasSealed(a))-Number(wasSealed(b)));
  $('pin').hidden=!focus;$('pin').textContent=focus?focus.name+' ×':'';
- $('coverage').textContent=reviewMode?'题材报价 '+stats[3].n[top]+'/'+groups[3].length+' 只':(lines.length?lines.length+' 条个股线 · ':'')+on.filter((a,j)=>a&&groups[j].length).length+' 条等权线';
+ if(!reviewMode){
+   const label=$('coverage');
+   label.disabled=true;label.classList.remove('lagging');label.title='';
+   label.textContent=(lines.length?lines.length+' 条个股线 · ':'')+on.filter((a,j)=>a&&groups[j].length).length+' 条等权线'
+ }
  buttons('mode','mode',mode);
  const axis=Trend.session(timeline,top,timeLabel(top));
  const start=zoomTime?Math.max(0,back(axis.end,15)):0;
@@ -531,6 +554,30 @@ function render(){
  renderTable(groups);Trend.refresh();renderEvents(groups);RiskRail.draw()
 }
 
+// Drawing coverage includes carried prices. The live indicator uses
+// the guard's independent clock, including when the whole feed stops.
+function quoteCoverage(){
+ if(!reviewMode||!cache)return;
+ const el=$('coverage'),stocks=cache.sets[3],n=stocks.length;
+ const status=!historical&&seek==null&&RiskReport.status;
+ const rows=status&&stocks.map(r=>status.get(r.code));
+ const live=rows&&n&&rows.every(r=>r?.age!=null);
+ const late=live?rows.filter(r=>!r.usable):[];
+ const lost=late.filter(r=>r.delayed).length;
+ const summary=lost?lost+' 停更':late.some(r=>r.overdue)?late.length+' 待核':late.length?'同步中':'';
+ const label=live?'实时 '+(n-late.length)+'/'+n+(summary?' · '+summary:'')+' ↗':
+   '题材报价 '+cache.stats[3].n[top]+'/'+n+' 只';
+ el.disabled=!live;
+ el.classList.toggle('lagging',late.some(r=>r.overdue));
+ if(el.textContent!==label)el.textContent=label;
+ el.title=live?['近 5 秒有报价的成分股 · 点击核查行情',...late.map(r=>r.name+' '+r.why)].join('\n'):'当前时点有价格的成分股，含可沿用的价格';
+ if(!status)return;
+ for(const cell of $('tb').querySelectorAll('.quoteGap')){
+   const r=live&&status.get(cell.dataset.quote);
+   const text=!r||!r.overdue?'':r.age===Infinity?'待报价':(r.delayed?'停更 ':'延迟 ')+r.age+'秒';
+   if(cell.textContent!==text)cell.textContent=text
+ }
+}
 function rowAt(source){
  // Resolve the current status by code across tabs. A past touch alone cannot pin a stock.
  const [up,,down]=compiled.memberships.get(source.code);
@@ -605,6 +652,30 @@ function compareRows(a,b){
  }
  return a.code.localeCompare(b.code)
 }
+// Keep stock labels, role badges and other unchanged cells mounted
+// between ticks. Rebuild on membership, sort or schema changes. The
+// seal expiry timer invalidates this snapshot via invalidatePane('tb').
+function paintRows(rows,width){
+ const el=$('tb'),prev=painted.get('tb');
+ const markup=r=>'<tr data-code="'+r.code+'" class="'+r.cls+'" title="'+esc(r.title)+'">'+
+   r.identity+r.cells.join('')+'</tr>';
+ const stable=rows.length&&prev?.el===el&&prev.width===width&&prev.rows.length===rows.length&&
+   rows.every((r,i)=>r.code===prev.rows[i].code&&r.cells.length===prev.rows[i].cells.length);
+ if(!stable){
+   el.innerHTML=rows.map(markup).join('')||'<tr><td colspan="'+width+'"><div class="empty">该时点没有'+
+     ['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>'
+ }else{
+   rows.forEach((r,i)=>{
+     const before=prev.rows[i],row=el.rows[i];
+     if(before.identity!==r.identity){row.outerHTML=markup(r);return}
+     if(before.cls!==r.cls)row.className=r.cls;
+     if(before.title!==r.title)row.title=r.title;
+     const offset=width-r.cells.length;
+     for(let k=0;k<r.cells.length;k++)if(before.cells[k]!==r.cells[k])row.cells[offset+k].outerHTML=r.cells[k]
+   })
+ }
+ painted.set('tb',{el,width,rows})
+}
 function renderTable(groups){
  buttons('tabs','tab',tab);
  const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide trendCell'],['latest',tab===1?'当前溢价':'涨跌幅','latest-col'],['open',tab===1?'开盘溢价':'开盘','open-col'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
@@ -635,10 +706,21 @@ function renderTable(groups){
  const rateCell=r=>'<td class="rates"><div>'+
    speedCell(r.rates?.fast,Velocity.short,r.rates?.t)+speedCell(r.rates?.minute,Velocity.long,r.rates?.t)+'</div></td>';
  const bookTime=SealBook.cutoff();
- set('tb',tableRows.map(r=>'<tr data-code="'+r.code+'" class="'+(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':'')+'" title="'+esc(r.tags.join(' · '))+'&#10;'+quality(r)+' · 点击高亮分时">'+identityCells(r)+
- '<td class="sidehide trendCell">'+trend(r)+'</td>'+cell(r.latest,'latest-col',pct(r.latest)+SealBook.chip(r,bookTime))+cell(r.open,'open-col')+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
- (tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice):'<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline.step<60?8:5)||'—'))+'</td></tr>').join('')||'<tr><td colspan="'+cols.length+'"><div class="empty">该时点没有'+['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>')
- SealBook.refresh(bookTime)
+ const lag=reviewMode&&!historical&&seek==null;
+ const rows=tableRows.map(r=>{
+   const label=lag?'<small class="quoteGap" data-quote="'+r.code+'"></small>':'';
+   const cells=['<td class="sidehide trendCell">'+trend(r)+'</td>',
+     cell(r.latest,'latest-col',pct(r.latest)+SealBook.chip(r,bookTime)+label),
+     cell(r.open,'open-col'),rateCell(r)];
+   if(!fastView)cells.push(cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])));
+   cells.push(tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice)+'</td>':
+     '<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline.step<60?8:5)||'—')+'</td>');
+   return {code:r.code,identity:identityCells(r),cells,
+     cls:(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':''),
+     title:r.tags.join(' · ')+'\n'+quality(r)+' · 点击高亮分时'}
+ });
+ paintRows(rows,cols.length);
+ SealBook.refresh(bookTime);quoteCoverage()
 }
 let eventSource,eventScope;
 function renderEvents(groups){
@@ -698,7 +780,8 @@ function renderEvents(groups){
    allEvents.length&&allEvents.every((e,i)=>previous[i]===e);
  eventSource=cache;eventScope=scope;
  if(unchanged)return;
- set('events',allEvents.map((e,i)=>{
+ setLog('events',allEvents.map((e,position)=>{
+   const i=allEvents.length-1-position;
    const {tone:cls,rank,risk}=signalStyle(e.kind);
    const marker=risk?icon(risk==='break'||risk==='critical'?'warning':risk,15):'';
    const change=e.type==='watch'?signalValue(e):e.type==='cycle'?e.rule:num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
@@ -721,7 +804,7 @@ function renderEvents(groups){
      'class="evt '+(e.type||'signal')+' tone-'+cls+(rank===3?' major':'')+'" title="'+esc(title)+'">'+
      '<time>'+esc(e.time)+'</time><span class="badge '+cls+'">'+marker+esc(e.kind)+'</span><span class="ename">'+esc(e.name)+'</span>'+
      '<span class="num '+sign(e.change??e.d)+'">'+change+'</span><i>'+icon('right',14)+'</i></button>'
- }).join('')||'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
+ }),'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
 }
 function choose(k){
  // putQuotes writes the live session before the scheduled rebuild. Keep
@@ -908,7 +991,7 @@ document.addEventListener('click',e=>{
  if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('graph').scrollIntoView({block:'center'});return}
  if(d.event!=null){
-   const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
+   const r=allEvents[allEvents.length-1-Number(d.event)],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
    scope=oldScope;pin=r.c||r.focus||'';tab=ALL;
    if(!r.hot&&(!reviewMode||mode!==4))on[r.c?r.j:signalLayer(r)]=true;
    resetTableSort();
@@ -937,7 +1020,25 @@ document.addEventListener('click',e=>{
 $('scrim').onclick=()=>rail(false);
 $('filter').oninput=e=>{query=e.target.value.trim();themes();$('themes').scrollTop=0};
 $('filter').onkeydown=e=>{if(e.key==='Enter'){const b=$('themes').querySelector('button');if(b)choose(b.dataset.theme)}};
-$('track').oninput=e=>jump(+e.target.value);
+// Dragging may emit several inputs before the monitor can repaint.
+ // Keep the final target, never skip a timed replay step or key press.
+const slider=$('track');
+let dragging=false,dragFrame=0,dragSlot;
+function finishDrag(){
+ if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0;jump(dragSlot)}
+ dragging=false
+}
+slider.addEventListener('pointerdown',()=>{dragging=true;stop()});
+slider.oninput=e=>{
+ const i=Number(e.target.value);
+ if(!dragging){jump(i);return}
+ dragSlot=i;
+ if(!dragFrame)dragFrame=requestAnimationFrame(()=>{dragFrame=0;jump(dragSlot)})
+};
+slider.addEventListener('change',finishDrag);
+slider.addEventListener('blur',finishDrag);
+document.addEventListener('pointerup',finishDrag);
+document.addEventListener('pointercancel',finishDrag);
 document.addEventListener('keydown',e=>{
  if(document.querySelector('dialog[open]')||!s)return;
  if(e.key==='/'&&e.target!==$('filter')){e.preventDefault();if(document.body.classList.contains('big'))expand();rail(true)}

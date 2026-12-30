@@ -421,23 +421,33 @@
     }
     return true
   }
+  function supplements(day,current,onSeals){
+    const downReq=day===current?floorPool(day).then(packet=>{
+      if(packet&&packet.day===today())onSeals?.(packet);
+      return packet?.rows||null
+    }):soft(east('DT',day));
+    const tagReq=downReq.then(dt=>dt?soft(labels([...dt.keys()],day)):null);
+    return Promise.all([soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,
+      summaryFile('pmlive',day),exchangeTime(day)>='09:25:00'?summaryFile('jjlive_dlimit',day,true):null])
+  }
   async function pools(onSeals) {
     const plates=soft(read('https://api.duanxianxia.com/vendor/stockdata/platelive_1.json',3800));
-    const live=await soft(read(shortRoot+'ztlive_all.json'));
+    const board=soft(read(shortRoot+'ztlive_all.json'));
+    // Once dailyBoard requires today's date, a slow upper-limit feed
+    // must not hold up independent floor evidence. Before the open and
+    // on weekends, resolve the actual session first as before.
+    const start=today();
+    const early=new Date(start).getUTCDay()%6!==0&&exchangeTime(start)>='09:25:00'
+      ?supplements(start,start,onSeals):null;
+    const live=await board;
     const current=today(),weekday=new Date(current).getUTCDay()%6!==0;
     const hm=exchangeTime(current).slice(0,5);
     const ok=dailyBoard(live,current,weekday,hm);
     const day=ok?live.date:current, warnings=[];
     if(!ok)warnings.push('短线侠触板明细暂缺，暂用东财同日股池');
     dayKey(day);
-    const downReq=day===current?floorPool(day).then(packet=>{
-      if(packet)onSeals?.(packet);
-      return packet?.rows||null
-    }):soft(east('DT',day));
-    const tagReq=downReq.then(dt=>dt?soft(labels([...dt.keys()],day)):null);
-    const [zt,zb,dt,tags,plate,pm,bid]=await Promise.all([
-      soft(east('ZT',day)),soft(east('ZB',day)),downReq,tagReq,plates,summaryFile('pmlive',day),
-      exchangeTime(day)>='09:25:00'?summaryFile('jjlive_dlimit',day,true):null]);
+    const [[zt,zb,dt,tags,pm,bid],plate]=await Promise.all([
+      early&&start===day&&current===start?early:supplements(day,current,onSeals),plates]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
     const stamp=plateStamp(plate,day),until=exchangeTime(day);
     const counts=marketCounts(pm,day,until),auctionDown=openingLimits(bid,day,until);
