@@ -1110,31 +1110,31 @@ body.big #graph{scroll-margin-top:calc(var(--guard-height,0px) + 84px)}
  .cycleEvidence,.cycleFields{grid-template-columns:1fr;gap:7px}
  .cycleBody,.cycleBody select{font-size:12px}
 }
-#relay:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:30px;padding:4px 8px;margin:5px 16px 0;background:transparent;border-left:2px solid transparent;border-radius:3px;font-size:12px;color:#bdcee0}
-#relay[data-side="neg"]{background:#11322f;border-color:#54e5b6;color:#5decbe}
-#relay[data-side="pos"]{background:#2b202c;border-color:#e87984;color:#ff8b92}
-#relay b,#relay div,#relay button{display:flex;align-items:center;gap:6px}
-#relay div{flex-wrap:wrap}
-#relay div:empty{display:none}
-#relay b{font-size:13px}#relay[data-side=""] b{color:var(--muted)}
-#relay button{color:var(--fg);font-weight:600;padding:2px 5px;border-radius:3px}
-#relay button:is(:hover,[aria-pressed=true]){background:#35455a}
-#relay em{font:600 13px var(--mono);color:var(--sub)}
-#relay[data-side="neg"] em{color:#5decbe}
-#relay[data-side="pos"] em{color:#ff8b92}
-#relay small{margin-left:auto;font-size:12px;color:#b4c4d6}
+#relayMove:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:30px;padding:4px 8px;margin:5px 16px 0;background:transparent;border-left:2px solid transparent;border-radius:3px;font-size:12px;color:#bdcee0}
+#relayMove[data-side="neg"]{background:#11322f;border-color:#54e5b6;color:#5decbe}
+#relayMove[data-side="pos"]{background:#2b202c;border-color:#e87984;color:#ff8b92}
+#relayMove b,#relayMove div,#relayMove button{display:flex;align-items:center;gap:6px}
+#relayMove div{flex-wrap:wrap}
+#relayMove div:empty{display:none}
+#relayMove b{font-size:13px}#relayMove[data-side=""] b{color:var(--muted)}
+#relayMove button{color:var(--fg);font-weight:600;padding:2px 5px;border-radius:3px}
+#relayMove button:is(:hover,[aria-pressed=true]){background:#35455a}
+#relayMove em{font:600 13px var(--mono);color:var(--sub)}
+#relayMove[data-side="neg"] em{color:#5decbe}
+#relayMove[data-side="pos"] em{color:#ff8b92}
+#relayMove small{margin-left:auto;font-size:12px;color:#b4c4d6}
 .relayArrow{font:17px/1 var(--mono)}
 .ladderDetail .pulsing{background:#0b1621;padding:1px 4px;border-radius:3px;font-weight:700}
 @container chartPane (max-width:830px){
- #relay:not([hidden]){margin:7px 10px 0;gap:4px 7px;padding:4px 7px}
- #relay div{gap:3px}
- #relay small{font-size:11px}
- #relay button{padding-inline:2px}
+ #relayMove:not([hidden]){margin:7px 10px 0;gap:4px 7px;padding:4px 7px}
+ #relayMove div{gap:3px}
+ #relayMove small{font-size:11px}
+ #relayMove button{padding-inline:2px}
 }
 @container chartPane (max-width:480px){
- #relay[data-side]:not([data-side=""]) div{order:2;width:100%}
- #relay b,#relay em{font-size:12px}
- #relay .relayArrow{display:none}
+ #relayMove[data-side]:not([data-side=""]) div{order:2;width:100%}
+ #relayMove b,#relayMove em{font-size:12px}
+ #relayMove .relayArrow{display:none}
 }
 body.big .chartWorkspace{flex:1 0 auto}
 #riskRail{display:flex;flex-direction:column;min-width:0;border-left:1px solid #2a3949;background:#101923;container:riskRail / inline-size}
@@ -1273,7 +1273,7 @@ body.big .chartWorkspace{flex:1 0 auto}
  #plans{padding-block:4px}
  .graphhead{min-height:44px}
  .chartPane .cards .card{padding-block:4px}
- .chartPane #relay:not([hidden]){min-height:25px;padding-block:2px;margin-top:4px}
+ .chartPane #relayMove:not([hidden]){min-height:25px;padding-block:2px;margin-top:4px}
  .chartPane .subbar{min-height:26px;padding-block:3px}
 }
 @media(min-width:961px) and (max-height:850px){
@@ -1693,4 +1693,79 @@ button:focus-visible .stockRank{color:#fff}
  .watching .members .rankCell{max-width:54px}
  .watching .members .stockRank{padding-inline:2px;max-width:48px}
  .watching .members .rankCell small{max-width:4.8em}
+}
+
+/* Keep the comparison controls present even while the relay is alerting. */
+#observeBar,#observeBar>b,#observeList,.observeTools,.obsItem,.obsItem button,#observeAdd,#observePending,#observePending button{display:flex;align-items:center}
+#observeBar{gap:6px 10px;flex-wrap:wrap;margin:7px 16px 3px;min-width:0;color:var(--sub);font-size:12px}
+#observeBar>b{gap:5px;font-size:13px;white-space:nowrap}
+#observeBar>b i{display:flex;color:var(--teal)}
+#observeList{flex-wrap:wrap;gap:5px;min-width:0;max-width:100%;max-height:144px;overflow-y:auto;overscroll-behavior:contain}
+@container chartPane (min-width:701px){
+ #observeBar{flex-wrap:nowrap}
+ #observeList{flex:1}
+ .observeTools{order:2;margin-left:auto}
+ #observeTip{white-space:nowrap}
+}
+#observeList:empty{display:none}
+.obsItem{border:1px solid #2a3b4c;border-radius:5px;background:#101e2c;max-width:100%;overflow:hidden}
+.obsItem button{padding:5px 7px;min-height:26px;font-size:12px;gap:5px;font-weight:600;color:#d4e2f0}
+.obsItem [data-observe] i{width:7px;height:7px;border-radius:50%;background:var(--obs);opacity:.72}
+.obsItem button:hover,.observeTools button:hover{background:#233548}
+.obsItem:has([aria-pressed=true]){border-color:var(--obs);background:color-mix(in srgb,var(--obs) 10%,#101e2c)}
+.obsItem [aria-pressed=true]{color:var(--obs)}
+.obsItem [aria-pressed=true] i{border-radius:2px;height:3px;width:10px;opacity:1}
+.obsItem em{font-style:normal;font-size:12px}
+.obsItem [data-unobserve]{padding-inline:5px;color:var(--sub);border-left:1px solid #304153}
+.obsItem [data-unobserve]:hover{background:#3c2731;color:var(--red)}
+.obsItem button:focus-visible{outline-offset:-2px}
+.observeTools{gap:3px}
+.observeTools button{padding:4px 6px;color:var(--sub);border-radius:5px;font-size:12px;min-height:27px}
+#observeAdd{color:var(--teal);gap:3px;background:#103033;border:1px solid #235054;padding-inline:8px}
+#observeAdd:hover{background:#174448}
+#observeAdd span{font-size:15px;line-height:1}
+#observeTip{color:var(--muted);font-size:12px;margin-left:auto}
+#observeDialog{width:min(460px,94vw);max-height:min(670px,90dvh);overflow:hidden}
+#observeDialog[open]{display:flex;flex-direction:column}
+#observeDialog .head{flex:none}
+#observeDialog h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#observeDialog p,#observeDialog h3{font-size:12px;color:var(--sub);line-height:1.6;margin:9px 0}
+#observeDialog h3{color:var(--muted)}
+#observePending{gap:6px;flex-wrap:wrap}
+#observePending button{color:var(--teal);background:#153339;border-radius:4px;padding:5px 8px;font-size:12px;gap:5px}
+#observeResults>button{display:grid;width:100%;grid-template-columns:minmax(0,1fr) 70px 58px 60px;align-items:center;text-align:left;padding:9px 8px;border-top:1px solid #243346;font-size:13px;min-height:40px}
+#observeResults>button:not(:disabled):hover{background:#192c3b}
+#observeResults>button[aria-pressed=true]{background:#133033}
+#observeResults b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#observeResults small,#observeResults span{color:var(--muted);font-size:12px}
+#observeResults em{text-align:right;color:var(--teal);font-style:normal;font-size:12px}
+#observeDone{padding:8px 16px;color:#082421;font-size:13px;border-radius:6px;background:var(--teal);font-weight:650}
+@container chartPane (max-width:850px){
+ #observeBar{margin:5px 10px;gap:5px 7px}
+ .obsItem button{padding-inline:5px}
+ #observeTip{font-size:11px}
+}
+@container chartPane (max-width:700px){
+ #observeBar{column-gap:6px}
+ #observeList{order:3;width:100%}
+ .observeTools{margin-left:auto}
+ #observeTip{display:none}
+ .obsItem button{min-height:30px}
+ .obsItem [data-unobserve]{padding-inline:7px}
+}
+@container chartPane (max-width:460px){
+ #observeList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .obsItem [data-observe]{flex:1;min-width:0;padding-inline:4px;gap:3px}
+ .obsItem [data-observe] em{margin-left:auto}
+ .obsItem [data-unobserve]{padding-inline:5px}
+ .obsItem [data-observe] i{flex:none}
+}
+@container chartPane (max-width:350px){
+ .obsItem button,.obsItem em{font-size:11px}
+ .obsItem [data-unobserve]{padding-inline:3px}
+ .obsItem [aria-pressed=true] i{width:6px}
+}
+@media(max-width:400px){
+ #observeDialog .watchBody{padding:10px}
+ #observeResults>button{grid-template-columns:minmax(0,1fr) 57px 43px 48px;padding:8px 3px}
 }

@@ -182,14 +182,14 @@ const Watch = (()=>{
    }
  }
  async function sync(force=false){
-   if(archiveDay)return;
+   if(archiveDay||$('observeDialog').open)return;
    if(!reviewMode&&(historical||!Model.clock().active)||busy||$('watchEditor').open||!force&&Date.now()-checked<900000)return;
    busy=true;checked=Date.now();status('同步中');
    try{
      const next=await ReviewSource.latest();
      if(archiveDay){busy=false;checked=0;return}
      if(next.day<source.day)throw Error('复盘目录尚未更新');
-     if($('watchEditor').open){
+     if($('watchEditor').open||$('observeDialog').open){
        checked=0;busy=false;status('等待同步');return
      }
      const changed=JSON.stringify(next)!==JSON.stringify(source);
@@ -244,6 +244,24 @@ const Watch = (()=>{
    set('themes',rows.join('')||'<div class="empty">暂无匹配题材</div>');
    $('numTheme').textContent=shown+' 个题材 · 去重 '+codes.size+' 只'
  }
+ function stockCatalog(){
+   const catalog=new Map(Object.entries(STOCK_NAMES));
+   for(const r of [...BUNDLED.up,...BUNDLED.down,...BUNDLED.yest,...s.up,...s.down,...s.yest,
+     ...source.groups.flatMap(g=>g.stocks),...groups().flatMap(g=>g.stocks)])catalog.set(r.code,r.name);
+   return catalog
+ }
+ async function lookup(catalog,query,checking){
+   const q=key(query);
+   if(!q)return [];
+   const list=[...catalog].filter(([c,name])=>c.includes(q)||key(name).includes(q))
+     .map(([code,name])=>({code,name})).sort((a,b)=>Number(b.code===q||key(b.name)===q)-Number(a.code===q||key(a.name)===q)).slice(0,16);
+   if(!list.length&&/^(?:00[0-3]|30[0-2]|60[0135]|68[89]|92\d|[48]\d\d)\d{3}$/.test(q)){
+     checking();
+     const quote=await Feeds.quotes([q],s.day).catch(()=>null);
+     if(quote?.[q]?.name)list.push({code:q,name:quote[q].name})
+   }
+   return list
+ }
  function init(){
    const dialog=$('watchEditor'),input=$('stockQuery');
    let catalog,results=[],ticket=0;
@@ -268,14 +286,8 @@ const Watch = (()=>{
      const q=key(input.value),id=++ticket;
      results=[];set('stockResults','');
      if(!q)return;
-     results=[...catalog].filter(([c,name])=>c.includes(q)||key(name).includes(q))
-       .map(([code,name])=>({code,name})).sort((a,b)=>Number(key(b.name)===q)-Number(key(a.name)===q)).slice(0,10);
-     if(!results.length&&/^(?:00[0-3]|30[0-2]|60[0135]|68[89]|92\d|[48]\d\d)\d{3}$/.test(q)){
-       set('stockResults','<p>正在核对代码…</p>');
-       const quote=await Feeds.quotes([q],s.day).catch(()=>null);
-       if(id!==ticket)return;
-       if(quote?.[q]?.name)results=[{code:q,name:quote[q].name}]
-     }
+     results=await lookup(catalog,q,()=>set('stockResults','<p>正在核对代码…</p>'));
+     if(id!==ticket)return;
      if(results.length&&!results.some(eligible)||/^(30|68)\d{4}$/.test(q)){
        results=[];set('stockResults','<p>复盘题材已排除创业板、科创板个股。</p>');return
      }
@@ -284,9 +296,7 @@ const Watch = (()=>{
      set('stockResults',results.map(r=>have.has(r.code)?row(r,'','已在组内',''):row(r,'add','添加','')).join('')||'<p>未找到匹配股票，请核对名称或输入完整代码。</p>')
    }
    $('manage').onclick=()=>{
-     stop();catalog=new Map(Object.entries(STOCK_NAMES));
-     for(const r of [...BUNDLED.up,...BUNDLED.down,...BUNDLED.yest,...s.up,...s.down,...s.yest,
-       ...source.groups.flatMap(g=>g.stocks),...groups().flatMap(g=>g.stocks)])catalog.set(r.code,r.name);
+     stop();catalog=stockCatalog();
      input.value='';search();draw();
      $('editStatus').textContent=archiveDay?'演练改动仅用于本日回放，不影响实时名单。':'改动仅保存在本浏览器，同名题材下次同步时保留。';
      dialog.showModal();input.focus()
@@ -329,7 +339,7 @@ const Watch = (()=>{
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
- return {init,groups,plans,holdings,stage,originalStage,policy,planRole,excluded:title=>changes(title).hide,railRows,sync,useArchive,get day(){return source.day},
+ return {init,groups,plans,holdings,stockCatalog,lookup,eligible,stage,originalStage,policy,planRole,excluded:title=>changes(title).hide,railRows,sync,useArchive,get day(){return source.day},
    get holdingDay(){return source.holdingDay||''},
    get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();

@@ -74,19 +74,24 @@ function graphView(goto){
   function dot(x,y,color,r=3){
     g.beginPath();g.fillStyle=color;g.arc(x,y,r,0,Math.PI*2);g.fill();g.strokeStyle='#0c1621';g.lineWidth=1.15;g.stroke();
   }
+  const compared=S.lines.filter(r=>r.compared),highlight=S.pin||compared.length;
   for(const r of S.lines){
-    if(r.code===S.pin)continue;
-    const opacity=S.pin ? .15:S.lines.length>40?.19:S.lines.length>12?.38:.68;
+    if(r.code===S.pin||r.compared)continue;
+    const opacity=highlight ? .15:S.lines.length>40?.19:S.lines.length>12?.38:.68;
     curve(r.v,r.color,1.2,opacity);
-    if(n===0&&num(r.v[0])&&!S.pin)dot(X(0),Y(r.v[0]),r.color,2.6);
-    if(S.lines.length<20&&r.j!==1&&num(r.v[r.first])&&r.first>=start&&r.first<=n&&!S.pin)dot(X(r.first),Y(r.v[r.first]),r.color,2.8)
+    if(n===0&&num(r.v[0])&&!highlight)dot(X(0),Y(r.v[0]),r.color,2.6);
+    if(S.lines.length<20&&r.j!==1&&num(r.v[r.first])&&r.first>=start&&r.first<=n&&!highlight)dot(X(r.first),Y(r.v[r.first]),r.color,2.8)
   }
   const tags=[];
   for(const j of [2,0,1,3]){
     if(!S.on[j])continue;
     const a=S.stats[j].curve||S.stats[j].avg,col=tones[j];
-    curve(a,'#0d1722',3.8,.8);curve(a,col,2,S.pin ? .66:1);
+    curve(a,'#0d1722',3.8,.8);curve(a,col,2,highlight ? .56:1);
     if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
+  }
+  for(const r of compared){
+    curve(r.v,'#0c1621',4,.78);curve(r.v,r.color,r.code===S.pin?3:2.2);
+    if(num(r.v[n]))dot(X(n),Y(r.v[n]),r.color,r.code===S.pin?5:3.7)
   }
   for(const e of S.signals){
     if(e.i>n||e.i<start)continue;
@@ -101,7 +106,7 @@ function graphView(goto){
     g.strokeStyle='#101924';g.lineWidth=1;g.stroke()
   }
   const focus=S.lines.find(r=>r.code===S.pin);
-  if(focus){
+  if(focus&&!focus.compared){
     curve(focus.v,'#111b27',4.4);curve(focus.v,'#ffe293',2.3);
     if(num(focus.v[n]))tags.push({y:Y(focus.v[n]),color:'#ffe293',value:focus.v[n]})
   }
@@ -138,9 +143,10 @@ function graphView(goto){
     const value=(s.curve||s.avg)[i];
     mark(value,tones[j]);html+='<div style="color:'+tones[j]+'"><span>'+(globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j])+' · '+s.n[i]+'</span><b class="num">'+(s.curve&&!num(value)&&s.n[i]?'样本不足':pct(value))+'</b></div>'
   });
-  const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>(a.code===S.pin?-1:b.code===S.pin?1:Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y)));
-  stocks.slice(0,w<550?3:6).forEach((r,k)=>{
-    if(!k)mark(r.v[i],r.color);
+  const rank=r=>r.code===S.pin?0:r.compared?1:2;
+  const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>rank(a)-rank(b)||Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y));
+  stocks.slice(0,w<550?4:6).forEach((r,k)=>{
+    if(!k||r.compared)mark(r.v[i],r.color);
     const asof=timeline.step<60&&r.quality[i]===3?' · 沿用 '+timeline.hms(r.bucket[i]):'';
     html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
   });

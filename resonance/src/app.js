@@ -154,7 +154,13 @@ function refreshWatched(){
  // switching to a market chart. Its stocks never enter the market averages.
  const groups=watchGroups||(!historical&&planStocks.length?Watch.groups():[]);
  stream.urgent(FastRisk.configure(groups,planStocks,HotCore.watch()));
- stream.watch([...HotCore.watch(),...groups.flatMap(g=>g.stocks),...planStocks])
+ subscribeQuotes(groups)
+}
+function subscribeQuotes(groups=watchGroups||[]){
+ const roster=[...HotCore.watch(),...groups.flatMap(g=>g.stocks),...planStocks];
+ const seen=new Set(roster.map(r=>r.code));
+ for(const row of Observe.subscriptions())if(!seen.has(row.code)){seen.add(row.code);roster.push(row)}
+ stream.watch(roster)
 }
 function switchView(review,init=false){
  if(!init&&reviewMode===review)return;
@@ -380,39 +386,29 @@ function calculate(){
 }
 function boardCounts(rows){return rows.reduce((a,r)=>{const hit=atLimit(r,top,max);if(hit===true)a[0]++;else if(hit===false)a[1]++;else a[2]++;return a},[0,0,0])}
 function drawRelay(){
- const bar=$('relay');
- bar.hidden=!reviewMode;
- if(!reviewMode)return;
- const group=flows.groups.get(theme),state=flows.state(theme,top);
+ $('relay').hidden=!reviewMode;
+ if(!reviewMode)return new Map();
+ const bar=$('relayMove'),group=flows.groups.get(theme),state=flows.state(theme,top);
  const stock=(r,label)=>'<button data-code="'+r.code+'" aria-pressed="'+(r.code===pin)+'" title="高亮 '+esc(r.name)+' 分时">'+esc(r.name)+(label||'')+'</button>';
- if(state?.lead.dir>0&&RiskReport.expired(theme).length){
+ const n=flows.quoted(theme,top);
+ const tip=!group.cores.length?'添加股票对比分时':!n?'暂无核心秒级报价':n<group.cores.length?'核心秒级报价 '+n+'/'+group.cores.length:'点击多选';
+ const picked=Observe.draw(group.cores,tip);
+ bar.hidden=!state;
+ if(!state){set('relayMove','');return picked}
+ if(state.lead.dir>0&&RiskReport.expired(theme).length){
    bar.dataset.side='';
-   set('relay','<b>'+icon('warning',15)+'核心报价待核</b><div>'+group.cores.map(r=>stock(r)).join('')+'</div><small>暂停跟涨确认</small>');
-   return
+   set('relayMove','<b>'+icon('warning',15)+'核心报价待核</b><small>暂停跟涨确认</small>');
+   return picked
  }
- bar.dataset.side=state?sign(state.lead.dir):'';
- if(!state){
-   const n=flows.quoted(theme,top);
-   // The phase strip already offers the same clickable names. Keep the
-   // separate row whenever it adds a stock, a quote issue or a live move.
-   const phase=$('phaseState');
-   if(n&&n===group.cores.length&&!phase.hidden&&
-      group.cores.every(r=>phase.querySelector('button[data-code="'+r.code+'"]'))){
-     bar.hidden=true;
-     set('relay','');
-     return
-   }
-   const tip=!group.cores.length?'在「管理个股」中指定核心':!n?'暂无核心秒级报价':n<group.cores.length?'核心秒级报价 '+n+'/'+group.cores.length:'约 15 秒 ±0.8% 触发';
-   set('relay','<b>'+icon('pulse',15)+'核心观察</b><div>'+group.cores.map(r=>stock(r)).join('')+'</div><small>'+tip+'</small>');
-   return
- }
+ bar.dataset.side=sign(state.lead.dir);
  const {lead,age,followers,spread,comparable}=state;
  const word=lead.dir<0?'跟跌':'跟涨',count=followers.length;
  const status=spread?word+'扩散 · '+count+' 只':word+' '+count+'/'+group.needed;
- set('relay','<b>'+lead.kind+'</b>'+stock({name:lead.name,code:lead.c},'<em>'+pct(lead.rate)+'</em>')+
+ set('relayMove','<b>'+lead.kind+'</b>'+stock({name:lead.name,code:lead.c},'<em>'+pct(lead.rate)+'</em>')+
    '<span class="relayArrow">→</span><b class="relayStep">'+status+'</b><div>'+
    followers.map(f=>stock(f,'<em>'+pct(f.rate)+'</em>')).join('')+'</div>'+
-   '<small>'+(age?'可比 '+comparable+' 只 · ':'')+age+' / 60 秒</small>')
+   '<small>'+(age?'可比 '+comparable+' 只 · ':'')+age+' / 60 秒</small>');
+ return picked
 }
 function render(){
  top=Math.min(max,seek??max);if(!cache)calculate();
@@ -448,7 +444,7 @@ function render(){
  set('strength',c?'<span class="'+sign(d)+'">'+status+' '+fmt(d)+' 个百分点</span>':'');
  CyclePanel.draw();
  if(!$('cycleDialog').open)BoardPanel.draw();
- drawRelay();
+ const picked=drawRelay();
  const unique=new Map();
  if(reviewMode&&mode===1){
    for(const r of groups[3])unique.set(r.code,r)
@@ -457,6 +453,7 @@ function render(){
  }
  const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'})||HotCore.focus(pin);
  if(focus)unique.set(pin,focus);else pin='';
+ for(const [code,row] of picked)unique.set(code,row);
  const wasSealed=r=>!!compiled.memberships.get(r.code)?.[1];
  const lines=[...unique.values()].sort((a,b)=>Number(wasSealed(a))-Number(wasSealed(b)));
  $('pin').hidden=!focus;$('pin').textContent=focus?focus.name+' ×':'';
@@ -694,7 +691,7 @@ function help(){
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
      '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　题材出现集体退潮时，逐只点名关联持仓和交易计划，即使个股还在上涨。计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，也会提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指达到该回落幅度、跌超 5% 或触板后尚未回封。提示用于提醒核查。查看其他题材时仍监测计划股所属各组。</p>'+
-     '<p><b>核心观察</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
+     '<p><b>核心观察</b>　点击股名可同时高亮多条分时线，点「添加」可从组内或按股票名称、代码多选。手动观察仅用于对比，不变更题材成员、风控与均线。点「清空」取消对比，点手动股旁的 × 移出观察栏。实时与历史按题材分别保存在当前浏览器。</p><p><b>核心信号</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端可比至少 3 只且覆盖本组一半，至少三分之二同向，平均变化达到 ±0.50 个百分点，去掉该方向变动最大一只后其余仍平均同向变化至少 0.20 个百分点，才记录同步走强或回落。图中沿用超过 6 秒的旧价不计入可比样本。样本不足不会解除去重，反向信号可以立即触发。</p>'+
      '<p><b>分歧与回流</b>　比较同一时段内的 3、6、15、30、60 秒价格。两个核心反向急动、核心与同组个股明显反向或核心强弱分化，提示分歧。至少 3 只且超过半数组员同步走强，核心领涨并有后排参与，才提示启动。核心仍未翻红时只报水下修复。开盘走弱、同步回落或分歧后的启动，先报回流启动。强回流需要连续 9 秒全组有可核数据、至少三分之二走强、多数在昨收上方，且没有同窗明显走弱或题材风险。仅有三核心时注明后排未覆盖。</p>'+
      '<p><b>后排回吐</b>　核心先动后，跟涨扩散的观察期包含第 60 秒。后排相对本轮起点曾涨至少 0.8% 且至少 3 分，回吐过半就不再计入跟涨。核心仍强时，至少两只且不少于一半后排回吐过半，各自从高点跌至少 0.8% 且至少 3 分，提示题材分歧。分歧持续时保留警告。重新同步走强，或分歧条件消失且完整报价平稳 15 秒，才解除。</p>'+
@@ -866,5 +863,5 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();Observe.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});
