@@ -13966,6 +13966,8 @@ const PlanRisk = (()=>{
     if(indirect&&!reason.includes('首触时刻待核'))reason+=' · 首触时刻待核';
     return {
     c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
+     // A group retreat outranks ordinary floor linkage at severity 2.
+     planRank:severity*2+(retreatAt?1:0),
      time:hit?.time||trigger?.time||retreatAt||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
      ...(indirect?{observedOnly:true}:{}),
      ...(!hit&&trigger?.code?{triggerCode:trigger.code}:{}),
@@ -13974,13 +13976,40 @@ const PlanRisk = (()=>{
     j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
     }
    };
-   // Unknown evidence is separate from a current alarm or a verified recovery.
-   const unresolved=(prior,i)=>{
-    if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
-    const b=clock.breadth(prior.rows,i,market.end);
-    return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
-   };
-   function detect({title,rows,front},i){
+   // A temporary change in breadth must not clear the pinned plan or
+   // re-arm its sound. Only the five-minute warning uses this check.
+   function recovering(t,prior,i){
+     const b=t.breadth,leader=prior.leader,at=clock.at(i);
+     if(b.insufficient||delta(leader,i)==null){
+       t.calm=null;
+       if(at%60===0)t.minute=null;
+       return true
+     }
+     // Reset across lunch. Do not borrow the last few seconds of a
+     // right-closed cell or count a carried leader as fresh evidence.
+     if(i===clock.mid+1)t.calm=t.minute=null;
+     const now=i===market.end&&market.latest?Math.min(at,clock.toSec(market.latest)):at;
+     const stamp=!leader.history&&leader.bucket?.[i]?Math.min(now,leader.bucket[i]):now;
+     t.calm??=now;
+     // A sufficient live subset can show calm between minute closes.
+     // Never release on a smaller sample alone. Recheck the names that
+     // were falling when the warning was last supported.
+     if(prior.rows.some(r=>delta(r,i)==null&&(delta(r,prior.observed)??0)<-.0001)){
+       if(at%60===0)t.minute=null;
+       return true
+     }
+     if(b.flag==='同步走强'||stamp-t.calm>=30)return false;
+     // Before live history fills in, five-minute pairs may only exist
+     // on minute boundaries. Require two consecutive actual closes.
+     if(at%60===0&&now===at){
+       const close=leader.quality?.[i]===1||leader.quality?.[clock.back(i)]===1;
+       if(close&&t.minute===at-60)return false;
+       t.minute=close?at:null
+     }
+     return true
+   }
+   function detect(t,i){
+     const {title,rows,front}=t;
      const floors=rows.filter(r=>sealed(r.code,2,i));
      const leader=floors.length&&front.find(f=>weak(f,i)&&floors.some(r=>r.code!==f.code));
      if(leader){
@@ -13988,11 +14017,11 @@ const PlanRisk = (()=>{
        return {severity:2,theme:title,leader,floor:other,
          reason:leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停'}
      }
-     const breadth=clock.breadth(rows,i,market.end);
+     const breadth=t.breadth=clock.breadth(rows,i,market.end);
      if(breadth.flag!=='同步回落')return null;
      const falling=front.find(f=>delta(f,i)!=null&&delta(f,i)<=-.5+1e-9&&
        rows.some(r=>r.code!==f.code&&delta(r,i)!=null&&delta(r,i)<-.0001));
-     return falling?{severity:1,theme:title,rows,leader:falling,
+     return falling?{severity:1,theme:title,rows,leader:falling,observed:i,
        reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}:null
    }
    // Keep the headline for compact cards, but evaluate each theme even
@@ -14012,8 +14041,9 @@ const PlanRisk = (()=>{
      let best=status?own:null,uncertain=ownRisk&&!status?own:null;
      for(const t of targets){
        const active=detect(t,i),prev=t.previous,priorLevel=prev?.severity||0;
-       const waiting=prev&&priorLevel>(active?.severity||0)&&unresolved(prev,i);
-       if(!waiting)t.previous=active;
+       const waiting=prev&&priorLevel>(active?.severity||0)&&(prev.floor?
+         sealed(prev.floor.code,2,i)!==false&&weak(prev.leader,i)!==false:recovering(t,prev,i));
+       if(!waiting){t.previous=active;t.calm=t.minute=null}
        if(waiting&&priorLevel>(uncertain?.severity||0))uncertain=prev;
        const alarm=waiting?prev:active;
        if(alarm){
@@ -14101,7 +14131,7 @@ const PlanMonitor=(()=>{
    for(const [code,r] of source){
      for(const e of r.events){
        if(clock.toSec(latest)-clock.toSec(e.time)>ageLimit)continue;
-       const key=[code,e.i,e.severity,e.theme,e.boardKind?e.time:''].join('/');
+       const key=[code,e.i,e.planRank??e.severity,e.theme,e.boardKind?e.time:''].join('/');
        seen.add(key);
        if(!continuing||previous.seen.has(key))continue;
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
@@ -14122,7 +14152,7 @@ const PlanMonitor=(()=>{
              return now.price!==last.price&&clock.eq(now.price,s.lines[c]?.down);
            // A same-second downward revision can complete the breadth
            // threshold even if the linked holding is outside the group.
-           if(e.groupRetreat&&now.time===last.time&&now.time===time)
+           if((e.groupRetreat||e.severity<=2)&&now.time===last.time&&now.time===time)
              return now.price>0&&now.price<last.price;
            return now.time>last.time&&now.time>=(e.boardKind?time:clock.hms(clock.at(e.i)-clock.step+1))&&last.time<time
          });
@@ -17376,7 +17406,8 @@ function createSpotlight(onMount){
         (['velocity','relay'].includes(e.type)&&(previous.rank>=3||previous.e.kind==='深水'))||
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
-        previous.e.kind===e.kind&&previous.e.time===e.time))continue;
+        previous.e.kind===e.kind&&previous.e.time===e.time&&
+         (previous.e.planRank||0)>=(e.planRank||0)))continue;
      const area=e.type==='cycle'?'题材纪律':e.type==='relay'?e.theme:e.planLabel||(e.type==='watch'?'复盘题材':e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
      batch.set(id,{e,id,...style,area,replay,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }
@@ -18070,7 +18101,7 @@ const FastRisk=(()=>{
      if(seek!=null&&!e.planLabel)continue;
      if(!['集体退潮','周期禁做','题材分歧','核心回落','水下修复','回流启动','强回流','题材启动','退潮加速','风险传导','核心跌停','首板集体炸板',
        '退潮预警','持仓回撤','核心急跌','跟跌扩散','快速下杀','题材退潮','集体负反馈','后排无板','炸板'].includes(e.kind))continue;
-     const id=[e.theme,e.c,e.kind,e.time].join('/');
+     const id=[e.theme,e.c,e.kind,e.time].join('/')+(e.planRank?'/'+e.planRank:'');
      if(rendered.has(id)){
        // A later full alert can supply a visible card if the first
        // phase banner was off screen. Do not time a second delivery.
@@ -18383,7 +18414,7 @@ function announce(native){
  if(!batch.length)return;
  const active=new Set(cache.sets.flat().filter(visible).map(r=>r.code));
  const alerts=[];
- for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
+ for(const [key,entry] of sent)if(Date.now()-entry.at>120000)sent.delete(key);
  for(const e of batch){
    if(RiskWatch.discard(e))continue;
    const market=e.type!=='relay'&&!e.hot&&!e.planLabel&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
@@ -18391,8 +18422,10 @@ function announce(native){
    const age=Model.toSec(now.time)-Model.toSec(e.time);
    if(age<0||age>(e.planLabel||e.type==='velocity'||e.type==='relay'?20:60))continue;
    const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'||e.type==='cycle'||e.type==='watch'||e.kind==='退潮预警'?e.theme:''].join('/');
-   if(sent.has(id))continue;
-   sent.set(id,Date.now());
+   // Permit a same-second escalation, never a downgrade or repeat.
+   const rank=e.planRank||0;
+   if(sent.get(id)?.rank>=rank)continue;
+   sent.set(id,{at:Date.now(),rank});
    const line=s.lines[e.c];
    const limit=e.hot?line?.down:signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
    const change=e.change??Model.pct(e.price||limit,line?.base);

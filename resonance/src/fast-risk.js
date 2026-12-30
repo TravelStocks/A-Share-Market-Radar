@@ -405,7 +405,7 @@ const FastRisk=(()=>{
      if(seek!=null&&!e.planLabel)continue;
      if(!['集体退潮','周期禁做','题材分歧','核心回落','水下修复','回流启动','强回流','题材启动','退潮加速','风险传导','核心跌停','首板集体炸板',
        '退潮预警','持仓回撤','核心急跌','跟跌扩散','快速下杀','题材退潮','集体负反馈','后排无板','炸板'].includes(e.kind))continue;
-     const id=[e.theme,e.c,e.kind,e.time].join('/');
+     const id=[e.theme,e.c,e.kind,e.time].join('/')+(e.planRank?'/'+e.planRank:'');
      if(rendered.has(id)){
        // A later full alert can supply a visible card if the first
        // phase banner was off screen. Do not time a second delivery.

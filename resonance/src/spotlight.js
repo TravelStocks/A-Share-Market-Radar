@@ -137,7 +137,8 @@ function createSpotlight(onMount){
         (['velocity','relay'].includes(e.type)&&(previous.rank>=3||previous.e.kind==='深水'))||
         (style.rank===1&&previous.rank>1)||
         Model.seconds(previous.e.time)>Model.seconds(e.time)&&style.rank<=previous.rank||
-        previous.e.kind===e.kind&&previous.e.time===e.time))continue;
+        previous.e.kind===e.kind&&previous.e.time===e.time&&
+         (previous.e.planRank||0)>=(e.planRank||0)))continue;
      const area=e.type==='cycle'?'题材纪律':e.type==='relay'?e.theme:e.planLabel||(e.type==='watch'?'复盘题材':e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):style.rank===4?'交易计划':e.market?'全市场':theme);
      batch.set(id,{e,id,...style,area,replay,at:Date.now(),label:replay?'异动回放':'盘中异动'})
    }

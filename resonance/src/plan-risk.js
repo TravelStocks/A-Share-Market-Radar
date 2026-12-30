@@ -47,6 +47,8 @@ const PlanRisk = (()=>{
     if(indirect&&!reason.includes('首触时刻待核'))reason+=' · 首触时刻待核';
     return {
     c:plan.code,name:plan.name,theme,kind:'退潮预警',reason,severity,i,
+     // A group retreat outranks ordinary floor linkage at severity 2.
+     planRank:severity*2+(retreatAt?1:0),
      time:hit?.time||trigger?.time||retreatAt||clock.times[i],change:hit?hit.change??null:num(stock?.v[i])?stock.v[i]:null,
      ...(indirect?{observedOnly:true}:{}),
      ...(!hit&&trigger?.code?{triggerCode:trigger.code}:{}),
@@ -55,13 +57,40 @@ const PlanRisk = (()=>{
     j:3,type:'signal',planLabel:plan.planLabel||'交易计划',source:(plan.planLabel||'交易计划')+' · '+theme+' · '+reason
     }
    };
-   // Unknown evidence is separate from a current alarm or a verified recovery.
-   const unresolved=(prior,i)=>{
-    if(prior.floor)return sealed(prior.floor.code,2,i)!==false&&weak(prior.leader,i)!==false;
-    const b=clock.breadth(prior.rows,i,market.end);
-    return b.insufficient||b.same.c<3||delta(prior.leader,i)==null
-   };
-   function detect({title,rows,front},i){
+   // A temporary change in breadth must not clear the pinned plan or
+   // re-arm its sound. Only the five-minute warning uses this check.
+   function recovering(t,prior,i){
+     const b=t.breadth,leader=prior.leader,at=clock.at(i);
+     if(b.insufficient||delta(leader,i)==null){
+       t.calm=null;
+       if(at%60===0)t.minute=null;
+       return true
+     }
+     // Reset across lunch. Do not borrow the last few seconds of a
+     // right-closed cell or count a carried leader as fresh evidence.
+     if(i===clock.mid+1)t.calm=t.minute=null;
+     const now=i===market.end&&market.latest?Math.min(at,clock.toSec(market.latest)):at;
+     const stamp=!leader.history&&leader.bucket?.[i]?Math.min(now,leader.bucket[i]):now;
+     t.calm??=now;
+     // A sufficient live subset can show calm between minute closes.
+     // Never release on a smaller sample alone. Recheck the names that
+     // were falling when the warning was last supported.
+     if(prior.rows.some(r=>delta(r,i)==null&&(delta(r,prior.observed)??0)<-.0001)){
+       if(at%60===0)t.minute=null;
+       return true
+     }
+     if(b.flag==='同步走强'||stamp-t.calm>=30)return false;
+     // Before live history fills in, five-minute pairs may only exist
+     // on minute boundaries. Require two consecutive actual closes.
+     if(at%60===0&&now===at){
+       const close=leader.quality?.[i]===1||leader.quality?.[clock.back(i)]===1;
+       if(close&&t.minute===at-60)return false;
+       t.minute=close?at:null
+     }
+     return true
+   }
+   function detect(t,i){
+     const {title,rows,front}=t;
      const floors=rows.filter(r=>sealed(r.code,2,i));
      const leader=floors.length&&front.find(f=>weak(f,i)&&floors.some(r=>r.code!==f.code));
      if(leader){
@@ -69,11 +98,11 @@ const PlanRisk = (()=>{
        return {severity:2,theme:title,leader,floor:other,
          reason:leader.name+'走弱，'+other.name+(floors.length>1?'等'+floors.length+'家':'')+'跌停'}
      }
-     const breadth=clock.breadth(rows,i,market.end);
+     const breadth=t.breadth=clock.breadth(rows,i,market.end);
      if(breadth.flag!=='同步回落')return null;
      const falling=front.find(f=>delta(f,i)!=null&&delta(f,i)<=-.5+1e-9&&
        rows.some(r=>r.code!==f.code&&delta(r,i)!=null&&delta(r,i)<-.0001));
-     return falling?{severity:1,theme:title,rows,leader:falling,
+     return falling?{severity:1,theme:title,rows,leader:falling,observed:i,
        reason:falling.name+'走弱，'+breadth.same.b+'/'+breadth.same.c+'家同跌'}:null
    }
    // Keep the headline for compact cards, but evaluate each theme even
@@ -93,8 +122,9 @@ const PlanRisk = (()=>{
      let best=status?own:null,uncertain=ownRisk&&!status?own:null;
      for(const t of targets){
        const active=detect(t,i),prev=t.previous,priorLevel=prev?.severity||0;
-       const waiting=prev&&priorLevel>(active?.severity||0)&&unresolved(prev,i);
-       if(!waiting)t.previous=active;
+       const waiting=prev&&priorLevel>(active?.severity||0)&&(prev.floor?
+         sealed(prev.floor.code,2,i)!==false&&weak(prev.leader,i)!==false:recovering(t,prev,i));
+       if(!waiting){t.previous=active;t.calm=t.minute=null}
        if(waiting&&priorLevel>(uncertain?.severity||0))uncertain=prev;
        const alarm=waiting?prev:active;
        if(alarm){

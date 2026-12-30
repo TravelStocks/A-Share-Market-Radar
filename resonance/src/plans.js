@@ -49,7 +49,7 @@ const PlanMonitor=(()=>{
    for(const [code,r] of source){
      for(const e of r.events){
        if(clock.toSec(latest)-clock.toSec(e.time)>ageLimit)continue;
-       const key=[code,e.i,e.severity,e.theme,e.boardKind?e.time:''].join('/');
+       const key=[code,e.i,e.planRank??e.severity,e.theme,e.boardKind?e.time:''].join('/');
        seen.add(key);
        if(!continuing||previous.seen.has(key))continue;
        const time=e.boardKind?e.time:e.i===0&&s.asof<'09:30:00'?s.asof:
@@ -70,7 +70,7 @@ const PlanMonitor=(()=>{
              return now.price!==last.price&&clock.eq(now.price,s.lines[c]?.down);
            // A same-second downward revision can complete the breadth
            // threshold even if the linked holding is outside the group.
-           if(e.groupRetreat&&now.time===last.time&&now.time===time)
+           if((e.groupRetreat||e.severity<=2)&&now.time===last.time&&now.time===time)
              return now.price>0&&now.price<last.price;
            return now.time>last.time&&now.time>=(e.boardKind?time:clock.hms(clock.at(e.i)-clock.step+1))&&last.time<time
          });

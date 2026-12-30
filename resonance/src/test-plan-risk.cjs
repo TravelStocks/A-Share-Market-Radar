@@ -82,6 +82,81 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
  for(const i of [2,4,6])assert.equal(result.states[i],null);
 }
 {
+ // Crossing the five-minute threshold repeatedly, or merely losing one
+ // quote from the denominator, is one episode for EACH linked account row.
+ const people=[plan,{...plan,code:'000002',heldOnly:true,planLabel:'持仓处理计划'}];
+ function session(fn,n=124,clock=Three){
+   const rows=Array.from({length:9},(_,j)=>{
+     const r=row('00000'+(j+1),Array(n).fill(0));
+     r.j=3;r.quality=Array(n).fill(2);r.bucket=r.v.map((_,i)=>clock.at(i));return r
+   });
+   const m=market(...rows.slice(0,2));
+   m.groups.get(plan.theme)[3]=rows;m.byCode=new Map(rows.map(r=>[r.code,r]));
+   m.latest=clock.times[m.end];
+   for(let i=0;i<n;i++)fn(rows,i,m);
+   for(const r of rows)r.p=r.v.map(x=>x==null?null:10+x/10);
+   return [...PlanRisk.compile(m,clock,people).values()]
+ }
+ const move=(rows,i,x)=>rows.slice(0,6).forEach(r=>r.v[i]=x);
+ for(const mode of ['mean','stale','partial']){
+   const result=session((rows,i)=>{
+     if(i<100)return;
+     move(rows,i,mode==='mean'&&(i-100)%3?-.74:-.77);
+     const r=rows[5];
+     if(mode==='stale'&&(i-100)%4){r.quality[i]=3;r.bucket[i]=Three.at(i-(i-100)%4)}
+     if(mode==='partial'&&i>100&&i<120)r.v[i]=null
+   });
+   assert.equal(result.length,2);
+   for(const r of result){
+     assert.deepEqual(Array.from(r.events,e=>e.i),[100],mode);
+     const wait=mode==='mean'?101:103;
+     assert.equal(r.related[wait][0].unknown,true);
+     assert.equal(r.pending[wait].severity,1);assert.equal(r.states[wait],null);
+     assert.equal(r.states[123]?.severity||r.pending[123]?.severity,1)
+   }
+ }
+ const times=(fn,n,clock)=>Array.from(session(fn,n,clock)[0].events,e=>e.i);
+ const neutral=(until,gap=-1)=>(rows,i)=>{
+   if(i===100||i>=until)move(rows,i,-.8);
+   if(i===gap)rows.forEach(r=>r.v[i]=null)
+ };
+ assert.deepEqual(times(neutral(111)),[100],'27 s of calm');
+ assert.deepEqual(times(neutral(112)),[100,112],'30 s of calm, then a new selloff');
+ assert.deepEqual(times(neutral(116,108)),[100],'a gap restarts the recovery clock');
+ assert.deepEqual(times(neutral(120,108)),[100,120]);
+ assert.deepEqual(times((rows,i)=>move(rows,i,i===100||i===102?-.8:i===101?.8:0)),[100,102],'opposite signal');
+ assert.deepEqual(times((rows,i)=>move(rows,i,i===30||i>=35?-.8:0),36,Ten),[30,35]);
+ const partial=session((rows,i,m)=>{
+   neutral(125)(rows,i);if(i===111)m.latest=Three.hms(Three.at(i)-1)
+ },112)[0];
+ assert.equal(partial.pending[111].severity,1,'right-closed cell has only 29 seconds');
+ const lunch=Three.mid;
+ assert.deepEqual(times((rows,i)=>move(rows,i,i===lunch-1||i===lunch+2?-.8:0),lunch+3),[lunch-1]);
+ const mixed=session((rows,i)=>{
+   if(i===100)move(rows,i,-.8);
+   if(i>100&&i<120)rows[5].v[i]=null
+ })[0];
+ assert.equal(mixed.pending[119].severity,1,'the missing decliner must be checked');
+ assert.equal(mixed.pending[120],undefined,'the rejoined peer confirms the other eight');
+ const late=session((rows,i,m)=>{
+   if(i===100||i>101)move(rows,i,-.8);
+   if(i===102){
+     const peer=rows[2];peer.v[i]=-10;
+     m.memberships.set(peer.code,[null,null,{...peer,j:2,limit:9,first:i,p:peer.v.map(x=>10+x/10)}])
+   }
+ })[0];
+ assert.deepEqual(Array.from(late.events,e=>[e.i,e.severity]),[[100,1],[102,2]],'floor bypasses pending calm');
+ // On a cold start, adjacent verified minute CLOSES are independent
+ // evidence. Isolated ticks separated by a feed outage are not.
+ for(const kind of [1,2]){
+   const indices=times((rows,i)=>{
+     rows.forEach(r=>{r.quality[i]=kind;if(i%20||i===180)r.v[i]=null});
+     if(i===100||i===160||i===200)move(rows,i,-.8)
+   },201);
+   assert.deepEqual(indices,kind===1?[100,160]:[100])
+ }
+}
+{
  // Minute-only names are blank at :51/:54/:57 on the three-second grid.
  const stocks=[plan,{code:'000002',name:'乙'},{code:'000003',name:'丙'}];
  const compile=(clock,line)=>{
@@ -236,6 +311,14 @@ function run(m,clock=Model,p=[plan]){return PlanRisk.compile(m,clock,p).get(plan
  }
  PlanMonitor.reset();frame([9,9.4,9.55]);
  assert.equal(frame([9,9.4,9.45]).length,2,'peer revision completes a group retreat');
+ PlanMonitor.reset();frame([9.01,9.4,9.55],'',9.4);
+ const first=frame([9,9.4,9.55],'',9.4);
+ assert.equal(first.length,2);
+ assert(first.every(e=>e.severity===2&&!e.groupRetreat));
+ const more=frame([9,9.4,9.45],'',9.4);
+ assert.deepEqual(Array.from(more,e=>e.c),people.map(p=>p.code),'same-second group retreat upgrades an earlier threshold warning');
+ assert(more.every(e=>e.groupRetreat&&e.planRank>first[0].planRank));
+ assert.equal(frame([9,9.4,9.45],'',9.4).length,0);
  for(const revised of [9.01,9.03]){
    PlanMonitor.reset();frame([9.01,9.4,9.45]);
    assert.equal(frame([revised,9.4,9.45],'',9.9,true).length,0,'no relevant downside revision')

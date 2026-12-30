@@ -242,7 +242,7 @@ function announce(native){
  if(!batch.length)return;
  const active=new Set(cache.sets.flat().filter(visible).map(r=>r.code));
  const alerts=[];
- for(const [key,t] of sent)if(Date.now()-t>120000)sent.delete(key);
+ for(const [key,entry] of sent)if(Date.now()-entry.at>120000)sent.delete(key);
  for(const e of batch){
    if(RiskWatch.discard(e))continue;
    const market=e.type!=='relay'&&!e.hot&&!e.planLabel&&e.c&&!active.has(e.c)&&e.kind!=='退潮预警';
@@ -250,8 +250,10 @@ function announce(native){
    const age=Model.toSec(now.time)-Model.toSec(e.time);
    if(age<0||age>(e.planLabel||e.type==='velocity'||e.type==='relay'?20:60))continue;
    const id=[s.day,e.c||(e.hot?'hot':theme),e.kind,Model.seconds(e.time),e.type==='relay'||e.type==='cycle'||e.type==='watch'||e.kind==='退潮预警'?e.theme:''].join('/');
-   if(sent.has(id))continue;
-   sent.set(id,Date.now());
+   // Permit a same-second escalation, never a downgrade or repeat.
+   const rank=e.planRank||0;
+   if(sent.get(id)?.rank>=rank)continue;
+   sent.set(id,{at:Date.now(),rank});
    const line=s.lines[e.c];
    const limit=e.hot?line?.down:signalStyle(e.kind).rank===3?(e.j===2?line?.down:line?.up)||compiled.memberships.get(e.c)?.[e.j]?.limit:null;
    const change=e.change??Model.pct(e.price||limit,line?.base);
