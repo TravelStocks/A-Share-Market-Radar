@@ -1572,7 +1572,6 @@ button:focus-visible .stockRank{color:#fff}
 #stageBadge{flex:0 1 auto;max-width:12em;border:1px solid #30516c;border-radius:4px;padding:3px 7px;color:#a8cfff;background:#142c40;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stageBadge:hover{border-color:#86bfe8;color:#ddf2ff}
 #stageBadge[data-risk="1"]{background:#39291d;color:#ffbd71;border-color:#78532c}
-#mobileLimits{display:none}
 .watching .graphhead .title{gap:8px}
 .watching .members .rankCell{text-align:left;padding-inline:5px}
 .rankCell small{display:block;color:#aec1d6;font:11px/1.5 var(--font);margin:1px 0}
@@ -1623,7 +1622,6 @@ button:focus-visible .stockRank{color:#fff}
 }
 @media(max-width:960px){
  .watching #rail{height:100dvh;max-height:100dvh}
- #mobileLimits:not([hidden]){display:block;padding:5px 12px;text-align:left;color:var(--sub);font-size:12px;background:#132333}
  .watching #poolDetail{padding-bottom:16px}
  .planStock>button .planRole{font-size:10px;max-width:6em}
 }
@@ -1769,3 +1767,144 @@ button:focus-visible .stockRank{color:#fff}
  #observeDialog .watchBody{padding:10px}
  #observeResults>button{grid-template-columns:minmax(0,1fr) 57px 43px 48px;padding:8px 3px}
 }
+/* Theme view: separate market evidence from the chart and keep the risk feed scrollable. */
+@media(min-width:961px){
+ .watching #rail{height:auto;min-height:0;max-height:calc(100dvh - 22px);align-self:start}
+ .watching #rail .ladderRow{padding-block:14px}
+ .watching .ladderRow>span:first-child strong,.watching .ladderRow>span:first-child .num{font-size:16px}
+ .watching .ladderPhase{margin-top:6px}
+ .watching .ladderDetail,.watching .ladderPhase em{font-size:13px}
+ .watching .railfoot{margin:0;padding:12px 14px}
+}
+@media(min-width:961px) and (max-height:760px){
+ .watching #rail .ladderRow{padding-block:10px}
+}
+#riskRail #limitScope{flex:none;padding:0;border-bottom:1px solid #314455;background:#101f2b}
+#riskRail #poolDetail{border:0;padding:12px 14px 10px}
+#riskRail .poolTop>b{font-size:15px}
+#riskRail .poolTop>small{font-size:12px;color:#a8c4d9}
+#riskRail .poolCounts{margin:11px 0 7px}
+#riskRail .poolCounts b{font-size:21px}
+#riskRail .poolRisk{display:block;margin-bottom:3px;padding:5px 0;border-bottom:0;line-height:1.4}
+.poolRecent{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-block:3px 6px}
+#riskRail .poolName{display:grid;grid-template-columns:1fr;gap:1px;height:auto;min-width:0;padding:4px 0;line-height:1.45}
+#riskRail .poolName em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#riskRail .poolName b{font-size:13px}
+#riskRail .poolName time{margin:0}
+#riskRail .marketTotal{margin-top:5px;padding-top:6px}
+#riskRail .marketNumbers>span{display:flex;gap:5px;align-items:baseline}
+#riskRail .marketNumbers b{font-size:15px}
+#riskRail .poolEmpty,#riskRail .poolFoot{font-size:12px}
+#riskRail .riskHead{min-height:42px}
+#riskChannels button{padding-bottom:7px}
+@container riskRail (max-width:290px){
+ #riskRail #poolDetail{padding:10px}
+ #riskRail .poolName b{font-size:12px}
+ #riskRail .poolName em{font-size:10px}
+}
+@media(min-width:781px){
+ .watching #riskList{min-height:142px}
+}
+@media(max-width:780px){
+ #riskRail #poolDetail{padding-block:10px}
+ #riskRail .poolName{justify-items:center}
+ #riskRail .poolCounts{margin-top:8px}
+ #riskRail .poolRisk{text-align:center}
+}
+.watching #cards .card.off{opacity:1;filter:none}
+.watching #cards .card.off .metric{color:#c4d2e0}
+.watching #cards .card.off .spark{opacity:.66}
+.watching #cards .card:not(.off){box-shadow:inset 0 -2px var(--tone);background:#192938}
+.watching #cards .card:hover{background:#203246}
+.watching #cards .spark{max-height:41px}
+.watching #cards .card .detail{color:#b9cbdc}
+.watching .graphhead .segments{min-width:0}
+.watching #mode button{white-space:nowrap}
+.watching #focusMode[aria-pressed=true]{background:#164240;color:#69f3da}
+@container chartPane (max-width:590px){
+ .watching #mode{width:100%}
+ .watching #mode button{flex:1;padding-inline:3px}
+ .watching .graphhead .display{width:100%}
+}
+@container chartPane (max-width:354px){
+ .watching #mode button{font-size:11px;padding-inline:2px}
+ .watching .graphhead .display{gap:3px}
+}
+@media(min-width:961px){
+ body.watching:not(.big) #graph{height:clamp(276px,46dvh - 130px,418px)}
+}
+.watching .members td{height:59px}
+.watching .members th{color:#b8cbdd}
+.watching .members .stock-id button{font-size:14px;font-weight:650}
+.watching .members .stock-id small{display:block;margin:3px 0 0 14px;font-size:11px}
+.watching .members .latest-col{font:700 17px var(--mono);letter-spacing:-.35px}
+.watching .members th.latest-col{font:600 13px var(--font);letter-spacing:0;color:#e5edf6}
+.watching .members .trendCell{display:table-cell;text-align:center}
+.watching .members .trendCell button{width:clamp(114px,15cqw,184px);display:block;margin:auto;padding:4px 6px;min-height:46px;border-radius:5px;background:#0b162299;color:var(--muted);font-size:11px;cursor:zoom-in}
+.watching .members .trendCell button:hover{background:#203347;box-shadow:inset 0 0 0 1px #3d647f}
+.watching .members .trendCell svg{width:100%;height:38px;overflow:visible}
+.watching .members td.open-col{font-size:12px}
+.watching .members th.trendCell::after{content:' ↗';color:#72cbd1}
+.watching .members .tablewrap{max-height:clamp(512px,62vh,860px)}
+@container (max-width:1080px){
+ .watching .members .point-change{display:none}
+ .watching .members td,.watching .members th{padding-inline:5px}
+ .watching .members .attr-list{min-width:44px;max-width:56px;gap:2px}
+ .watching .members .rates>div{grid-auto-flow:row;grid-template-columns:66px;gap:2px}
+ .watching .members .rates button{min-height:19px;font-size:11px}
+ .watching .members .rates span{padding-block:1px;font-size:12px}
+}
+@container (max-width:840px){
+ .watching .members .tinyhide,.watching .members .price-col{display:none}
+ .watching .members .stock-id button{font-size:13px}
+ .watching .members .rankCell{max-width:74px}
+ .watching .members .latest-col{font-size:16px}
+ .watching .members td,.watching .members th{padding-inline:4px}
+ .watching .members .trendCell button{width:110px}
+}
+@container (max-width:755px){
+ .watching .members .open-col{display:none}
+ .watching .members .status-cell{min-width:48px}
+}
+@container (max-width:665px){
+ .watching .members :is(table,thead,tbody){display:block;width:100%}
+ .watching .members thead{position:sticky;top:0;z-index:1;background:#132331}
+ .watching .members tr{display:grid;align-items:center;grid-template-columns:minmax(75px,1fr) minmax(80px,1.45fr) minmax(68px,.9fr) minmax(60px,.84fr);padding:4px 6px;gap:2px}
+ .watching .members tbody tr{border-bottom:1px solid #25384a;padding-block:6px}
+ .watching .members :is(td,th){display:block;position:static!important;min-width:0;height:auto;padding:0 2px;border:0!important;font-size:12px}
+ .watching .members thead :is(.rankCell,.height-cell,.status-cell,.attr-cell){display:none}
+ .watching .members :is(.trendCell,.latest-col,.rates){display:block;grid-row:1}
+ .watching .members .trendCell{grid-column:2}
+ .watching .members .latest-col{grid-column:3;font-size:15px;text-align:right}
+ .watching .members .rates{grid-column:4}
+ .watching .members .rates>div{grid-template-columns:minmax(0,1fr)}
+ .watching .members .rates span{padding:1px;font-size:11px}
+ .watching .members .rates button{font-size:10px;padding:0}
+ .watching .members .trendCell button{width:100%;min-height:42px;padding:3px 4px}
+ .watching .members .trendCell svg{height:36px}
+ .watching .members .rankCell{max-width:100%;text-align:left}
+ .watching .members .rankCell small{white-space:nowrap;max-width:100%}
+ .watching .members .stock-id{min-width:0}
+ .watching .members .stock-id button{max-width:100%;text-overflow:ellipsis;overflow:hidden;display:block}
+ .watching .members .stock-id small{margin:2px 0 0 11px}
+ .watching .members .dot{width:6px;height:6px;margin-right:4px}
+ .watching .members td.height-cell{display:block;grid-column:2}
+ .watching .members .heights{flex-direction:row;gap:2px;flex-wrap:wrap;justify-content:center}
+ .watching .members .height-chip{padding-inline:2px;min-width:0;font-size:11px}
+ .watching .members td.attr-cell{display:block;grid-column:3}
+ .watching .members .attr-list{margin:auto;justify-content:center}
+ .watching .members td.status-cell{grid-column:4;min-width:0}
+ .watching .members [colspan]{grid-column:1/-1}
+}
+#trendDialog{width:min(730px,94vw)}
+.trendTools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px 6px}
+#trendReturn{font-size:23px}
+#trendPrice{font-size:17px;color:var(--sub)}
+#trendSwitch{margin-left:auto}
+#trendSwitch [aria-pressed=true]{background:#164240;color:var(--teal)}
+#trendPlot{margin:8px 14px;min-height:200px;cursor:crosshair;touch-action:pan-y}
+#trendPlot svg{display:block;width:100%;font:12px var(--mono);fill:#a6bdcf}
+#trendPoint,#trendSource{padding:7px 16px 12px;color:var(--sub);line-height:1.6;font-size:13px}
+#trendPoint{font-family:var(--mono);font-size:14px;color:var(--fg)}
+#trendSource{background:#0d1723;color:#a2b6ca;border-top:1px solid var(--line);padding-block:10px}
+@media(max-width:480px){.trendTools{gap:6px;padding-inline:11px}#trendReturn{font-size:18px}#trendPrice{font-size:14px}#trendPlot{margin-inline:8px}}

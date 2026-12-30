@@ -37,6 +37,12 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    await p.goto(base);await tick();
    assert.deepEqual(errors,[]);
    assert.equal(await $('[data-observe]').count(),4);assert.equal(await selected(),0);
+   assert.equal(await $('#riskRail > #limitScope #poolDetail').count(),1);
+   assert.equal(await $('#mode [aria-pressed=true]').getAttribute('data-mode'),'4');
+   const layers=()=>$('#cards [aria-pressed=true]').count();
+   assert.equal(await layers(),1);
+   await click('#cards [data-layer="1"]');assert.equal(await layers(),2);
+   await click('#focusMode');assert.equal(await layers(),1);
    const basket=async()=>Promise.all(['#cards','#cycleBar','#poolDetail','#breadth'].map(txt));
    const before=await basket();
    await click(observe('002268'));await p.evaluate(()=>drawn.clear());await click(observe('002212'));
@@ -54,7 +60,10 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    assert.equal(await $('#tb [data-code="000001"]').count(),0);
    assert.deepEqual(await basket(),before);
    assert.doesNotMatch(await txt('#riskList'),/平安银行/);
-   await click('#tb [data-code="002439"]');assert.equal(await selected(),4);await click('#pin');
+   await click('#tb [data-trend="002439"]');assert(await $('#trendDialog').isVisible());
+   await click('#trendSwitch [data-chart="k"]');assert.match(await txt('#trendSource'),/采样 K 线/);
+   await click('#closeTrend');assert.equal(await selected(),4);
+   await click('#tb [data-code="002439"] .stock-id button');assert.equal(await selected(),4);await click('#pin');
    await shot('.chartPane','wide');
    await click('[data-theme="机器人"]');assert.equal(await selected(),0);assert.equal(await $(observe('000001')).count(),0);
    await click('[data-theme="量子与网络安全"]');assert.equal(await selected(),4);
@@ -62,6 +71,8 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    await click('#observeAll');assert.equal(await selected(),6);
    for(const width of [1280,961,720,390,320]){
      await p.setViewportSize({width,height:920});
+     const trend=await $('#tb .trendCell button').first().boundingBox();
+     assert(trend&&trend.width>=70,width+'px compact stock chart');
      assert.deepEqual(await $('html,#relay,#observeBar,#observeList').evaluateAll(rs=>rs.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.id,el.scrollWidth,el.clientWidth])),[],width+'px');
      if(width===390)await shot('#relay','mobile')
    }

@@ -29,6 +29,7 @@ const Observe=(()=>{
      extraSeries=null;
      if(!historical)subscribeQuotes()
    }
+   if(mode===2&&selected.size){mode=4;on=[false,false,false,true]}
    pin='';render()
  }
  function series(added,selected){
@@ -52,7 +53,7 @@ const Observe=(()=>{
    const nodes=$('observeList'),old=document.activeElement;
    const before=nodes.contains(old)?[old.dataset.observe,old.dataset.unobserve]:null;
    const html=rows.map(({name,code},i)=>{
-     const active=selected.has(code),manual=!auto.has(code);
+     const active=mode!==2&&selected.has(code),manual=!auto.has(code);
      const color=colors[i]||'hsl('+Math.round(i*137.508%360)+',77%,74%)';
      const r=active?find(code):null,value=r?.v[top];
      if(active&&r)picked.set(code,{...r,color,compared:true});
@@ -68,7 +69,7 @@ const Observe=(()=>{
      nodes.innerHTML=html;
      if(before)nodes.querySelector(before[0]?'[data-observe="'+before[0]+'"]':'[data-unobserve="'+before[1]+'"]')?.focus({preventScroll:true})
    }
-   const count=rows.filter(r=>selected.has(r.code)).length;
+   const count=mode===2?0:rows.filter(r=>selected.has(r.code)).length;
    $('observeAll').hidden=!rows.length||count===rows.length;
    $('observeClear').hidden=!count;
    $('observeTip').textContent=count?'对比 '+count+' 只':tip;
@@ -139,7 +140,7 @@ const Observe=(()=>{
      e.stopPropagation();
      const {added,selected}=get(theme),{observe,unobserve}=b.dataset;
      if(unobserve){added.delete(unobserve);selected.delete(unobserve);persist(true);return}
-     if(observe){if(!selected.delete(observe))selected.add(observe)}
+     if(observe){if(mode===2)selected.clear();if(!selected.delete(observe))selected.add(observe)}
      else if(b.id==='observeAll')for(const r of rows)selected.add(r.code);
      else if(b.id==='observeClear')selected.clear();
      persist()

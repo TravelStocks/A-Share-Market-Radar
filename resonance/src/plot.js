@@ -65,6 +65,7 @@ function graphView(goto){
     g.strokeStyle=color;g.globalAlpha=alpha;g.lineWidth=width;g.lineJoin='round';g.lineCap='round';g.setLineDash(dash);
     g.beginPath();let pen=false;
     for(let i=from;i<=Math.min(until,n);i++){
+      if(Number.isNaN(v[i]))continue;
       if(!num(v[i])){pen=false;continue}
       if(pen&&i<until&&i<n&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
       if(pen)g.lineTo(X(i),Y(v[i]));else{g.moveTo(X(i),Y(v[i]));g.lineTo(X(i)+.04,Y(v[i]))}
@@ -74,23 +75,45 @@ function graphView(goto){
   function dot(x,y,color,r=3){
     g.beginPath();g.fillStyle=color;g.arc(x,y,r,0,Math.PI*2);g.fill();g.strokeStyle='#0c1621';g.lineWidth=1.15;g.stroke();
   }
+  const path=r=>reviewMode?Trend.trace(r.v,[r],timeline,n):r.v;
   const compared=S.lines.filter(r=>r.compared),highlight=S.pin||compared.length;
   for(const r of S.lines){
     if(r.code===S.pin||r.compared)continue;
     const opacity=highlight ? .15:S.lines.length>40?.19:S.lines.length>12?.38:.68;
-    curve(r.v,r.color,1.2,opacity);
+    curve(path(r),r.color,1.2,opacity);
     if(n===0&&num(r.v[0])&&!highlight)dot(X(0),Y(r.v[0]),r.color,2.6);
     if(S.lines.length<20&&r.j!==1&&num(r.v[r.first])&&r.first>=start&&r.first<=n&&!highlight)dot(X(r.first),Y(r.v[r.first]),r.color,2.8)
   }
   const tags=[];
   for(const j of [2,0,1,3]){
     if(!S.on[j])continue;
-    const a=S.stats[j].curve||S.stats[j].avg,col=tones[j];
-    curve(a,'#0d1722',3.8,.8);curve(a,col,2,highlight ? .56:1);
+    const raw=S.stats[j].curve||S.stats[j].avg,col=tones[j];
+    const a=reviewMode?Trend.trace(raw,S.sets[j],timeline,n):raw;
+    const solo=reviewMode&&j===3&&!S.lines.length&&S.on.filter(Boolean).length===1;
+    if(solo){
+      // Fill individual runs only. Missing prices must remain visible gaps.
+      const fade=g.createLinearGradient(0,base,0,bottom);
+      fade.addColorStop(0,'#f3ce732b');fade.addColorStop(1,'#f3ce7300');
+      g.fillStyle=fade;g.beginPath();
+      let prev=-1;
+      for(let i=start;i<=n;i++){
+        if(Number.isNaN(a[i]))continue;
+        if(!num(a[i])){
+          if(prev>=0){g.lineTo(X(prev),bottom);g.closePath();prev=-1}
+          continue
+        }
+        if(prev<0)g.moveTo(X(i),bottom);
+        g.lineTo(X(i),Y(a[i]));prev=i
+      }
+      if(prev>=0){g.lineTo(X(prev),bottom);g.closePath()}
+      g.fill()
+    }
+    curve(a,'#0d1722',3.8,.8);curve(a,col,solo?2.5:2,highlight ? .65:1);
+    if(solo&&num(a[n]))line(X(n),Y(a[n]),right,Y(a[n]),'#f3ce7377',1,[3,4]);
     if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
   }
   for(const r of compared){
-    curve(r.v,'#0c1621',4,.78);curve(r.v,r.color,r.code===S.pin?3:2.2);
+    const v=path(r);curve(v,'#0c1621',4,.78);curve(v,r.color,r.code===S.pin?3:2.2);
     if(num(r.v[n]))dot(X(n),Y(r.v[n]),r.color,r.code===S.pin?5:3.7)
   }
   for(const e of S.signals){
@@ -107,7 +130,7 @@ function graphView(goto){
   }
   const focus=S.lines.find(r=>r.code===S.pin);
   if(focus&&!focus.compared){
-    curve(focus.v,'#111b27',4.4);curve(focus.v,'#ffe293',2.3);
+    const v=path(focus);curve(v,'#111b27',4.4);curve(v,'#ffe293',2.3);
     if(num(focus.v[n]))tags.push({y:Y(focus.v[n]),color:'#ffe293',value:focus.v[n]})
   }
   tags.sort((a,b)=>a.y-b.y);let p=base-22;

@@ -34,7 +34,6 @@
    <div id="reviewCols"><span>近 5 分钟同涨 / 同跌</span><span>等权涨幅</span></div>
    <div id="market"></div><div id="themes"></div>
    <div id="specialFocus"></div>
-   <section id="limitScope" aria-label="当前题材涨跌停扩散" hidden></section>
    <div class="railfoot"><span id="numTheme"></span><button id="st" aria-pressed="false"><em></em>包含 ST</button></div>
  </aside>
  <div id="scrim" hidden></div>
@@ -87,13 +86,12 @@
        <option value="0">同题材对照</option><option value="1">全市昨封</option><option value="2">全市跌停</option><option value="3">全市昨封和跌停</option>
       </select></div>
      <div class="display">
-      <div class="segments" id="mode"><button data-mode="1">全部个股</button><button data-mode="3">昨日涨停股</button><button data-mode="0">今日触板股</button><button data-mode="2">仅均线</button></div>
+      <div class="segments" id="mode"><button id="focusMode" hidden data-mode="4" title="题材等权线与手动点选的个股。点击指标卡可叠加其他均线">重点</button><button data-mode="1">全部个股</button><button data-mode="3" title="昨日涨停股">昨封股</button><button data-mode="0" title="今日触板股">今触板</button><button data-mode="2">仅均线</button></div>
       <button id="expand" class="tool" title="放大图表" aria-label="放大图表"><i data-icon="expand"></i></button>
      </div>
     </div>
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <button id="cycleBar" hidden aria-haspopup="dialog" aria-label="题材纪律与退潮依据"></button>
-    <button id="mobileLimits" hidden aria-haspopup="dialog"></button>
     <section id="phaseState" hidden aria-label="分歧与回流跟踪"></section>
     <div class="cards" id="cards"></div>
     <div id="relay" hidden aria-label="核心股与题材跟随">
@@ -123,6 +121,7 @@
     </div>
     </div>
     <aside id="riskRail" aria-labelledby="riskTitle">
+     <section id="limitScope" aria-label="当前题材涨跌停扩散" hidden></section>
      <div class="riskHead"><h2 id="riskTitle"><i data-icon="warning"></i>负面信号</h2><b id="riskCount" class="num"></b><small>点击回放</small></div>
      <div id="riskChannels" role="group" aria-label="负面信号来源">
       <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
@@ -194,6 +193,15 @@
   </div>
   <div class="riskActions"><button id="riskDefaults" type="button">恢复默认值</button><span id="riskEdited" role="status"></span><button id="saveRiskSettings" type="submit">保存设置</button></div>
  </form>
+</dialog>
+<dialog id="trendDialog" aria-labelledby="trendName">
+ <div class="head"><h2 id="trendName"></h2><button id="closeTrend" class="tool" aria-label="关闭个股走势"><i data-icon="close"></i></button></div>
+ <div class="trendTools"><strong id="trendReturn" class="num"></strong><span id="trendPrice" class="num"></span>
+  <div class="segments" id="trendSwitch"><button data-chart="line" aria-pressed="true">分时</button><button data-chart="k">5 分 K</button></div>
+ </div>
+ <div id="trendPlot"></div>
+ <div id="trendPoint"></div>
+ <div id="trendSource"></div>
 </dialog>
 <dialog id="observeDialog" aria-labelledby="observeTitle">
  <div class="head"><h2 id="observeTitle">添加观察股</h2><button id="observeClose" class="tool" aria-label="关闭添加观察股"><i data-icon="close"></i></button></div>

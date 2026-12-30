@@ -304,7 +304,7 @@ const Watch = (()=>{
    const change=(action,r)=>{
      const saved=edit(theme,action,r);
      if(r)catalog.set(r.code,r.name);
-     updateWatch();tab=ALL;mode=1;on[3]=true;pin='';scope=3;rebuild(s);draw();
+     updateWatch();tab=ALL;on[3]=true;pin='';scope=3;rebuild(s);draw();
      input.value='';search();
      $('editStatus').textContent=saved?(action==='reset'?'已恢复复盘名单':(action==='core'?'已更新核心设置 · ':action==='add'?'已添加 ':'已移除 ')+r.name)+' · 仅在本浏览器保存':'浏览器存储不可用，改动仅本次有效'
    };

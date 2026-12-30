@@ -46,14 +46,14 @@ function themeCurve(stat,rows){
    return stat.n[i]>=min?value:null
  })
 }
-function spark(v,c,fill,key){
+function spark(v,c,fill,key,accent=false){
  // Rendering thousands of SVG vertices per 100px row can block the
  // next poll. Keep both extremes in time order in each column and both
  // ends of each uninterrupted segment. Never bridge a missing sample.
  let min=Infinity,max=-Infinity,count=0;
  for(const value of v)if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
  if(!count)return '';
- const width=fill?240:120,end=Math.max(1,v.length-1);
+ const width=fill?240:accent?180:120,end=Math.max(1,v.length-1);
  let d='',pen=false,lo=-1,hi=-1,column=-1,last=-1;
  function point(i){
    if(i<=last)return;
@@ -65,6 +65,7 @@ function spark(v,c,fill,key){
    point(Math.min(lo,hi));point(Math.max(lo,hi));point(i);lo=hi=-1
  }
  for(let i=0;i<v.length;i++){
+   if(Number.isNaN(v[i])){flush(i-1);continue}
    if(!num(v[i])){flush(i-1);pen=false;continue}
    if(pen&&i<end&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
    const col=Math.floor(width*i/v.length);
@@ -76,9 +77,13 @@ function spark(v,c,fill,key){
    }
  }
  flush(v.length-1);
- return '<svg aria-hidden="true" class="'+(fill?'spark':'')+'" viewBox="0 0 100 40" preserveAspectRatio="none">'+
+ const base=accent&&min<0&&max>0?37-34*(-min)/(max-min):null;
+ const guide=base==null?'':'<line x1="0" x2="100" y1="'+base+'" y2="'+base+'" stroke="#688094" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>';
+ const endY=max===min?20:37-34*(v[end]-min)/(max-min);
+ const marker=accent&&num(v[end])?'<circle cx="100" cy="'+endY+'" r="1.9" fill="'+c+'"/>':'';
+ return '<svg aria-hidden="true" class="'+(fill?'spark':'')+'" viewBox="0 0 100 40" preserveAspectRatio="none">'+guide+
   (fill&&count===v.length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
-  '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(fill?1.5:1.15)+'"/></svg>'
+  '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(accent?1.9:fill?1.5:1.15)+'"/>'+marker+'</svg>'
 }
 let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
 function highFirst(){
@@ -167,15 +172,15 @@ function switchView(review,init=false){
  reviewMode=review;
  document.body.classList.toggle('watching',review);
  for(const id of ['marketCols','market','primary','st','compare','subtitle'])$(id).hidden=review;
- for(const id of ['sourceBar','reviewCols','manage','mobileReview','quickThemes'])$(id).hidden=!review;
+ for(const id of ['sourceBar','reviewCols','manage','mobileReview','quickThemes','focusMode'])$(id).hidden=!review;
  document.querySelector('[data-scope="1"]').hidden=review;
  for(const id of ['reviewView','marketView']){
    const active=(id==='reviewView')===review;
    $(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',active)
  }
  displayOrder=review?[3,1,0,2]:[1,0,2];
- on=review?[true,true,true,true]:[true,true,true];
- $('compare').value='0';pin='';scope=3;mode=1;tab=ALL;query='';$('filter').value='';
+ on=review?[false,false,false,true]:[true,true,true];
+ $('compare').value='0';pin='';scope=3;mode=review?4:1;tab=ALL;query='';$('filter').value='';
  pendingNotices.length=0;$('toast').hidden=true;
  updateWatch();
  theme=review?watchGroups[0].title:'机器人';
@@ -436,7 +441,8 @@ function render(){
    if(j===3&&!rows.length)sub='请添加个股';
    const label=globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j];
    const state=(on[j]?'':' off')+(rows.length?'':' noSamples');
-   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(curve.slice(0,top+1),c,true,j)+'</button>'
+   const path=reviewMode?Trend.trace(curve,sets[j],timeline,top):curve;
+   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(path.slice(0,top+1),c,true,j)+'</button>'
  }).join(''));
  const breadth=stats[3]||stats[0],{a,b,c,d,dominant}=breadth.same[top],flag=breadth.moves[top];
  set('breadth',c?'近 5 分钟　<b class="pos">'+a+'</b> 同涨　<b class="neg">'+b+'</b> 同跌　共 '+c+' 家':'近 5 分钟 · 等待可比样本');
@@ -453,7 +459,7 @@ function render(){
  }
  const focus=groups.flat().find(r=>r.code===pin)||(PlanMonitor.has(pin)&&{...compiled.memberships.get(pin)[3],color:'#ffcd73'})||HotCore.focus(pin);
  if(focus)unique.set(pin,focus);else pin='';
- for(const [code,row] of picked)unique.set(code,row);
+ if(mode!==2)for(const [code,row] of picked)unique.set(code,row);
  const wasSealed=r=>!!compiled.memberships.get(r.code)?.[1];
  const lines=[...unique.values()].sort((a,b)=>Number(wasSealed(a))-Number(wasSealed(b)));
  $('pin').hidden=!focus;$('pin').textContent=focus?focus.name+' ×':'';
@@ -461,7 +467,7 @@ function render(){
  buttons('mode','mode',mode);
  const start=zoomTime?Math.max(0,back(top,15)):0;
  const span=zoomTime?Math.max(900/timeline.step,top-start):timeline.last;
- plot({end:top,start,span,stats,lines,on,pin,signals:cache.signals});
+ plot({end:top,start,span,stats,sets,lines,on,pin,signals:cache.signals});
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
  $('track').setAttribute('aria-valuetext',timeLabel(top));$('moment').textContent=timeLabel(top);
  buttons('granularity','step',timeline.step);
@@ -477,7 +483,7 @@ function render(){
  $('latest').textContent=historical?(s.stamp==='15:00'?'回到收盘':'回到末尾'):seek==null?'最新分时':'回到最新';$('latest').disabled=seek==null;
  $('latest').title=historical?'定位到当前档案的最后一格':'退出回放，跟随最新行情';
  $('play').disabled=!max;
- renderTable(groups);renderEvents(groups);RiskRail.draw()
+ renderTable(groups);Trend.refresh();renderEvents(groups);RiskRail.draw()
 }
 
 function rowAt(source){
@@ -518,7 +524,7 @@ function identityCells(r){
 }
 function renderTable(groups){
  buttons('tabs','tab',tab);
- const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide'],['open',tab===1?'开盘溢价':'开盘','open-col'],['latest',tab===1?'当前溢价':'涨跌幅'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
+ const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide trendCell'],['latest',tab===1?'当前溢价':'涨跌幅','latest-col'],['open',tab===1?'开盘溢价':'开盘','open-col'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
  if(reviewMode)cols.splice(1,0,['rankLabel','地位','rankCell']);
  const deltaCol=timeline===Ten?['delta10','10 秒变动','point-change']:['delta','5 分变动','point-change'];
  const fastView=timeline===Three;
@@ -557,12 +563,18 @@ function renderTable(groups){
  $('pinnedCount').textContent=tableRows.length?'昨封 '+pinned+' / '+tableRows.length:'';
  const quality=r=>timeline.step<60?['缺价','分钟价','采样 '+timeline.hms(r.bucket[top]),'沿用 '+timeline.hms(r.bucket[top]),'同日成交明细'][r.quality[top]]:'分钟分时';
  const cell=(x,cls='',v=pct(x))=>'<td class="num '+sign(x)+' '+cls+'">'+v+'</td>';
+ const trend=r=>{
+   const tone=r.latest>0?'#ff7b80':r.latest<0?'#3be3b2':'#a8c9e1';
+   const path=reviewMode?Trend.trace(r.v,[r],timeline,top):r.v;
+   const svg=spark(path.slice(0,top+1),reviewMode?tone:r.color,false,null,reviewMode);
+   return reviewMode?'<button data-trend="'+r.code+'" title="放大分时与 5 分 K" aria-label="放大查看'+esc(r.name)+'分时与 5 分 K">'+(svg||'暂无分时')+'</button>':svg
+ };
  const speedCell=(v,limit,t)=>'<span class="num '+sign(v?.rate)+(Velocity.qualifies(v,limit)?' fast':'')+'" title="'+
    (v?Ten.hms(t)+' · '+v.span+' 秒涨速 '+pct(v.rate):'暂无可比报价')+'">'+pct(v?.rate)+'</span>';
  const rateCell=r=>'<td class="rates"><div>'+
    speedCell(r.rates?.fast,Velocity.short,r.rates?.t)+speedCell(r.rates?.minute,Velocity.long,r.rates?.t)+'</div></td>';
  set('tb',tableRows.map(r=>'<tr data-code="'+r.code+'" class="'+(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':'')+'" title="'+esc(r.tags.join(' · '))+'&#10;'+quality(r)+' · 点击高亮分时">'+identityCells(r)+
- '<td class="sidehide">'+spark(r.v.slice(0,top+1),r.color,false)+'</td>'+cell(r.open,'open-col')+cell(r.latest)+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
+ '<td class="sidehide trendCell">'+trend(r)+'</td>'+cell(r.latest,'latest-col')+cell(r.open,'open-col')+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
  (tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice):'<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline.step<60?8:5)||'—'))+'</td></tr>').join('')||'<tr><td colspan="'+cols.length+'"><div class="empty">该时点没有'+['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>')
 }
 function renderEvents(groups){
@@ -654,7 +666,7 @@ function choose(k){
  theme=k;cache=null;pin='';scope=3;query='';$('filter').value='';
  tab=ALL;
  const sets=compiled.groups.get(k);
- if(reviewMode&&mode===1)on[3]=true;
+ if(reviewMode&&(mode===1||mode===4))on[3]=true;
  if(!sets.some((rs,j)=>on[j]&&rs.some(visible))){
    const first=displayOrder.find(j=>sets[j].some(visible));
    if(first!=null)on[first]=true;
@@ -691,7 +703,7 @@ function help(){
      '<p>复盘视图排除创业板、科创板个股（代码以 30 或 68 开头）。金色线为本组全部有报价个股的等权涨幅，未触板股票也参与。蓝、橙、绿三条线分别只看组内昨封、今日触板和触及跌停的股票。点击卡片开关曲线，点击成分股高亮，点击异动回放。全市跌停提醒只在全市场视图生效。</p>'+
      '<p><b>持仓处理计划与交易计划</b>　最上方单列持仓，下一行显示交易计划。优先读取同一浏览器、同一站点保存的对应复盘表。点持仓股下方的策略展开详情，点股名定位分时，点警告回看。两行都排除 20cm，名单外的股票只单独叠加。同一只股票在两行都有时只预警一次。</p>'+
      '<p><b>退潮预警</b>　题材出现集体退潮时，逐只点名关联持仓和交易计划，即使个股还在上涨。计划股自身跌停、前排走弱且组内另有个股仍跌停，或题材同步回落且前排近 5 分钟下滑至少 0.5 个百分点并有其他成员同跌，也会提醒。前排含计划股和标注为核心、龙头、总龙、中军、情绪候选、前排的成员。走弱指达到该回落幅度、跌超 5% 或触板后尚未回封。提示用于提醒核查。查看其他题材时仍监测计划股所属各组。</p>'+
-     '<p><b>核心观察</b>　点击股名可同时高亮多条分时线，点「添加」可从组内或按股票名称、代码多选。手动观察仅用于对比，不变更题材成员、风控与均线。点「清空」取消对比，点手动股旁的 × 移出观察栏。实时与历史按题材分别保存在当前浏览器。</p><p><b>核心信号</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
+     '<p><b>重点视图</b>　默认显示题材等权和你选中的个股。点击上方指标卡开关对应均线，点「重点」恢复单条均线。只改变图中曲线，信号与统计始终按完整名单计算。</p><p><b>核心观察</b>　点击股名可同时高亮多条分时线，点「添加」可从组内或按股票名称、代码多选。手动观察仅用于对比，不变更题材成员、风控与均线。点「清空」取消对比，点手动股旁的 × 移出观察栏。实时与历史按题材分别保存在当前浏览器。</p><p><b>核心信号</b>　自动选取组内当日交易计划股及核心、总龙、龙头、中军、前排、高度、身位等角色。可在「管理个股」逐组指定核心或仅作跟随。约 15 秒涨跌达到 0.8% 且价差至少 3 分时先报核心急涨或急跌。随后 60 秒内，以提醒时价格为起点，其他成员至少 2 只且不少于其总数的三分之一同向变动达到 0.4% 和 2 分，核心仍保留至少一半原走势，才报跟涨或跟跌扩散。核心启动时已达到跟随门槛的股票不重复算作跟随。只用秒级报价和完整分笔，不跨午休。方向相同的核心提醒每组至少间隔 90 秒。图上空心点是核心异动，三角形是扩散等题材信号。先后顺序不代表因果。</p>'+
      '<p>左侧红绿条和图下同涨同跌按近 5 个交易分钟计算。两端可比至少 3 只且覆盖本组一半，至少三分之二同向，平均变化达到 ±0.50 个百分点，去掉该方向变动最大一只后其余仍平均同向变化至少 0.20 个百分点，才记录同步走强或回落。图中沿用超过 6 秒的旧价不计入可比样本。样本不足不会解除去重，反向信号可以立即触发。</p>'+
      '<p><b>分歧与回流</b>　比较同一时段内的 3、6、15、30、60 秒价格。两个核心反向急动、核心与同组个股明显反向或核心强弱分化，提示分歧。至少 3 只且超过半数组员同步走强，核心领涨并有后排参与，才提示启动。核心仍未翻红时只报水下修复。开盘走弱、同步回落或分歧后的启动，先报回流启动。强回流需要连续 9 秒全组有可核数据、至少三分之二走强、多数在昨收上方，且没有同窗明显走弱或题材风险。仅有三核心时注明后排未覆盖。</p>'+
      '<p><b>后排回吐</b>　核心先动后，跟涨扩散的观察期包含第 60 秒。后排相对本轮起点曾涨至少 0.8% 且至少 3 分，回吐过半就不再计入跟涨。核心仍强时，至少两只且不少于一半后排回吐过半，各自从高点跌至少 0.8% 且至少 3 分，提示题材分歧。分歧持续时保留警告。重新同步走强，或分歧条件消失且完整报价平稳 15 秒，才解除。</p>'+
@@ -758,6 +770,7 @@ function expand(){
 }
 document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
+ if(el.dataset.trend)return Trend.open(tableRows.find(r=>r.code===el.dataset.trend));
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
  if(d.channel||d.record!=null)return RiskRail.select(d);
@@ -781,7 +794,14 @@ document.addEventListener('click',e=>{
   const j=+d.layer;if(on[j]&&on.filter(Boolean).length===1)return toast('至少保留一组曲线');
   on[j]=!on[j];pin='';render();return
  }
- if(d.mode!=null){mode=+d.mode;if(mode===3)on[1]=true;if(mode===0)on[0]=true;if(mode===1&&reviewMode)on[3]=true;pin='';render();return}
+ if(d.mode!=null){
+   mode=+d.mode;
+   if(reviewMode){
+     // A new preset starts with a clean chart. Cards still toggle individual averages.
+     on=[mode===0||mode===2,mode===3||mode===2,mode===2,true]
+   }else if(mode===3)on[1]=true;else if(mode===0)on[0]=true;
+   pin='';render();return
+ }
  if(d.tab!=null){tab=+d.tab;pin='';highFirst();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
@@ -789,7 +809,7 @@ document.addEventListener('click',e=>{
  if(d.event!=null){
    const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
    scope=oldScope;pin=r.c||r.focus||'';tab=ALL;
-   if(!r.hot)on[r.c?r.j:signalLayer(r)]=true;
+   if(!r.hot&&(!reviewMode||mode!==4))on[r.c?r.j:signalLayer(r)]=true;
    highFirst();
    jump(r.i);presentAlerts([{...r,market:scope===1}],true,true);
    $('events').scrollTop=0;$('mainchart').scrollIntoView({block:'nearest'});return
@@ -863,5 +883,5 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();Observe.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();Observe.init();Trend.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});

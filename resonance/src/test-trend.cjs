@@ -1,0 +1,41 @@
+// Cursor and data-gap rules of the enlarged stock chart and compact traces.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const src=f=>fs.readFileSync(path.join(__dirname,f+'.js'),'utf8');
+const {Trend,Three,Ten}=new Function(src('model')+'\n'+src('trend')+';return {Trend,Three,Ten}')();
+const text=src('app');
+const spark=new Function('num',text.slice(text.indexOf('function spark('),text.indexOf('let s,compiled'))+';return spark')(Number.isFinite);
+const row=points=>({raw:points.map(([t,price])=>({sec:Three.toSec(t),price}))});
+const trade=row([['09:33',11],['09:30',10],['09:35',9],['09:36:02',10.5],['09:36:03',12],['11:30',10.2],['12:30',77],['13:00',9.9],['15:00',11]]);
+const open=Trend.bars(trade,Three.toSec('09:36:02'));
+assert.deepEqual(open[0],{open:10,high:11,low:9,close:9,end:34500});
+assert.deepEqual(open[1],{open:10.5,high:10.5,low:10.5,close:10.5,end:34562});
+assert(!open[2]);
+const full=Trend.bars(trade,54000);
+assert.equal(full.length,48);assert(!full[2]);assert.equal(full[1].high,12);
+assert.equal(full[23].close,10.2);assert.equal(full[24].open,9.9);assert.equal(full[47].close,11);
+assert(!full.some(x=>x?.high===77));
+const tape=Trend.bars({...trade,history:true},34562);
+assert.equal(tape[1].high,10.5);assert(!tape[2]);
+assert.equal(Trend.bars({...trade,history:true},54000)[3].close,12);
+for(const clock of [Three,Ten]){
+ const k=60/clock.step,values=Array(4*k+1).fill(null),quality=new Uint8Array(values.length);
+ for(const i of [0,k,2*k,4*k]){values[i]=i/k;quality[i]=1}
+ const r={quality};
+ const draw=Trend.trace(values,[r],clock,4*k);
+ assert.deepEqual(draw.filter(Number.isFinite),[0,1,2,4]);
+ assert(Number.isNaN(draw[1]));
+ assert.equal(draw[3*k],null);
+ assert.equal(Trend.trace(values,[r],clock,k-1)[1],null,'no next quote at the cursor');
+ assert.equal(values[1],null,'no writes into analysis arrays');
+ const svg=spark(draw,'#ccc',false,null,true);
+ assert(!/NaN|undefined/.test(svg));
+ assert.deepEqual(svg.split('<path d="')[1].split('"')[0].match(/[LM]/g),['M','L','L','M']);
+ const q=quality.slice(),v=values.slice();v[2]=-6;q[2]=2;
+ assert.equal(Trend.trace(v,[r,{quality:q}],clock,4*k)[2],-6);
+ assert.equal(Trend.trace(v,[r,{quality:q}],clock,4*k)[1],null);
+ const midday=Array(clock.last+1).fill(null),all=new Uint8Array(midday.length);
+ for(const i of [clock.mid,clock.mid+1,clock.mid+1+k]){midday[i]=9;all[i]=1}
+ const m=Trend.trace(midday,[{quality:all}],clock,clock.last);
+ assert.equal(m[clock.mid+1],9);assert(Number.isNaN(m[clock.mid+2]));
+}
+console.log('Minute trace continuity, real gaps, fast moves, morning/afternoon sessions and 5-minute OHLC cursor bounds passed.');

@@ -1,8 +1,8 @@
-// The same cursor drives the rail, the compact mobile control and the
+// The same cursor drives the rail and the
 // evidence dialog. A final market total is never used to backfill a replay.
 const BoardPanel=(()=>{
  function draw(){
-   $('limitScope').hidden=$('mobileLimits').hidden=!reviewMode;
+   $('limitScope').hidden=!reviewMode;
    if(!reviewMode){set('specialFocus','');return}
    const state=cycle.state(theme,top),outside=state.outside,inside=state.firsts;
    const clock=Model.seconds(timeLabel(top)),source=s.marketLimits?.day===s.day?s.marketLimits:null;
@@ -28,17 +28,16 @@ const BoardPanel=(()=>{
    const down=state.allKnown||core.length?core.length:'—';
    const count=n=>Number.isInteger(n)?n:'—';
    const market=aggregate?'<span class="marketTotal"><span>短线侠 · 全市场</span><time>'+esc(aggregate.stamp)+'</time></span>'+
-     '<span class="marketNumbers">涨停 <b class="pos">'+count(aggregate.up)+'</b>首板 <b>'+count(aggregate.first)+'</b>跌停 <b class="neg">'+count(aggregate.down)+'</b></span>':'';
+     '<span class="marketNumbers"><span>涨停 <b class="pos">'+count(aggregate.up)+'</b></span><span>首板 <b>'+count(aggregate.first)+'</b></span><span>跌停 <b class="neg">'+count(aggregate.down)+'</b></span></span>':'';
    const hidden=source?.stamp&&clock<Model.seconds(source.stamp);
    const feed=hidden?'回放至 '+clock.slice(0,5):historical?'同日收盘档案':s.poolSources?.up?'涨停 '+s.poolSources.up:'涨停池待核';
    const noFirst=state.absent?'09:45 后未见后排首板':clock<'09:45:00'?'09:45 开始核查首板':!ready?'暂无完整首板证据':'尚未出现后排首板';
    set('limitScope','<button id="poolDetail" aria-haspopup="dialog" aria-label="首板与跌停扩散，查看题材纪律">'+
-     '<span class="poolTop"><b>'+icon('pulse',15)+'涨跌停跟踪</b><small>当前题材 '+icon('right',12)+'</small></span>'+
+     '<span class="poolTop"><b>'+icon('pulse',15)+'涨跌停跟踪</b><small>查看明细 '+icon('right',12)+'</small></span>'+
      '<span class="poolCounts">'+line('后排首板',seen,total?'pos':'')+line('名单外',outside.length||'0')+line('核心跌停',down,core.length?'neg':'')+'</span>'+
      '<span class="poolRisk'+(spread||core.length?' hot':'')+'">'+esc(caption)+'</span>'+
-     (list.length?list.slice(0,3).map(first).join(''):'<span class="poolEmpty">'+noFirst+'</span>')+
+     (list.length?'<span class="poolRecent">'+list.slice(0,3).map(first).join('')+'</span>':'<span class="poolEmpty">'+noFirst+'</span>')+
      (market||'<span class="poolFoot">'+esc(feed)+'</span>')+'</button>');
-   $('mobileLimits').textContent='名单外首板 '+outside.length+'　'+current+'　›';
    if(!$('cycleDialog').open)return;
    const item=x=>'<div class="cycleLine"><b>'+esc(x.name)+' <small>'+esc(x.code)+'</small></b><span>'+esc(x.tag)+' · '+esc(x.time)+' · '+esc(x.source)+'</span></div>';
    const intro=spread?spread.reason:caption;
@@ -57,7 +56,7 @@ const BoardPanel=(()=>{
      '　盘中价位由腾讯报价或同日成交核对。至少一只核心与另一只组内股同时跌停才提示扩散。</p></div>')
  }
  function init(){
-   for(const id of ['limitScope','mobileLimits'])$(id).onclick=()=>{
+   $('limitScope').onclick=()=>{
      $('cycleBar').click();$('outsideBoards').scrollIntoView({block:'nearest'})
    }
  }
