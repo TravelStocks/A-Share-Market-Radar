@@ -3,15 +3,54 @@
 const BoardScope=(()=>{
  const clean=value=>String(value??'').trim().replace(/\s+/g,'').replace(/概念$/,'').toUpperCase();
  const alias=new Map([['量子','量子科技'],['量子安全','量子科技'],['量子通信','量子科技'],
-   ['量子计算','量子科技'],['人形机器人','机器人'],['旅游','文旅'],['旅游酒店','文旅'],
+   ['量子计算','量子科技'],['网安','网络安全'],['网络信息安全','网络安全'],
+   ['人形机器人','机器人'],['旅游','文旅'],['旅游酒店','文旅'],
    ['半导体芯片','芯片'],['人工智能应用','AI应用']]);
  const token=v=>alias.get(clean(v))||clean(v);
- function match(title,row){
-   const names=new Set([title,...title.split(/[与和、+／/·]/)].map(token)
-     .filter(n=>n.length>=2&&!/^(?:其他|科技|其他科技|旧周期|对照|未分类)$/.test(n)));
-   const tags=Array.isArray(row.tags)?row.tags:[];
-   return [row.plate,...tags].find(v=>typeof v==='string'&&names.has(token(v)))
+ const parts=v=>[...new Set(clean(v).split(/[与和及、+＋／/·]/).filter(Boolean).map(token))];
+ // These are alternate names for one *combined* review ladder. A session
+ // with separate quantum and network ladders must keep them independent.
+ const digital='数字经济',family=['量子科技','网络安全',digital];
+ function combined(v){
+   const names=parts(v);
+   return token(v)===digital||names.length>1&&names.every(n=>family.includes(n))
  }
+ function identity(v){
+   return combined(v)?'量子与网络安全':parts(v).sort().join('+')
+ }
+ function labels(title){
+   return new Set([token(title),...parts(title),...(combined(title)?family:[])]
+     .filter(n=>n.length>=2&&!/^(?:其他|科技|其他科技|旧周期|对照|未分类)$/.test(n)))
+ }
+ // Route a plan to a published ladder only when the name is unambiguous.
+ // Keep the original title as the key for edits, replays and daily locks.
+ function resolve(value,titles){
+   if(!value||titles.includes(value))return value;
+   const exact=titles.filter(t=>clean(t)===clean(value));
+   if(exact.length)return exact.length===1?exact[0]:value;
+   const same=titles.filter(t=>identity(t)===identity(value));
+   const hits=same.length?same:titles.filter(t=>combined(t)&&labels(t).has(token(value)));
+   return hits.length===1?hits[0]:value
+ }
+ function search(title,q){
+   return identity(title)===identity(q)||[...labels(title)].some(n=>n.includes(clean(q)))
+ }
+ function matcher(title){
+   const names=labels(title),group=parts(title).length>1||combined(title)?identity(title):'';
+   return row=>{
+     const tags=Array.isArray(row.tags)?row.tags:[];
+     const main=clean(row.plate)?row.plate:tags[0];
+     for(const raw of [main,...tags]){
+       if(typeof raw!=='string')continue;
+       const key=token(raw);
+       // A secondary "数字经济" alone is common on unrelated wine/tourism
+       // names. An explicit quantum or network tag can still qualify them.
+       if(key===digital&&token(main)!==digital)continue;
+       if(names.has(key)||group&&identity(raw)===group)return raw
+     }
+   }
+ }
+ const match=(title,row)=>matcher(title)(row);
  function dated(t){
    return typeof t==='string'&&/^\d{2}:[0-5]\d:[0-5]\d$/.test(t)&&
      (t>='09:25:00'&&t<='11:30:00'||t>='13:00:00'&&t<='15:00:00')
@@ -19,7 +58,7 @@ const BoardScope=(()=>{
  function external(title,rows,s,exclude=[]){
    const skip=new Set([...exclude,...rows.map(r=>r.code),...(s.yest||[]).map(r=>r.code)]);
    const prior=s.prevDay&&s.prevDay<s.day&&s.yest?.length;
-   const result=new Map();
+   const result=new Map(),belongs=matcher(title);
    for(const entry of s.up||[]){
      const proof=entry.boardProof;
      const r=entry.industryOnly&&entry.poolDay===s.day&&proof?.day===s.day?
@@ -30,7 +69,7 @@ const BoardScope=(()=>{
      const legacy=!r.source&&!r.poolDay&&s.review?.day===s.prevDay&&Array.isArray(s.focus)&&r.tags?.length>1;
      if(!legacy&&(r.poolDay!==s.day||r.source!=='短线侠'))continue;
      if(r.boards>1||!(prior||r.boards===1&&!legacy&&r.sealed))continue;
-     const tag=match(title,r);
+     const tag=belongs(r);
      if(!tag)continue;
      const saved=result.get(r.code);
      if(!saved||r.first<saved.time)result.set(r.code,{code:r.code,name:r.name,time:r.first,tag,source:legacy?'同日档案':'短线侠'})
@@ -48,7 +87,7 @@ const BoardScope=(()=>{
      others:others.map(r=>r.name),reason:'核心 '+leaders.map(r=>r.name).join('、')+' 跌停'+
        (others.length?' · 同跌停 '+others.map(r=>r.name).join('、'):' · 多核心同时封死')}
  }
- return {match,external,spread}
+ return {match,external,spread,resolve,search,combined}
 })();
 // The 3-second clock remains the
 // source when the visible chart is coarser. No closing-board counts are used.

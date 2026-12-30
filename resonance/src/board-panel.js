@@ -22,7 +22,8 @@ const BoardPanel=(()=>{
    const line=(label,v,style='')=>'<span><small>'+label+'</small><b class="'+style+'">'+v+'</b></span>';
    const extra=outside.map(x=>({...x,external:true}));
    const list=[...extra,...inside].sort((a,b)=>b.time.localeCompare(a.time));
-   const first=item=>'<span class="poolName"><em class="'+(item.external?'ext':'')+'">'+(item.external?'名单外':'组内')+'</em>'+
+   const badge=item=>!item.external?'组内':item.tag.length<=5?'外 · '+esc(item.tag):'名单外';
+   const first=item=>'<span class="poolName"><em class="'+(item.external?'ext':'')+'">'+badge(item)+'</em>'+
      '<b>'+esc(item.name)+'</b><time>'+esc(item.time.slice(0,5))+'</time></span>';
    const down=state.allKnown||core.length?core.length:'—';
    const count=n=>Number.isInteger(n)?n:'—';
@@ -42,7 +43,12 @@ const BoardPanel=(()=>{
    const item=x=>'<div class="cycleLine"><b>'+esc(x.name)+' <small>'+esc(x.code)+'</small></b><span>'+esc(x.tag)+' · '+esc(x.time)+' · '+esc(x.source)+'</span></div>';
    const intro=spread?spread.reason:caption;
    const desc=s.poolSources;
+   const byTag=new Map();
+   for(const row of outside)byTag.set(row.tag,(byTag.get(row.tag)||0)+1);
+   const summary=[...byTag].sort((a,b)=>b[1]-a[1]).map(([tag,n])=>esc(tag)+' '+n+' 只').join(' · ');
+   const mapping=BoardScope.combined(theme)?'<p class="poolMapping">数字经济、量子科技、网络安全按同一主线核查。仅挂数字经济副标签的个股不计入。</p>':'';
    set('outsideBoards','<div class="poolProof"><h3>同题材名单外首板 · '+outside.length+'</h3>'+
+     (summary?'<p class="poolOrigin">'+summary+' → '+esc(theme)+'</p>':'')+mapping+
      (list.filter(r=>r.external).map(item).join('')||'<p>当前时点无可核记录</p>')+
      '<p>计入 09:45 首板核查。首封后炸开仍保留记录。名单外个股不计入均线、同涨同跌或组内接力。</p>'+
      '<h3>'+esc(current)+' · 组内跌停 '+floor.length+' 只</h3><p>'+esc(intro)+(floor.length?'　'+esc(floor.map(r=>r.name).join('、')):'')+'</p>'+

@@ -1566,6 +1566,9 @@ button:focus-visible .stockRank{color:#fff}
 .poolProof{margin:12px 0;border-block:1px solid var(--line);padding:10px 3px;line-height:1.6}
 .poolProof p{font-size:12px;color:var(--sub);margin:6px 0 9px}
 .poolProof small{font:11px var(--mono);color:var(--muted)}
+.poolProof .poolOrigin{color:var(--teal);font-weight:650;overflow-wrap:anywhere}
+.poolName b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poolName em,.poolName time{flex:none}
 #stageBadge{flex:0 1 auto;max-width:12em;border:1px solid #30516c;border-radius:4px;padding:3px 7px;color:#a8cfff;background:#142c40;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stageBadge:hover{border-color:#86bfe8;color:#ddf2ff}
 #stageBadge[data-risk="1"]{background:#39291d;color:#ffbd71;border-color:#78532c}

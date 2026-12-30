@@ -31,6 +31,30 @@ assert.equal(BoardScope.external(title,stocks,{...session,up:[{...outside,boards
 assert.equal(BoardScope.external(title,stocks,{...session,yest:[],up:[{...outside,boards:0,sealed:false}]}).length,0);
 assert.equal(BoardScope.external(title,stocks,{...session,up:[{...outside,plate:'量子科技',tags:[]}]}).length,1);
 assert(!BoardScope.match('机器人',{tags:['机器人零部件']}));
+const digital={...outside,plate:'数字经济',tags:['数字经济','数据安全']};
+const tourist={...other,plate:'旅游',tags:['旅游','数字经济']};
+for(const variant of [title,'数字经济','量子科技与网络安全','数字经济与网络安全','量子科技与数字经济','网安／量子通信']){
+ assert(BoardScope.combined(variant));
+ assert.equal(BoardScope.match(variant,digital),'数字经济');
+ assert.equal(BoardScope.match(variant,outside),'网络安全');
+ assert.equal(BoardScope.match(variant,{tags:['量子安全']}),'量子安全');
+ assert.equal(BoardScope.match(variant,tourist),undefined);
+ assert.equal(BoardScope.match(variant,{tags:['黄酒','数字经济']}),undefined);
+ assert.equal(BoardScope.match(variant,{plate:'旅游',tags:['数字经济','量子科技']}),'量子科技');
+ assert.equal(BoardScope.match(variant,{plate:'数字经济园区',tags:['数字经济设备']}),undefined);
+ assert.equal(BoardScope.match(variant,{tags:['AI应用','算力','信创']}),undefined);
+ assert(BoardScope.search(variant,'数字经济'));
+ assert.equal(BoardScope.resolve('数字经济',[variant,'机器人']),variant)
+}
+for(const single of ['网络安全','量子科技','消费与旅游','机器人','AI应用'])assert(!BoardScope.match(single,digital));
+assert.equal(BoardScope.resolve('数字经济',['量子科技','网络安全']),'数字经济');
+assert.equal(BoardScope.resolve('数字经济',[title,'数字经济']),'数字经济');
+assert.equal(BoardScope.resolve('数字经济',[title,'量子科技与网络安全']),'数字经济');
+assert.equal(BoardScope.resolve('消费与文旅',['消费与旅游','量子科技']),'消费与旅游');
+assert.equal(BoardScope.match('消费与文旅',{tags:['旅游与消费']}),'旅游与消费');
+assert.equal(BoardScope.match('消费与文旅',{tags:['旅游与白酒']}),undefined);
+assert.equal(BoardScope.resolve('华为',['华为、其他科技、医药与并购']),'华为');
+assert.equal(BoardScope.match(title,{plate:'数字经济概念',tags:[]}),'数字经济概念');
 const hit=run(),missing=run({up:[]});
 assert.equal(hit.state('09:45:00').level,1);
 assert.equal(hit.state('09:45:06').outside.length,0);
@@ -46,6 +70,15 @@ assert.deepEqual(data(hit.market),data(missing.market));
 const early=run({up:[{...outside,first:'09:30:00'}]});
 assert(!early.events.some(e=>e.kind==='后排无板'));
 const times=(n,t)=>n===0||n===1&&t>='09:45:12'&&t<'09:45:30'?9:10;
+const aliasRun=run({up:[{...outside,first:'09:45:30'},digital,tourist],times,stage:'range'});
+assert.equal(aliasRun.state('09:45:06').outside.length,0);
+assert.equal(aliasRun.state('09:45:09').outside[0].tag,'数字经济');
+assert.equal(aliasRun.state('09:46:00').outside.length,1);
+assert.equal(aliasRun.state('09:46:00').lock.code,stocks[0].code);
+assert.deepEqual(data(run({up:[digital,tourist]}).market),data(missing.market));
+assert.equal(run({up:[tourist]}).state('09:46:00').level,1);
+assert.equal(run({up:[digital]}).state('09:46:00').level,0);
+assert.equal(run({up:[digital],hide:[digital.code]}).state('09:46:00').level,1);
 const falling=run({times});
 assert.equal(falling.state('09:45:00').level,2);
 assert.equal(falling.state('09:45:09').level,1);
@@ -56,4 +89,12 @@ assert.deepEqual(falling.events.filter(e=>e.kind==='跌停扩散').map(e=>e.time
 assert(!falling.events.some(e=>e.kind==='集体退潮'));
 for(const stage of ['range','fall'])assert(run({times,stage}).state('09:46:00').lock);
 assert(!run({times:(n,t)=>n===0?(t<'09:45:12'?9:10):n===1&&t>='09:45:12'?9:10}).events.some(e=>e.kind==='跌停扩散'));
+// Verify dated archive precedence with actual secondary tags, not just fixtures.
+const {session:archive}=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(__dirname,'../history/2026-12-29.json.gz'))));
+const ladder=archive.review.groups.find(g=>g.title===title);
+const entries=BoardScope.external(title,ladder.stocks,archive);
+for(const code of ['002819','000032','002657'])assert(entries.some(x=>x.code===code&&x.tag==='数字经济'),code);
+for(const code of ['601579','600706','002439'])assert(!entries.some(x=>x.code===code),code);
+assert.equal(new Set(entries.map(r=>r.code)).size,entries.length);
+console.log('2026-12-29',entries.length,entries.map(r=>r.name).join('、'));
 console.log('External first boards, cursor isolation, averages, stale evidence, excluded names and simultaneous floor risks passed.');

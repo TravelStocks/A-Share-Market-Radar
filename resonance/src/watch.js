@@ -13,8 +13,15 @@ const Watch = (()=>{
  // Keep the full publication and personal edits intact. Filter before compiling
  // the review universe so hidden stocks cannot affect breadth, events or exports.
  const eligible=r=>!/^(30|68)/.test(r.code);
- const plans=()=>ReviewSource.plans(source,STOCK_NAMES).filter(eligible);
- const holdings=()=>ReviewSource.holdings(source,STOCK_NAMES).filter(eligible);
+ function align(rows){
+   const titles=source.groups.slice(0,4).map(g=>g.title);
+   return rows.filter(eligible).map(p=>{
+     const theme=BoardScope.resolve(p.theme,titles);
+     return theme===p.theme?p:{...p,theme,sourceTheme:p.theme}
+   })
+ }
+ const plans=()=>align(ReviewSource.plans(source,STOCK_NAMES));
+ const holdings=()=>align(ReviewSource.holdings(source,STOCK_NAMES));
  let liveSource=source,archiveDay='',archiveTicket=0,editsKey=editKey;
  const edits=new Map();
  function loadEdits(k){
@@ -92,7 +99,7 @@ const Watch = (()=>{
      const plan=list.find(p=>p.code===r.code&&(!p.theme||key(p.theme)===key(title)));
      const rankLabel=classify(r,setting,plan);
      const planNote=position(plan);
-     const detail=[setting!=null?'手动 · '+rankLabel:'',planNote?'计划 · '+planNote:'',r.role&&'梯队 · '+r.role,r.position].filter(Boolean).join('　');
+     const detail=[setting!=null?'手动 · '+rankLabel:'',planNote?'计划 · '+planNote:'',plan?.sourceTheme&&'原题材 · '+plan.sourceTheme,r.role&&'梯队 · '+r.role,r.position].filter(Boolean).join('　');
      const monitor=setting==='capacity'?undefined:typeof setting==='string'?!['middle','rear'].includes(setting):setting;
      return {...r,rankLabel,planNote,detail,setting,core:monitor,positionRole:['lead','catch'].includes(setting)?setting:null,
        priority:monitor===false?null:r.priority}
@@ -216,7 +223,7 @@ const Watch = (()=>{
      const period=stage(title);
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
-     if(q&&!title.toLowerCase().includes(q)&&!match)continue;
+     if(q&&!title.toLowerCase().includes(q)&&!match&&!BoardScope.search(title,q))continue;
      const relay=flows.state(title,top);
      const state=cycle.state(title,top);
      const pressure=RiskWatch.forChart(title,top);

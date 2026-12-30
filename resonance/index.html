@@ -1572,6 +1572,9 @@ button:focus-visible .stockRank{color:#fff}
 .poolProof{margin:12px 0;border-block:1px solid var(--line);padding:10px 3px;line-height:1.6}
 .poolProof p{font-size:12px;color:var(--sub);margin:6px 0 9px}
 .poolProof small{font:11px var(--mono);color:var(--muted)}
+.poolProof .poolOrigin{color:var(--teal);font-weight:650;overflow-wrap:anywhere}
+.poolName b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poolName em,.poolName time{flex:none}
 #stageBadge{flex:0 1 auto;max-width:12em;border:1px solid #30516c;border-radius:4px;padding:3px 7px;color:#a8cfff;background:#142c40;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stageBadge:hover{border-color:#86bfe8;color:#ddf2ff}
 #stageBadge[data-risk="1"]{background:#39291d;color:#ffbd71;border-color:#78532c}
@@ -11718,15 +11721,54 @@ const Discipline=(()=>{
 const BoardScope=(()=>{
  const clean=value=>String(value??'').trim().replace(/\s+/g,'').replace(/概念$/,'').toUpperCase();
  const alias=new Map([['量子','量子科技'],['量子安全','量子科技'],['量子通信','量子科技'],
-   ['量子计算','量子科技'],['人形机器人','机器人'],['旅游','文旅'],['旅游酒店','文旅'],
+   ['量子计算','量子科技'],['网安','网络安全'],['网络信息安全','网络安全'],
+   ['人形机器人','机器人'],['旅游','文旅'],['旅游酒店','文旅'],
    ['半导体芯片','芯片'],['人工智能应用','AI应用']]);
  const token=v=>alias.get(clean(v))||clean(v);
- function match(title,row){
-   const names=new Set([title,...title.split(/[与和、+／/·]/)].map(token)
-     .filter(n=>n.length>=2&&!/^(?:其他|科技|其他科技|旧周期|对照|未分类)$/.test(n)));
-   const tags=Array.isArray(row.tags)?row.tags:[];
-   return [row.plate,...tags].find(v=>typeof v==='string'&&names.has(token(v)))
+ const parts=v=>[...new Set(clean(v).split(/[与和及、+＋／/·]/).filter(Boolean).map(token))];
+ // These are alternate names for one *combined* review ladder. A session
+ // with separate quantum and network ladders must keep them independent.
+ const digital='数字经济',family=['量子科技','网络安全',digital];
+ function combined(v){
+   const names=parts(v);
+   return token(v)===digital||names.length>1&&names.every(n=>family.includes(n))
  }
+ function identity(v){
+   return combined(v)?'量子与网络安全':parts(v).sort().join('+')
+ }
+ function labels(title){
+   return new Set([token(title),...parts(title),...(combined(title)?family:[])]
+     .filter(n=>n.length>=2&&!/^(?:其他|科技|其他科技|旧周期|对照|未分类)$/.test(n)))
+ }
+ // Route a plan to a published ladder only when the name is unambiguous.
+ // Keep the original title as the key for edits, replays and daily locks.
+ function resolve(value,titles){
+   if(!value||titles.includes(value))return value;
+   const exact=titles.filter(t=>clean(t)===clean(value));
+   if(exact.length)return exact.length===1?exact[0]:value;
+   const same=titles.filter(t=>identity(t)===identity(value));
+   const hits=same.length?same:titles.filter(t=>combined(t)&&labels(t).has(token(value)));
+   return hits.length===1?hits[0]:value
+ }
+ function search(title,q){
+   return identity(title)===identity(q)||[...labels(title)].some(n=>n.includes(clean(q)))
+ }
+ function matcher(title){
+   const names=labels(title),group=parts(title).length>1||combined(title)?identity(title):'';
+   return row=>{
+     const tags=Array.isArray(row.tags)?row.tags:[];
+     const main=clean(row.plate)?row.plate:tags[0];
+     for(const raw of [main,...tags]){
+       if(typeof raw!=='string')continue;
+       const key=token(raw);
+       // A secondary "数字经济" alone is common on unrelated wine/tourism
+       // names. An explicit quantum or network tag can still qualify them.
+       if(key===digital&&token(main)!==digital)continue;
+       if(names.has(key)||group&&identity(raw)===group)return raw
+     }
+   }
+ }
+ const match=(title,row)=>matcher(title)(row);
  function dated(t){
    return typeof t==='string'&&/^\d{2}:[0-5]\d:[0-5]\d$/.test(t)&&
      (t>='09:25:00'&&t<='11:30:00'||t>='13:00:00'&&t<='15:00:00')
@@ -11734,7 +11776,7 @@ const BoardScope=(()=>{
  function external(title,rows,s,exclude=[]){
    const skip=new Set([...exclude,...rows.map(r=>r.code),...(s.yest||[]).map(r=>r.code)]);
    const prior=s.prevDay&&s.prevDay<s.day&&s.yest?.length;
-   const result=new Map();
+   const result=new Map(),belongs=matcher(title);
    for(const entry of s.up||[]){
      const proof=entry.boardProof;
      const r=entry.industryOnly&&entry.poolDay===s.day&&proof?.day===s.day?
@@ -11745,7 +11787,7 @@ const BoardScope=(()=>{
      const legacy=!r.source&&!r.poolDay&&s.review?.day===s.prevDay&&Array.isArray(s.focus)&&r.tags?.length>1;
      if(!legacy&&(r.poolDay!==s.day||r.source!=='短线侠'))continue;
      if(r.boards>1||!(prior||r.boards===1&&!legacy&&r.sealed))continue;
-     const tag=match(title,r);
+     const tag=belongs(r);
      if(!tag)continue;
      const saved=result.get(r.code);
      if(!saved||r.first<saved.time)result.set(r.code,{code:r.code,name:r.name,time:r.first,tag,source:legacy?'同日档案':'短线侠'})
@@ -11763,7 +11805,7 @@ const BoardScope=(()=>{
      others:others.map(r=>r.name),reason:'核心 '+leaders.map(r=>r.name).join('、')+' 跌停'+
        (others.length?' · 同跌停 '+others.map(r=>r.name).join('、'):' · 多核心同时封死')}
  }
- return {match,external,spread}
+ return {match,external,spread,resolve,search,combined}
 })();
 // The 3-second clock remains the
 // source when the visible chart is coarser. No closing-board counts are used.
@@ -12103,7 +12145,8 @@ const BoardPanel=(()=>{
    const line=(label,v,style='')=>'<span><small>'+label+'</small><b class="'+style+'">'+v+'</b></span>';
    const extra=outside.map(x=>({...x,external:true}));
    const list=[...extra,...inside].sort((a,b)=>b.time.localeCompare(a.time));
-   const first=item=>'<span class="poolName"><em class="'+(item.external?'ext':'')+'">'+(item.external?'名单外':'组内')+'</em>'+
+   const badge=item=>!item.external?'组内':item.tag.length<=5?'外 · '+esc(item.tag):'名单外';
+   const first=item=>'<span class="poolName"><em class="'+(item.external?'ext':'')+'">'+badge(item)+'</em>'+
      '<b>'+esc(item.name)+'</b><time>'+esc(item.time.slice(0,5))+'</time></span>';
    const down=state.allKnown||core.length?core.length:'—';
    const count=n=>Number.isInteger(n)?n:'—';
@@ -12123,7 +12166,12 @@ const BoardPanel=(()=>{
    const item=x=>'<div class="cycleLine"><b>'+esc(x.name)+' <small>'+esc(x.code)+'</small></b><span>'+esc(x.tag)+' · '+esc(x.time)+' · '+esc(x.source)+'</span></div>';
    const intro=spread?spread.reason:caption;
    const desc=s.poolSources;
+   const byTag=new Map();
+   for(const row of outside)byTag.set(row.tag,(byTag.get(row.tag)||0)+1);
+   const summary=[...byTag].sort((a,b)=>b[1]-a[1]).map(([tag,n])=>esc(tag)+' '+n+' 只').join(' · ');
+   const mapping=BoardScope.combined(theme)?'<p class="poolMapping">数字经济、量子科技、网络安全按同一主线核查。仅挂数字经济副标签的个股不计入。</p>':'';
    set('outsideBoards','<div class="poolProof"><h3>同题材名单外首板 · '+outside.length+'</h3>'+
+     (summary?'<p class="poolOrigin">'+summary+' → '+esc(theme)+'</p>':'')+mapping+
      (list.filter(r=>r.external).map(item).join('')||'<p>当前时点无可核记录</p>')+
      '<p>计入 09:45 首板核查。首封后炸开仍保留记录。名单外个股不计入均线、同涨同跌或组内接力。</p>'+
      '<h3>'+esc(current)+' · 组内跌停 '+floor.length+' 只</h3><p>'+esc(intro)+(floor.length?'　'+esc(floor.map(r=>r.name).join('、')):'')+'</p>'+
@@ -15387,8 +15435,15 @@ const Watch = (()=>{
  // Keep the full publication and personal edits intact. Filter before compiling
  // the review universe so hidden stocks cannot affect breadth, events or exports.
  const eligible=r=>!/^(30|68)/.test(r.code);
- const plans=()=>ReviewSource.plans(source,STOCK_NAMES).filter(eligible);
- const holdings=()=>ReviewSource.holdings(source,STOCK_NAMES).filter(eligible);
+ function align(rows){
+   const titles=source.groups.slice(0,4).map(g=>g.title);
+   return rows.filter(eligible).map(p=>{
+     const theme=BoardScope.resolve(p.theme,titles);
+     return theme===p.theme?p:{...p,theme,sourceTheme:p.theme}
+   })
+ }
+ const plans=()=>align(ReviewSource.plans(source,STOCK_NAMES));
+ const holdings=()=>align(ReviewSource.holdings(source,STOCK_NAMES));
  let liveSource=source,archiveDay='',archiveTicket=0,editsKey=editKey;
  const edits=new Map();
  function loadEdits(k){
@@ -15466,7 +15521,7 @@ const Watch = (()=>{
      const plan=list.find(p=>p.code===r.code&&(!p.theme||key(p.theme)===key(title)));
      const rankLabel=classify(r,setting,plan);
      const planNote=position(plan);
-     const detail=[setting!=null?'手动 · '+rankLabel:'',planNote?'计划 · '+planNote:'',r.role&&'梯队 · '+r.role,r.position].filter(Boolean).join('　');
+     const detail=[setting!=null?'手动 · '+rankLabel:'',planNote?'计划 · '+planNote:'',plan?.sourceTheme&&'原题材 · '+plan.sourceTheme,r.role&&'梯队 · '+r.role,r.position].filter(Boolean).join('　');
      const monitor=setting==='capacity'?undefined:typeof setting==='string'?!['middle','rear'].includes(setting):setting;
      return {...r,rankLabel,planNote,detail,setting,core:monitor,positionRole:['lead','catch'].includes(setting)?setting:null,
        priority:monitor===false?null:r.priority}
@@ -15590,7 +15645,7 @@ const Watch = (()=>{
      const period=stage(title);
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
-     if(q&&!title.toLowerCase().includes(q)&&!match)continue;
+     if(q&&!title.toLowerCase().includes(q)&&!match&&!BoardScope.search(title,q))continue;
      const relay=flows.state(title,top);
      const state=cycle.state(title,top);
      const pressure=RiskWatch.forChart(title,top);
