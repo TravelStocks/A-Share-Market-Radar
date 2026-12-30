@@ -7,6 +7,16 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  // Assertions below refer to the bundled 12/18 close, independent of today's live pools.
  const p=await b.newPage({offline:true,viewport:{width:1440,height:925},acceptDownloads:true});
  const errors=[];p.on("pageerror",e=>errors.push(String(e)));p.on("console",m=>{if(m.type()==="error")console.log("error",m.text().slice(0,130))});
+ // Inspect the actual canvas ticks without depending on chart internals.
+ await p.addInitScript(()=>{
+   const c=CanvasRenderingContext2D.prototype,fill=c.fillText,clear=c.clearRect;
+   c.clearRect=function(...args){if(this.canvas.id==='plot')window.ticks=[];return clear.apply(this,args)};
+   c.fillText=function(t,x,...args){
+     if(this.canvas.id==='plot'&&/^\d\d:/.test(t))window.ticks.push([t,x]);
+     return fill.call(this,t,x,...args)
+   }
+ });
+ const ticks=()=>p.evaluate(()=>window.ticks);
  const results={};p.on('response',r=>{if(/^https/.test(r.url()))results[new URL(r.url()).hostname]=r.status()});
  const $=id=>p.locator(id);
  const text=async id=>$(id).innerText();
@@ -89,6 +99,8 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  await $('#zoomTime').click();
  assert.equal(await text('#moment'),'09:44:50');
  assert.equal(await $('#zoomTime').getAttribute('aria-pressed'),'true');
+ assert.equal(await text('#zoomTime'),'看上午');
+ assert.equal((await ticks()).at(-1)[0],'09:45:00');
  await p.mouse.move(5,5);await p.waitForTimeout(150);
  await $('#mainchart').screenshot({path:'ten-second-view.png'});
  await $('#zoomTime').click();
@@ -96,14 +108,24 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  // Both session boundaries are valid points. One step skips the entire lunch break.
  await seekTo(720);
  assert.equal(await text('#moment'),'11:30:00');
+ const am=await ticks();
+ assert.deepEqual(am.map(t=>t[0]),['09:30','09:45','10:00','10:15','10:30','10:45','11:00','11:15','11:30']);
+ const box=await $('#graph').boundingBox();
+ await p.mouse.move(box.x+am[4][1],box.y+70);
+ assert.match(await text('#tip'),/10:30:00/);
  await $('#track').press('ArrowRight');
  assert.equal(await text('#moment'),'13:00:00');
+ const pm=await ticks();
+ assert.equal(pm.at(-1)[0],'15:00');
+ assert.equal(pm[4][0],'11:30 / 13:00');
+ assert.equal(pm[4][1],am[4][1]);
  await $('#track').press('ArrowRight');
  assert.equal(await text('#moment'),'13:00:10');
  await $('#track').press('ArrowLeft');
  await step(60,'13:00');
  assert.equal(await $('#track').inputValue(),'121');
  await seekTo(95);
+ assert.equal((await ticks()).at(-1)[0],'11:30');
  assert.equal(await text('#moment'),'11:05');await checkPinned(13,18,1);
  assert.equal(await topCode(),'002146');assert.equal(await status('002146'),'跌停');
  assert.equal(await topCode(1),'600376');assert.equal(await height('600376'),'昨4连板');

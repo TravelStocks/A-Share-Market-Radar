@@ -42,9 +42,15 @@ function graphView(goto){
     line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#586574':'#29303b',1,v===0?[5,4]:[2,5]);
     label((v>0?'+':'')+v+'%',left-7,y,v===0?'#e6edf9':'#a1afc4','right',small?10:12);
   }
-  const split=timeline.mid+.5,zoom=span<timeline.last;
-  const ticks=zoom?Array.from({length:small?4:6},(_,i)=>start+Math.round(i*span/(small?3:5))):
-    (small?[0,60,120,180,240]:[0,30,60,90,120,150,180,210,240]).map(m=>m===120?split:m*60/timeline.step+(m>120?1:0));
+  const split=timeline.mid+.5,zoom=S.zoom;
+  const divisions=zoom?(small?3:5):(small?4:8);
+  const ticks=Array.from({length:divisions+1},(_,i)=>{
+    if(zoom)return start+Math.round(i*span/divisions);
+    if(span===timeline.mid)return i*span/divisions;
+    // Keep the two distinct observations at 11:30 and 13:00.
+    const slot=i*2*timeline.mid/divisions;
+    return slot===timeline.mid?split:slot+(slot>timeline.mid?1:0)
+  });
   if(zoom&&split>start&&split<start+span)line(X(split),base,X(split),zero+17,'#486176',1,[5,5]);
   for(const i of ticks){
    const x=X(i);line(x,base,x,zero+17,i===split?'#434f61':'#242b36',1,i===split?[5,5]:[]);
@@ -152,7 +158,7 @@ function graphView(goto){
  }
  function inspect(i,y){
   const g=ctx(cross);hover=i;hoverY=y;
-  if(i<S.start||i>S.end||!w){tip.hidden=true;return}
+  if(i<S.start||i>S.end||!w){hover=-1;tip.hidden=true;return}
   const x=X(i);
   g.strokeStyle='#829eb5';g.setLineDash([4,4]);g.beginPath();g.moveTo(x,base);g.lineTo(x,zero+20);
   if(y>=base&&y<=bottom){g.moveTo(left,y);g.lineTo(right,y)}g.stroke();g.setLineDash([]);

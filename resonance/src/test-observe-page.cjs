@@ -66,7 +66,11 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    assert.deepEqual(await basket(),before);
    assert.doesNotMatch(await txt('#riskList'),/平安银行/);
    await click('#tb [data-trend="002439"]');assert(await $('#trendDialog').isVisible());
+   const times=()=>$('#trendPlot text').allTextContents().then(ts=>ts.filter(t=>t.includes(':')||t==='午休'));
+   const am=['09:30','10:00','10:30','11:00','11:30'];
+   assert.deepEqual(await times(),am);
    await click('#trendSwitch [data-chart="k"]');assert.match(await txt('#trendSource'),/采样 K 线/);
+   assert.deepEqual(await times(),am);
    await click('#closeTrend');assert.equal(await selected(),4);
    await click('#tb [data-code="002439"] .stock-id button');assert.equal(await selected(),4);await click('#pin');
    await shot('.chartPane','wide');

@@ -466,14 +466,17 @@ function render(){
  $('pin').hidden=!focus;$('pin').textContent=focus?focus.name+' ×':'';
  $('coverage').textContent=reviewMode?'题材报价 '+stats[3].n[top]+'/'+groups[3].length+' 只':(lines.length?lines.length+' 条个股线 · ':'')+on.filter((a,j)=>a&&groups[j].length).length+' 条等权线';
  buttons('mode','mode',mode);
- const start=zoomTime?Math.max(0,back(top,15)):0;
- const span=zoomTime?Math.max(900/timeline.step,top-start):timeline.last;
- plot({end:top,start,span,stats,sets,lines,on,pin,signals:cache.signals});
+ const axis=Trend.session(timeline,top,timeLabel(top));
+ const start=zoomTime?Math.max(0,back(axis.end,15)):0;
+ const span=zoomTime?Math.max(900/timeline.step,axis.end-start):axis.span;
+ plot({end:axis.end,start,span,zoom:zoomTime,stats,sets,lines,on,pin,signals:cache.signals});
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
  $('track').setAttribute('aria-valuetext',timeLabel(top));$('moment').textContent=timeLabel(top);
  buttons('granularity','step',timeline.step);
  $('prevSlot').disabled=top===0;$('nextSlot').disabled=top===max;
- $('zoomTime').setAttribute('aria-pressed',zoomTime);$('zoomTime').textContent=zoomTime?'看全天':'近 15 分';
+ $('zoomTime').setAttribute('aria-pressed',zoomTime);
+ $('zoomTime').textContent=zoomTime?(axis.morning?'看上午':'看全天'):'近 15 分';
+ $('zoomTime').title=zoomTime?(axis.morning?'恢复上午分时':'恢复全天分时'):'放大查看当前时点之前的 15 个交易分钟';
  const selected=[...new Map(groups.flat().map(r=>[r.code,r])).values()];
  const count=q=>selected.filter(r=>r.quality[top]===q).length;
  const coverage=timeline===Model?'分钟分时':[

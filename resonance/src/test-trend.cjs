@@ -1,7 +1,15 @@
 // Cursor and data-gap rules of the enlarged stock chart and compact traces.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const src=f=>fs.readFileSync(path.join(__dirname,f+'.js'),'utf8');
-const {Trend,Three,Ten}=new Function(src('model')+'\n'+src('trend')+';return {Trend,Three,Ten}')();
+const {Trend,Three,Ten,Model}=new Function(src('model')+'\n'+src('trend')+';return {Trend,Three,Ten,Model}')();
+for(const clock of [Three,Ten,Model]){
+ const {mid,last}=clock;
+ for(const t of ['09:30','10:30','11:30','11:30:01','12:59:59']){
+   const i=clock.index(t,true);
+   assert.deepEqual(Trend.session(clock,i,t),{morning:true,end:Math.min(i,mid),span:mid,slots:24});
+ }
+ for(const i of [mid+1,last])assert.deepEqual(Trend.session(clock,i),{morning:false,end:i,span:last,slots:48});
+}
 const text=src('app');
 const spark=new Function('num',text.slice(text.indexOf('function spark('),text.indexOf('let s,compiled'))+';return spark')(Number.isFinite);
 const row=points=>({raw:points.map(([t,price])=>({sec:Three.toSec(t),price}))});

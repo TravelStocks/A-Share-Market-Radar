@@ -32,6 +32,12 @@ const Trend=(()=>{
    }
    return v
  }
+ // Use the displayed quote/replay time. A lunch snapshot can round up
+ // to the first afternoon bucket on the 3s and 10s clocks.
+ function session(clock,cursor,stamp=clock.times[cursor]){
+   const morning=stamp<'13:00',span=morning?clock.mid:clock.last;
+   return {morning,span,end:Math.min(cursor,span),slots:morning?24:48}
+ }
  function bars(row,end){
    const out=Array(48).fill(null);
    const slot=sec=>sec>=34200&&sec<=41400?Math.max(0,Math.ceil((sec-34200)/300)-1):
@@ -62,24 +68,25 @@ const Trend=(()=>{
    const r=tableRows.find(x=>x.code===active);
    if(!r||day!==s.day||!reviewMode){close();return}
    const stamp=timeLabel(top),end=timeline.toSec(stamp),candles=kind==='k',data=bars(r,end);
-   const price=r.p[top],rate=r.v[top];
+   const {morning,span,end:cursor,slots}=session(timeline,top,stamp);
+   const price=r.p[cursor],rate=r.v[cursor];
    $('trendName').textContent=r.name+'　'+r.code;
    $('trendReturn').textContent=pct(rate);
    $('trendReturn').className='num '+sign(rate);
    $('trendPrice').textContent=fmtPrice(price);
    $('trendSource').textContent=s.day+'  '+stamp+'　'+(r.history?'同日成交明细':candles?'采样 K 线 · 按已收到的报价汇总，可能遗漏区间高低点':'分时采样 · 断线处缺少报价')+
-     (r.quality[top]===3?'　末价沿用 '+timeline.hms(r.bucket[top]):'');
+     (r.quality[cursor]===3?'　末价沿用 '+timeline.hms(r.bucket[cursor]):'');
    for(const btn of $('trendSwitch').children)btn.setAttribute('aria-pressed',btn.dataset.chart===kind);
    const values=data.filter(Boolean);
    if(!values.length||!r.base){
      info=null;set('trendPlot','<p class="empty">当前时点暂无走势数据</p>');set('trendPoint','');return
    }
    const w=Math.max(256,Math.floor($('trendPlot').clientWidth)),h=w<440?222:278;
-   const a=w<440?47:60,b=w-12,y0=14,y1=h-32,cw=(b-a)/48;
+   const a=w<440?47:60,b=w-12,y0=14,y1=h-32,cw=(b-a)/slots;
    const low=Math.min(...values.map(v=>v.low)),high=Math.max(...values.map(v=>v.high));
    const margin=Math.max(.02,(high-low)*.09,r.base*.001);
    const y=value=>y1-(value-low+margin)/(high-low+2*margin)*(y1-y0);
-   const x=i=>a+(b-a)*i/timeline.last;
+   const x=i=>a+(b-a)*i/span;
    const label=(v,x,y,pos='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+pos+'">'+v+'</text>';
    const line=(x,y,x2,y2,col,extra='')=>'<line x1="'+x+'" y1="'+y+'" x2="'+x2+'" y2="'+y2+'" stroke="'+col+'" '+extra+'/>';
    let html='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(r.name)+(candles?'五分钟K线':'分时走势')+'">';
@@ -87,12 +94,14 @@ const Trend=(()=>{
      const price=low-margin+(high-low+2*margin)*j/4;
      html+=line(a,y(price),b,y(price),'#263949')+label(fmtPrice(price),a-6,y(price)+4,'end')
    }
-   for(const [i,t] of [[0,'09:30'],[12,'10:30'],[24,'午休'],[36,'14:00'],[48,'15:00']]){
-     if(w<365&&(i===12||i===36))continue;
-     html+=line(a+i*cw,y0,a+i*cw,y1,'#27394a')+label(t,a+i*cw,h-9,i===0?'start':i===48?'end':'middle')
-   }
+   const ticks=morning?['09:30','10:00','10:30','11:00','11:30']:['09:30','10:30','午休','14:00','15:00'];
+   ticks.forEach((t,j)=>{
+     if(w<365&&j%2)return;
+     const pos=a+(b-a)*j/4;
+     html+=line(pos,y0,pos,y1,'#27394a')+label(t,pos,h-9,j===0?'start':j===4?'end':'middle')
+   });
    if(y(r.base)>y0&&y(r.base)<y1)html+=line(a,y(r.base),b,y(r.base),'#8191a3','stroke-dasharray="4 4"');
-   const path=candles?null:trace(r.p,[r],timeline,top);
+   const path=candles?null:trace(r.p,[r],timeline,cursor);
    if(candles){
      data.forEach((p,i)=>{
        if(!p)return;
@@ -102,28 +111,28 @@ const Trend=(()=>{
      })
    }else{
      let d='',pen=false;
-     for(let i=0;i<=top;i++){
+     for(let i=0;i<=cursor;i++){
        const p=path[i];
        if(Number.isNaN(p))continue;
        if(!num(p)){pen=false;continue}
-       if(pen&&i<top&&p===path[i-1]&&p===path[i+1])continue;
+       if(pen&&i<cursor&&p===path[i-1]&&p===path[i+1])continue;
        d+=(pen?'L':'M')+x(i).toFixed(2)+' '+y(p).toFixed(2);pen=true
      }
      html+='<path d="'+d+'" stroke="#61cfff" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'
    }
    set('trendPlot',html+'<line id="trendGuide" y1="'+y0+'" y2="'+y1+'" stroke="#9bb4cb" stroke-dasharray="4 3"/></svg>');
-   info={r,a,b,cw,x,data,candles,path};inspect()
+   info={r,a,b,cw,x,data,candles,path,span,slots,cursor};inspect()
  }
  function inspect(clientX){
    if(!info)return;
-   const {r,a,b,cw,x,data,candles,path}=info;
+   const {r,a,b,cw,x,data,candles,path,span,slots,cursor}=info;
    const frac=clientX==null?1:Math.max(0,Math.min(1,(clientX-$('trendPlot').getBoundingClientRect().left-a)/(b-a)));
-   let i=candles?Math.min(Math.floor(frac*48),data.findLastIndex(Boolean)):Math.min(top,Math.round(frac*timeline.last));
+   let i=candles?Math.min(Math.floor(frac*slots),data.findLastIndex(Boolean)):Math.min(cursor,Math.round(frac*span));
    // Between two minute observations, snap to the nearest quoted vertex.
    if(path&&Number.isNaN(path[i])){
      let left=i,right=i;
      while(left>0&&Number.isNaN(path[left]))left--;
-     while(right<top&&Number.isNaN(path[right]))right++;
+     while(right<cursor&&Number.isNaN(path[right]))right++;
      i=i-left<=right-i?left:right
    }
    const coord=candles?a+(i+.5)*cw:x(i);
@@ -141,5 +150,5 @@ const Trend=(()=>{
    $('trendDialog').onclose=()=>{info=null;active=''};
    window.addEventListener('resize',refresh)
  }
- return {init,open,refresh,bars,trace}
+ return {init,open,refresh,bars,trace,session}
 })();
