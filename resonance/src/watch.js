@@ -206,6 +206,26 @@ const Watch = (()=>{
      if(force)toast('同步失败，保留 '+source.day+' 复盘名单')
    }
  }
+ // Build the same coverage-gated mean as the chart, once per roster
+ // snapshot. Only send values through the cursor to the tiny plot.
+ const averages=new WeakMap();
+ function mini(rows){
+   if(!rows.length)return '';
+   let curve=averages.get(rows);
+   if(!curve){
+     const avg=[],n=[];
+     for(let i=0;i<=max;i++){
+       let sum=0,count=0;
+       for(const r of rows)if(r.first<=i&&num(r.v[i])){sum+=r.v[i];count++}
+       avg.push(count?sum/count:null);n.push(count)
+     }
+     curve=themeCurve({avg,n},rows);
+     averages.set(rows,curve)
+   }
+   const path=Trend.trace(curve,rows,timeline,top);
+   const color=curve[top]>0?'var(--red)':curve[top]<0?'var(--green)':'var(--muted)';
+   return '<span class="themeMini" aria-hidden="true">'+spark(path.slice(0,top+1),color,false)+'</span>'
+ }
  function railRows(q){
    const rows=[],quick=[],codes=new Set();
    let shown=0,special='';
@@ -236,7 +256,7 @@ const Watch = (()=>{
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><i class="themeIndex">'+String(shown).padStart(2,'0')+'</i><strong>'+esc(title)+'</strong>'+value+'</span>'+
-       '<span class="ladderPhase"><em>'+esc(period.label)+'</em><small>'+stocks.length+' 只</small></span>'+
+       '<span class="ladderPhase"><em>'+esc(period.label)+'</em><small>'+stocks.length+' 只</small>'+mini(stocks)+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
        '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }

@@ -8,11 +8,21 @@
 <body>
 <div id="radarPage">
 <header>
- <div class="identity"><svg width="33" height="33" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="19" cy="19" r="16" stroke="currentColor" stroke-width="2.6" stroke-dasharray="83 18" transform="rotate(-28 19 19)"/><circle cx="19" cy="19" r="9.3" stroke="currentColor" stroke-width="2.1" stroke-dasharray="45 14" transform="rotate(-21 19 19)" opacity=".75"/><path d="M19 19 33.7 4.3 34 13Z" fill="currentColor" opacity=".28"/><path d="M19 19 33 5" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/><circle cx="19" cy="19" r="3.6" fill="currentColor"/><circle cx="9" cy="26" r="2.6" fill="currentColor"/></svg><b>盘面雷达</b><i></i><h1>题材共振</h1></div>
+ <div class="identity"><svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+   <path d="M32.5 18A14.5 14.5 0 1 1 24.5 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+   <path d="M25.4 17.8a7.4 7.4 0 1 1-7.3-7.2" stroke="currentColor" stroke-opacity=".56" stroke-width="2"/>
+   <path d="M18 18 30.5 5.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="18" cy="18" r="3.4" fill="currentColor"/>
+   <circle cx="30.5" cy="5.5" r="3.3" fill="#ebf6ff"/>
+  </svg><b>盘面雷达</b><i></i><h1>题材共振</h1></div>
+ <nav class="deskNav" aria-label="页内定位">
+   <button id="jumpChart" aria-controls="graph"><i data-icon="pulse"></i>看主图</button>
+   <button id="jumpStocks" aria-controls="stockSheet"><i data-icon="list"></i>成分股</button>
+ </nav>
  <div class="status">
   <button id="historyButton" title="选择历史交易日" aria-haspopup="dialog" aria-controls="historyDialog"><i data-icon="calendar"></i><span id="date"></span><span class="historyLabel">历史回看</span><i data-icon="chev"></i></button>
   <button id="state" title="查看数据连接与计算口径"></button><span id="asof"></span>
  </div>
+ <div id="warning" role="status" hidden></div>
  <div class="tools"><a href="https://travelstocks.github.io/A-Share-Market-Radar/" target="_blank" rel="noopener" class="tool home">原看板 <i data-icon="link"></i></a>
  <button class="tool" id="backLive" hidden>回到实时</button>
  <div class="soundTools" role="group" aria-label="异动声音">
@@ -23,7 +33,6 @@
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
 </header>
 <div id="archiveBar" hidden><div class="dayNav"><button id="older">‹ 上一日</button><button id="newer">下一日 ›</button></div><span id="archiveSummary"></span></div>
-<div id="warning" role="status" hidden></div>
 <main>
  <aside class="panel" id="rail">
    <div class="railhead"><h2><i data-icon="layers"></i>题材监测</h2><button id="primary" title="在多标签匹配和仅第一标签间切换">多标签</button><button id="closeRail" class="mobile tool" aria-label="关闭题材"><i data-icon="close"></i></button></div>
@@ -62,8 +71,11 @@
     <div id="guardRows" hidden></div>
    </section>
    <section id="mainchart" class="panel">
+    <div class="overview">
+    <div class="planStack">
     <section id="holdings" aria-label="持仓处理计划" hidden></section>
     <section id="plans" aria-label="交易计划" hidden></section>
+    </div>
     <section id="hotCore" aria-label="市场情绪核心标的">
      <button id="hotToggle" aria-expanded="false" aria-controls="hotDetails">
       <span class="hotHeading"><i data-icon="pulse"></i><strong>市场情绪核心标的</strong><small>同花顺人气榜 · 前 30</small></span>
@@ -78,6 +90,7 @@
       <div id="hotStocks"></div>
      </div>
     </section>
+    </div>
     <div class="chartWorkspace">
     <div class="chartPane">
     <div class="head graphhead">
@@ -136,7 +149,7 @@
     </div>
    </section>
    <div class="lower">
-    <section class="panel members">
+    <section class="panel members" id="stockSheet" tabindex="-1">
      <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount" title="当前跌停股最先，其次为其余昨封股。昨封数包含正在跌停的昨封股。点击表头在组内排序。"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>

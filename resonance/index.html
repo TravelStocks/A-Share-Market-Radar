@@ -2152,15 +2152,480 @@ button:focus-visible .stockRank{color:#fff}
  #hotCore #hotToggle .hotHeading strong{font-size:12px}
  #hotCore #pathStrip .pathStep{grid-template-columns:92px 1fr}
 }
+/* A single price desk. Keep directional color for prices and amber for risk. */
+:root{
+ --tape:#0b0e14;--surface:#131820;--surface-raised:#1a202b;--field:#0f131b;
+ --rule:#2b323e;--divider:#232b35;--ink:#f1f4f9;--read:#c1ccd9;--hint:#98a7bc;
+ --selection:#7eb5ff;--selected:#1a304d;--warn:#ffb764;--warn-paper:#35271c;
+ --bg:var(--tape);--panel:var(--surface);--panel2:var(--surface-raised);--line:var(--rule);--faint:var(--divider);
+ --fg:var(--ink);--muted:var(--hint);--sub:var(--read);--teal:var(--selection);--blue:var(--selection);
+ --red:#ff737c;--green:#45dcb0;--mono:"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+ --rail-width:clamp(226px,16.6vw,286px);
+ --gap:12px;--gutter:16px;--corner:10px;--ctrl:6px
+}
+body{background:var(--tape);font-variant-numeric:tabular-nums}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--selection);outline-offset:-2px}
+button:active:not(:disabled){filter:brightness(1.14)}
+#radarPage header{background:var(--surface);border-color:var(--rule);gap:16px;flex-wrap:wrap;row-gap:0}
+.identity{gap:8px;color:var(--selection)}
+.identity b,.identity h1{font-weight:650}
+header .identity b{color:var(--ink);font-size:18px;letter-spacing:.5px}
+header .identity i{background:var(--rule);height:18px}
+header .identity h1{font-size:16px;color:var(--read)}
+.deskNav,.deskNav button{display:flex;align-items:center;gap:4px}
+.deskNav button{font-weight:550;gap:6px;color:var(--read);font-size:13px;padding:7px 10px;border-radius:var(--ctrl)}
+.deskNav button:hover,.deskNav button:focus-visible{background:var(--selected);color:var(--selection)}
+.deskNav svg{color:var(--selection);width:16px;height:16px}
+header .tools{margin-left:auto;white-space:nowrap;flex-shrink:0}
+#warning:not([hidden]){order:5;flex-basis:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+@media(min-width:1320px){
+ #radarPage #warning.brief:not([hidden]){order:0;flex-basis:auto;white-space:nowrap;border-radius:4px;border:1px solid #483829;padding:4px 8px;font-size:12px}
+}
+header .tool,#historyButton,.soundTools,.search,.segments{border-color:var(--rule);border-radius:var(--ctrl);background:var(--field)}
+#historyButton{color:var(--read)}
+#historyButton i,.identity>svg{color:var(--selection)}
+.soundTools .tool{background:none}
+#sound[aria-pressed="true"],.tools #backLive{color:#c1daff;background:var(--selected);border-color:#345885}
+#archiveBar{background:var(--field)}
+#warning:not([hidden]){color:#f4c890;background:#261f19;border:0;border-bottom:1px solid #443325;line-height:1.4}
+#radarPage main{gap:var(--gap)}
+.panel,dialog{background:var(--surface);border-color:var(--rule);border-radius:var(--corner)}
+#mainchart,.lower>section,#rail{border-color:var(--rule)}
+.segments button,.tabs button{font-weight:500}
+.segments button.active,.tabs button.active,#universe button.active,#mode button.active,
+.watching #mode button[aria-pressed="true"],.monitor #scope button.active,#granularity button.active{
+ background:var(--selected);color:#afd2ff;box-shadow:none;font-weight:650
+}
+.segments button:not(.active):hover,.tabs button:not(.active):hover{background:var(--surface-raised)}
+#radarPage .search:focus-within{border-color:var(--selection)}
+#radarPage .tool:hover,#historyButton:hover{background:#212c3a;border-color:#4a617f}
+#mainchart .tool{color:var(--read);border-color:var(--rule)}
+#mainchart .tool:hover{background:var(--selected);color:#cde3ff}
+/* Compare four review themes directly, without adding lines to the main chart. */
+#rail .railhead h2,.lower h2{font-size:16px;letter-spacing:.2px}
+#rail .railhead{min-height:48px}
+#rail #universe{margin-inline:12px}
+#rail #universe button{min-height:28px}
+#rail #sourceBar{margin-inline:14px}
+#rail .search{margin-inline:12px}
+#rail #reviewCols{font-size:12px}
+.watching #rail #themes{margin-right:0;scrollbar-gutter:auto}
+.watching #rail .ladderRow{
+ display:block;padding:12px 14px;border-left:0;border-top-color:var(--divider);background:transparent;box-shadow:none
+}
+.watching #rail .ladderRow:hover{background:#1b2330}
+.watching #rail .ladderRow.active{color:var(--ink);background:#19283e;box-shadow:inset 3px 0 var(--selection)}
+.watching #rail .ladderRow>span:first-child{align-items:center;gap:6px}
+#rail .ladderRow .themeIndex{color:var(--hint);font:600 11px var(--mono);margin:0}
+#rail .ladderRow.active .themeIndex,#rail .ladderRow.active .ladderPhase em{color:#afd2ff}
+.watching #rail .ladderRow>span:first-child strong{font-size:16px;white-space:nowrap}
+.watching #rail .ladderRow .num{font-size:17px;letter-spacing:-.5px}
+.watching #rail .ladderRow .num.pos{color:var(--red)}
+.watching #rail .ladderRow .num.neg{color:var(--green)}
+.watching #rail .ladderPhase{max-width:none;margin:3px 0 0;border:0;padding:0;gap:6px}
+.watching #rail .ladderPhase em{font-size:12px;color:var(--read);min-width:0}
+.watching #rail .ladderPhase small{display:inline;border-right:0;padding:0 0 0 6px;font-size:11px}
+.themeMini{margin-left:auto;display:block;width:34%;height:24px;flex-shrink:0}
+.themeMini svg{width:100%;height:100%;display:block}
+.themeMini svg path{stroke-width:1.45}
+.watching #rail .ladderRow .ratio{margin:6px 0;height:3px;background:#303946;opacity:.82}
+.watching #rail .ladderRow .ladderDetail{font-size:12px;gap:8px}
+.watching #rail .ladderRow .ladderDetail span:last-child{max-width:54%;font-size:12px}
+#rail #hotLeaders{background:var(--surface);border-top-color:var(--rule)}
+#hotLeaders .leaderHead{padding:14px}
+#hotLeaders button{padding:8px 14px}
+#hotLeaders button:hover,#hotLeaders button[aria-pressed=true]{background:var(--selected)}
+#hotLeaders button strong{font-size:14px}
+#hotLeaders .num{font-weight:650}
+#rail .railfoot{border-color:var(--rule)}
+/* Preserve the pinned guard as the first row. */
+#guard{background:var(--surface);border-color:var(--rule)}
+#guard[data-band="warn"],#guard[data-band="severe"]{background:#211f20;border-color:#554130}
+#guard .guardStats{background:var(--surface)}
+#guard #openRiskSettings{border-color:#3e4c60;color:#c1d9fa;background:#1c2633;border-radius:5px}
+#guard #guardPins button{background:#181b20;box-shadow:inset 0 0 0 1px #383538;border-radius:4px}
+#guard #guardPins button:hover{background:#33291f}
+#guard #guardPins [data-rank="5"],#guard #guardPins [data-rank="4"]{background:#472b21}
+#riskWatch button:not(.watchOn){color:var(--read)}
+#reportOpen,#feedStatus:not(.incomplete) b{color:var(--selection)}
+#guard .guardHead{gap:8px}
+#guard .guardCommon{color:var(--hint)}
+/* The two books share a comparison baseline. An expanded roster uses the full desk. */
+.overview{min-width:0;flex:none;border-bottom:1px solid var(--rule)}
+.planStack{min-width:0;container:planStack / inline-size}
+#mainchart #holdings,#mainchart #plans{border-color:var(--rule);background:var(--surface)}
+#mainchart #plans{border-bottom:0}
+#mainchart .planStack .planHeading h2{font-weight:700}
+#mainchart .planStack .heldRow .planHeading{color:#b6d6ff}
+#mainchart .planStack #plans .planHeading{color:#edd9ad}
+#mainchart .planStack .heldRow a{color:var(--selection)}
+#mainchart .planStack .heldStock:not(.alarm),#mainchart .planStock:not(.alarm){background:var(--surface-raised);border-color:var(--rule)}
+#mainchart .planStock,#mainchart .heldStock{border-radius:6px}
+#mainchart .planStock:hover,#mainchart .heldStock:hover,#mainchart .planStock.pinned{border-color:var(--selection)}
+#mainchart .planStock.alarm,#mainchart .heldStock.alarm{background:#30221f;border-color:#664333;box-shadow:inset 3px 0 #ff9e61}
+#mainchart .planKey{font-size:11px;line-height:16px;width:16px;color:var(--hint);background:transparent;border:0}
+#mainchart .planStock .num{font-weight:700;letter-spacing:-.35px}
+#mainchart .planRole{background:#263244;color:#c2d4ed}
+#mainchart .planStock.alarm .planRole{background:#4a3226;color:#ffd8ad}
+#mainchart .planStock.alarm .planMeta button{background:#ffb472;color:#342213;border-radius:3px}
+@media(min-width:1161px){
+ .watching .overview:not(:has(#hotDetails:not([hidden]),#pathPanel:not([hidden]))):has(.planStack section:not([hidden])){
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(365px,34%,490px);align-items:stretch
+ }
+ .watching .overview #hotCore{border-left:1px solid var(--rule);border-bottom:0}
+ .watching #mainchart .planStack .heldRow{display:flex;justify-content:flex-start;gap:12px;padding-inline:14px}
+ .watching #mainchart .planStack .heldRow a{margin-left:auto}
+ .watching #mainchart .planStack .heldRow:has(.heldEmpty){min-height:36px}
+ .watching #mainchart .planStack #plans:not([hidden]){display:block;padding:9px 12px 10px}
+ .watching #mainchart .planStack .planHeading{display:flex;align-items:center;gap:7px;margin:0}
+ .watching #mainchart .planStack #plans .planHeading{margin-bottom:6px}
+ .watching .planHeading svg{width:17px;height:17px}
+ .watching #mainchart #plans .planList{display:flex;flex-wrap:wrap;justify-content:flex-start;width:100%;max-width:none;gap:6px}
+ .watching #mainchart #plans .planStock{max-width:320px;flex:1 1 143px;min-width:0;padding:6px 8px}
+ .watching #mainchart #plans .planStock>button{gap:4px}
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(4):last-child){display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(4):last-child) .planStock{max-width:none}
+}
+@container planCard (max-width:164px){
+ #mainchart #plans .planKey{display:none}
+ #mainchart #plans .planMeta button{gap:1px;font-size:11px;flex-shrink:0}
+ #mainchart #plans .planMeta button svg{display:none}
+ #mainchart #plans .planStock>button strong{font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;flex-shrink:1}
+ #mainchart #plans .planStock>button .num{font-size:15px}
+}
+@container planCard (max-width:120px){
+ #mainchart #plans .planStock>button strong{font-size:13px}
+ #mainchart #plans .planStock>button .num{font-size:13px}
+ #mainchart #plans .planStock>button{gap:2px}
+}
+/* Sentiment: level, distribution, then one ordered path to exposure. */
+#mainchart #hotCore{--scene:var(--selection);background:#161e29}
+#mainchart #hotCore.hotAlarm,#mainchart #hotCore.hotPending{--scene:var(--warn);background:#201e20;box-shadow:none}
+#mainchart #hotCore #hotToggle{background:none}
+#mainchart #hotCore #hotToggle:hover{background:#ffffff06}
+#mainchart #hotCore .hotHeading i{color:var(--scene)}
+#mainchart #hotCore .hotEnd b,#mainchart #hotCore .pathAction,#mainchart .pathTheme{color:var(--selection)}
+#mainchart #hotCore #pathStrip{background:#181e28;border-top-color:var(--rule)}
+#mainchart #hotCore #pathStrip:hover{background:#1c2634}
+#mainchart #hotDetails,#mainchart #pathPanel{background:var(--surface);border-color:var(--rule)}
+#mainchart #hotLog button{background:#2a231e;color:#efc392;border-color:#483827}
+#mainchart #hotStocks button:not(.deep,.floor){background:var(--surface);border-color:var(--divider)}
+#mainchart #hotStocks button:hover,#mainchart #hotStocks button[aria-pressed="true"]{background:var(--selected)}
+#mainchart .pathChips button{background:#1a212e;border-color:#303d50}
+#mainchart .pathChips button:hover{border-color:var(--selection)}
+@container (max-width:510px){
+ #mainchart #hotCore #hotToggle{padding:7px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;min-height:54px}
+ #mainchart #hotCore .hotHeading{display:flex;justify-content:flex-start;gap:5px}
+ #mainchart #hotCore .hotHeading strong{font-size:14px}
+ #mainchart #hotCore .hotHeading small{display:none}
+ #mainchart #hotCore .hotEnd{display:flex;align-items:center;gap:7px}
+ #mainchart #hotCore #hotStamp{font-size:11px}
+ #mainchart #hotCore #hotSummary{grid-area:2/1/3/3;justify-content:space-between;gap:4px 6px}
+ #mainchart #hotCore #hotSummary:empty{display:none}
+ #mainchart #hotCore #hotSummary .hotAverage b{font-size:18px;font-weight:700}
+ #mainchart #hotCore #hotSummary .hotRatio{gap:5px}
+ #mainchart #hotCore #hotSummary strong{gap:3px;font-size:13px;color:#ffb464}
+ #mainchart #hotCore #hotSummary .floorCount b{margin-left:2px}
+ #mainchart #hotCore #pathStrip:not([hidden]){position:relative;padding:6px 12px;gap:3px 6px;grid-template-columns:1fr auto}
+ #mainchart #hotCore #pathStrip .pathStep{grid-template-columns:108px 1fr;align-items:center}
+ #mainchart #hotCore #pathStrip .pathStep>small{position:relative;padding-left:13px;font-size:11px;color:var(--read)}
+ #mainchart #hotCore #pathStrip .pathStep:first-child>small{color:var(--scene)}
+ #mainchart #hotCore #pathStrip .pathStep>small:before{content:'';position:absolute;left:1px;width:6px;height:6px;border:1.5px solid var(--scene);border-radius:50%;box-sizing:border-box}
+ #mainchart #hotCore #pathStrip .pathStep:first-child>small:before{background:var(--scene)}
+ #mainchart #hotCore #pathStrip .pathStep:not(:first-child)>small:after{content:'';display:block;position:absolute;left:3.5px;bottom:calc(50% + 5px);width:1px;height:11px;background:#5a6575}
+ #mainchart #hotCore #pathStrip .pathStep strong{font-size:13px}
+ #mainchart #hotCore #pathStrip .pathStep:first-child>small svg{display:none}
+}
+@container (min-width:394px) and (max-width:510px){
+ #mainchart #hotCore #hotSummary .hotRatio>i{display:flex;width:40px;height:5px}
+ #mainchart #hotCore .hotHeading strong{font-size:15px}
+ #mainchart #hotCore #pathStrip .pathStep strong{font-size:14px}
+ #mainchart #hotCore #hotSummary .hotAverage b{font-size:20px}
+}
+@container (max-width:379px){
+ #mainchart #hotCore #hotToggle{padding-inline:8px}
+ #mainchart #hotCore .hotHeading strong{font-size:12px}
+ #mainchart #hotCore #hotStamp{font-size:10px}
+ #mainchart #hotCore #hotSummary .hotAverage b{font-size:16px}
+ #mainchart #hotCore #hotSummary{column-gap:4px;justify-content:space-between;font-size:11px}
+ #mainchart #hotCore #hotSummary .hotRatio{gap:3px}
+ #mainchart #hotCore #hotSummary .hotRatio b{font-size:12px}
+ #mainchart #hotCore #hotSummary .floorCount b{margin-left:0}
+ #mainchart #hotCore #hotToggle .hotHeading strong{font-size:13px}
+ #mainchart #hotCore #hotToggle .hotEnd small{font-size:10px}
+ #mainchart #hotCore #hotSummary strong{font-size:11px}
+ #mainchart #hotCore #pathStrip .pathStep{grid-template-columns:108px 1fr}
+ #mainchart #hotCore #pathStrip .pathStep strong{font-size:12px}
+}
+/* Chart controls recede behind the theme, prices and actual warnings. */
+#mainchart .graphhead{padding-inline:var(--gutter);min-height:48px}
+#mainchart #choose strong{color:var(--ink);font-size:21px;font-weight:700;letter-spacing:.2px}
+#mainchart #manage{color:#b2d2ff;background:#1a2b42;border-color:#344c6d}
+#mainchart #stageBadge:not([data-risk="1"]){color:#bdd5f8;border-color:#334762;background:#1c2a3b}
+#mainchart #cycleBar:not([hidden]){border-radius:5px;background:var(--surface-raised);box-shadow:inset 2px 0 var(--edge)}
+#mainchart #cycleBar[data-level="1"]{background:#30251c}
+#mainchart #cycleBar[data-level="2"]{background:#43281d}
+#mainchart #phaseState[data-tone=idle]{background:var(--surface-raised);color:var(--read)}
+#mainchart #phaseState button:hover,#mainchart #phaseState button[aria-pressed=true]{background:var(--selected);color:#c8e2ff}
+.watching #mainchart #cards:not(.singleLayer){gap:0;overflow:hidden;border-radius:0;background:transparent}
+.watching #mainchart #cards:not(.singleLayer) .card{
+ border:0;border-right:1px solid var(--rule);padding:8px 12px;gap:4px;
+ background:var(--surface-raised);border-radius:0;box-shadow:inset 0 -2px var(--tone)
+}
+.watching #mainchart #cards:not(.singleLayer) .card.off{box-shadow:none;background:#171d26}
+.watching #mainchart #cards:not(.singleLayer) .card:first-child{border-radius:7px 0 0 7px}
+.watching #mainchart #cards:not(.singleLayer) .card:last-child{border-radius:0 7px 7px 0;border:0}
+.watching #mainchart #cards:not(.singleLayer) .card:hover{background:#202b3a}
+#mainchart .card .metric{font-size:clamp(20px,2.6cqw,29px);letter-spacing:-.6px;font-weight:700}
+#mainchart .card.off .metric{font-size:clamp(19px,2.4cqw,26px);color:#d0d9e6}
+#mainchart .card.off .spark{opacity:.6}
+#mainchart .card .detail,#mainchart .card .caption small{color:#aab9ce}
+#mainchart .card .caption{gap:5px}
+#mainchart .card .caption:before{width:7px;height:7px;border-radius:50%}
+#mainchart .card.off .caption:before{outline-style:solid;width:5px;height:5px}
+#mainchart #observeBar{padding-block:5px}
+#mainchart #observeList button[data-observe][aria-pressed=false]{background:#191f29;border-color:#30394a;color:#d7e1ef}
+#mainchart #observeAdd,#mainchart #quickThemes button[aria-pressed=true]{color:#b2d2ff;background:var(--selected);border-color:#385377}
+#mainchart #graph{background:#10151e;border-radius:5px;margin:0 var(--gutter)}
+#mainchart #graph:focus-visible{outline:1px solid var(--selection);outline-offset:-1px}
+#mainchart .player{background:var(--surface);border-color:var(--divider)}
+#mainchart .player .play{background:var(--selection);color:#0b1930}
+#mainchart #moment{color:#edf4ff}
+#mainchart .subbar{padding-inline:var(--gutter)}
+#mainchart .subbar #coverage{color:var(--hint)}
+#mainchart #track{accent-color:var(--selection)}
+#stockSheet{scroll-margin-top:calc(var(--guard-height,0px) + 8px)}
+/* Read across a row from evidence to price. */
+#mainchart #riskRail{background:var(--surface);border-color:var(--rule)}
+#mainchart #riskRail #limitScope{background:#161c25;border-color:#394252}
+#riskRail .poolTop b{color:var(--ink)}
+#riskRail .poolCounts small,#riskRail .marketNumbers{color:var(--read)}
+#riskRail .poolCounts span{border-color:#37414f}
+#riskRail .poolName em.ext{color:#a6c7f7}
+#riskRail .poolName{background:none}
+#riskRail .poolName time{font-size:12px}
+#riskRail .poolName b{font-size:14px}
+#riskRail .poolRisk:not(.hot){color:#bcc9db}
+#riskRail .riskHead h2,#riskRail .riskHead h2 i{color:#ffbe81}
+#riskRail #riskCount{background:#362a22;border-radius:4px}
+#riskRail #riskList button:is([data-risk="drop"],[data-risk="slide"]){background:#151b24;box-shadow:none;border-color:#29313b}
+#riskRail #riskList button.riskRepeat{background:var(--surface)}
+#riskRail #riskList button[data-record]:hover{background:#222c39}
+#riskRail #riskList button:first-child{box-shadow:inset 3px 0 var(--flag)}
+#riskRail #riskList .riskMeta{color:#acbed1}
+#riskRail #riskList .riskRow b{letter-spacing:.2px}
+#riskRail #riskList .riskRow .num{letter-spacing:-.25px}
+#riskRail #riskChannels{border-color:var(--rule)}
+.lower{gap:var(--gap);margin-top:var(--gap)}
+.lower .head{background:var(--surface-raised);border-color:var(--rule)}
+.lower .monitor #scope{background:var(--field)}
+.lower .monitor .evt{border-color:var(--rule)}
+.lower .monitor #largeAlerts[aria-pressed=true]{color:#bfdcff;background:var(--selected);border-color:#375172}
+.lower #stockSheet th{background:#181e28;color:#bdccdf}
+.lower #stockSheet td{border-color:#232c3a}
+.lower #stockSheet tbody tr:not(.active,.down-row,.yday-row):not(:hover) td{background-color:var(--surface)}
+.lower #stockSheet tbody tr.active td,.lower #stockSheet tbody tr:hover td{background-color:#1c2b3f}
+.lower #stockSheet .stock-id small{color:var(--hint)}
+.lower #stockSheet td.latest-col{letter-spacing:-.35px;font-weight:750;font-size:18px}
+.lower #stockSheet .trendCell button{background:var(--field)}
+.lower #stockSheet .trendCell button:hover{box-shadow:inset 0 0 0 1px var(--selection)}
+dialog{background:var(--surface);color:var(--ink);border:1px solid var(--rule)}
+dialog::backdrop{background:#03070db8;backdrop-filter:blur(3px)}
+dialog .head{background:var(--surface-raised);border-color:var(--rule)}
+dialog input,dialog select{border-color:#354156;background:var(--field)}
+dialog .tool:hover{background:var(--selected)}
+/* Compact desks and the phone reading order. */
+@media(min-width:961px){
+ #radarPage header{min-height:52px}
+ #radarPage main{padding-block-start:10px}
+ body.watching:not(.big) #graph{height:clamp(230px,calc(100dvh - 603px),484px)}
+}
+@media(min-width:961px) and (max-height:850px){
+ :root{--gap:10px;--gutter:12px}
+ #radarPage header{min-height:44px}
+ #radarPage main{padding-top:6px}
+ .watching #rail .railhead{min-height:38px}
+ .watching #rail .ladderRow{padding:7px 11px}
+ .watching #rail .ladderRow .ratio{margin:4px 0}
+ .themeMini{height:18px}
+ #hotLeaders .leaderHead{padding:8px 12px}
+ .watching #rail #hotLeaders button{padding:5px 11px}
+ #mainchart .graphhead{min-height:42px}
+ #mainchart #observeBar{padding-block:3px}
+ #mainchart #cycleBar:not([hidden]){padding-block:3px;margin-bottom:4px}
+ .watching #mainchart #cards:not(.singleLayer) .card{padding-block:5px}
+ .watching #mainchart .planStack .heldRow:has(.heldEmpty){min-height:30px}
+ .watching #mainchart .planStack #plans:not([hidden]){padding-block:6px}
+ .watching #mainchart #plans .planStock{padding-block:6px}
+ .watching #mainchart #riskRail #poolDetail{padding-block:9px}
+}
+@container chartPane (min-width:600px) and (max-width:890px){
+ .watching #mainchart #cards:not(.singleLayer) .card{padding-inline:9px}
+ #mainchart .card .spark{max-width:38%}
+ .watching #mainchart #mode button{font-size:12px;padding-inline:6px}
+ #mainchart #choose strong{font-size:19px}
+}
+@container chartPane (max-width:600px){
+ .watching #mainchart #cards:not(.singleLayer){gap:4px}
+ .watching #mainchart #cards:not(.singleLayer) .card:nth-child(n){padding:6px 8px;border-radius:5px;border:0}
+ #mainchart #choose strong{font-size:18px}
+ #mainchart .card .metric,#mainchart .card.off .metric{font-size:19px}
+ #mainchart .card .caption,#mainchart .card .detail{gap:4px}
+ #mainchart .card .caption small{font-size:11px}
+}
+@media(max-width:1239px){
+ #radarPage header{gap:10px}
+ .deskNav button{padding-inline:7px}
+ .deskNav #jumpStocks{display:none}
+ .watching header .home{display:none}
+ #mainchart #hotCore{border-top:1px solid var(--rule);border-bottom:0}
+}
+@media(max-width:960px){
+ :root{--gutter:12px;--gap:8px}
+ .deskNav button{background:var(--selected);color:#c3ddff}
+ header .identity b,header .identity i{display:none}
+ #radarPage .tools{gap:5px}
+ header .identity h1{font-size:15px;color:var(--ink)}
+ #mainchart .graphhead{scroll-margin-top:calc(var(--guard-height,0px) + 3px)}
+ .watching #guard .guardHead{padding-inline:8px}
+ .watching .planStock>button .planKey{display:none}
+}
+@media(max-width:720px){
+ :root{--gutter:10px;--corner:8px}
+ #radarPage header{display:flex;gap:6px;padding:8px 10px}
+ #radarPage header .status{order:3;width:auto;flex:1;white-space:nowrap;gap:6px}
+ #radarPage header .tools{order:1;margin-left:auto}
+ #radarPage #warning:not([hidden]){padding:3px 5px;border-radius:4px}
+ #radarPage header .identity{gap:5px}
+ #radarPage .deskNav{margin-left:auto;order:4}
+ .deskNav button{font-size:12px;padding:7px}
+ .deskNav svg{display:none}
+ header .identity>svg{width:24px;height:24px}
+ #mainchart .planStack .heldRow{padding-inline:10px}
+ #mainchart #plans{padding-inline:10px}
+ #mainchart #manage{min-height:30px}
+ #mainchart #quickThemes button{min-height:41px}
+ #mainchart #mode button{min-height:30px}
+ #mainchart #riskChannels button{min-height:36px}
+ #mainchart .subbar{font-size:11px}
+ .lower #stockSheet td.latest-col{font-size:15px}
+ #mainchart .card .metric,#mainchart .card.off .metric{font-size:18px}
+}
+@media(max-width:370px){
+ #radarPage header{padding-inline:7px;column-gap:5px}
+ #radarPage header .identity h1{font-size:14px}
+ #radarPage header .identity svg{display:none}
+ #radarPage header .tool{padding-inline:3px}
+ #radarPage header .deskNav button{padding-inline:6px}
+ #mainchart #choose strong{font-size:16px}
+ #mainchart .subbar{font-size:10.5px}
+ #mainchart .card .caption small{font-size:10px}
+ #mainchart .card .metric,#mainchart .card.off .metric{font-size:16px}
+}
+/* The smallest laptop height still has room for the session scrubber. */
+@media(min-width:1250px) and (max-height:850px){
+ body.watching:not(.big) #graph{height:clamp(225px,calc(100dvh - 557px),300px)}
+ .watching #mainchart #hotCore #hotToggle{padding-block:5px}
+ .watching #mainchart #hotCore #pathStrip:not([hidden]){gap:2px 6px;padding-block:5px}
+ .watching #mainchart #cycleBar:not([hidden]){margin-inline:12px}
+ .watching #mainchart #cards:not(.singleLayer) .card{padding-block:4px}
+ #mainchart .graphhead{min-height:40px}
+ #mainchart #observeBar{margin-top:2px;padding-block:2px}
+ #mainchart .subbar{min-height:24px;padding-block:2px}
+}
+@media(min-width:961px) and (max-width:1320px){
+ #radarPage header{gap:10px;row-gap:2px}
+ #radarPage header .identity{gap:6px}
+ #radarPage header .tools{gap:5px}
+ #radarPage header .home{display:none}
+}
+@media(min-width:961px) and (max-width:1160px),(min-width:840px) and (max-width:960px){
+ .watching .overview:not(:has(#hotDetails:not([hidden]),#pathPanel:not([hidden]))):has(.planStack section:not([hidden])){
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(304px,39%,355px)
+ }
+ .watching #mainchart .overview #hotCore{border-left:1px solid var(--rule);border-top:0}
+ .watching #mainchart .planStack .heldRow{padding-inline:8px}
+ .watching #mainchart .planStack #plans:not([hidden]){display:block;padding:6px 8px}
+ .watching #mainchart .planStack #plans .planHeading{display:flex;gap:6px;margin-bottom:4px}
+ .watching #mainchart #plans .planList{width:100%}
+ .watching #mainchart #plans .planStock{padding:4px 6px}
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(4):last-child){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container planStack (max-width:584px){
+ .watching #mainchart .planStack #plans .planMeta{gap:1px}
+ .watching #mainchart .planStack #plans .planStock{padding-inline:5px}
+ .watching #mainchart .planStock .planMeta>.miniPosition{font-size:11px}
+}
+@container planStack (max-width:584px) and (min-width:505px){
+ .watching #mainchart .planStack .planStock .planMeta{align-items:start;flex-direction:column;gap:2px}
+ .watching #mainchart .planStack #plans .planStock{padding-inline:7px}
+}
+@media(max-width:960px){
+ #radarPage header{flex-wrap:wrap;row-gap:6px}
+ #radarPage header .home{display:none}
+}
+@media(max-width:720px){
+ #radarPage header .tools{gap:4px}
+ #radarPage header #asof{font-size:11px;white-space:normal}
+ #radarPage header .deskNav #jumpChart{padding:6px 10px}
+ #mainchart .overview #hotCore{border-top:1px solid var(--rule)}
+}
+@media(max-width:362px){
+ #radarPage header .deskNav #jumpChart{padding-inline:5px;font-size:11px}
+ #radarPage header .status{gap:4px}
+ #radarPage header #historyButton{padding-inline:5px}
+ #radarPage header #state{padding-inline:5px}
+}
+
+@container (max-width:348px){
+ #mainchart #hotCore #pathStrip .pathStep{grid-template-columns:100px 1fr}
+ #mainchart #hotCore #pathStrip .pathStep>small{font-size:10px}
+}
+@container (min-width:430px) and (max-width:510px){
+ #mainchart #hotCore #hotToggle .hotHeading small{display:inline;font-size:11px;color:var(--hint)}
+}
+@container (min-width:357px) and (max-width:510px){
+ #mainchart #hotCore #hotToggle .hotHeading strong{font-size:14px}
+ #mainchart #hotCore #hotToggle .hotHeading i{display:flex}
+}
+@media(min-width:1320px){
+ #radarPage header .tools{flex-shrink:0}
+ #radarPage header{row-gap:4px}
+}
+@media(min-width:1320px) and (max-width:1460px){
+ #radarPage header .home{display:none}
+}
+@media(min-width:961px) and (max-width:1260px){
+ #mainchart .planStack .planStock .planMeta button{font-size:11px}
+ #radarPage #guard .guardHead #guardPins button{font-size:12px;column-gap:3px;padding-inline:4px}
+ #radarPage #guard .guardStats #riskWatch button{font-size:11px;justify-content:center;gap:4px;padding-inline:5px}
+}
+@media(min-width:1320px) and (max-height:790px){
+ body.watching:not(.big) #graph{height:clamp(225px,calc(100dvh - 525px),270px)}
+}
+@media(min-width:961px) and (max-height:850px){
+ #mainchart .overview .planStack{display:flex;flex-direction:column}
+ #mainchart .overview .planStack #plans:not([hidden]){margin-block:auto}
+}
 </style></head>
 <body>
 <div id="radarPage">
 <header>
- <div class="identity"><svg width="33" height="33" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="19" cy="19" r="16" stroke="currentColor" stroke-width="2.6" stroke-dasharray="83 18" transform="rotate(-28 19 19)"/><circle cx="19" cy="19" r="9.3" stroke="currentColor" stroke-width="2.1" stroke-dasharray="45 14" transform="rotate(-21 19 19)" opacity=".75"/><path d="M19 19 33.7 4.3 34 13Z" fill="currentColor" opacity=".28"/><path d="M19 19 33 5" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"/><circle cx="19" cy="19" r="3.6" fill="currentColor"/><circle cx="9" cy="26" r="2.6" fill="currentColor"/></svg><b>盘面雷达</b><i></i><h1>题材共振</h1></div>
+ <div class="identity"><svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+   <path d="M32.5 18A14.5 14.5 0 1 1 24.5 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+   <path d="M25.4 17.8a7.4 7.4 0 1 1-7.3-7.2" stroke="currentColor" stroke-opacity=".56" stroke-width="2"/>
+   <path d="M18 18 30.5 5.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="18" cy="18" r="3.4" fill="currentColor"/>
+   <circle cx="30.5" cy="5.5" r="3.3" fill="#ebf6ff"/>
+  </svg><b>盘面雷达</b><i></i><h1>题材共振</h1></div>
+ <nav class="deskNav" aria-label="页内定位">
+   <button id="jumpChart" aria-controls="graph"><i data-icon="pulse"></i>看主图</button>
+   <button id="jumpStocks" aria-controls="stockSheet"><i data-icon="list"></i>成分股</button>
+ </nav>
  <div class="status">
   <button id="historyButton" title="选择历史交易日" aria-haspopup="dialog" aria-controls="historyDialog"><i data-icon="calendar"></i><span id="date"></span><span class="historyLabel">历史回看</span><i data-icon="chev"></i></button>
   <button id="state" title="查看数据连接与计算口径"></button><span id="asof"></span>
  </div>
+ <div id="warning" role="status" hidden></div>
  <div class="tools"><a href="https://travelstocks.github.io/A-Share-Market-Radar/" target="_blank" rel="noopener" class="tool home">原看板 <i data-icon="link"></i></a>
  <button class="tool" id="backLive" hidden>回到实时</button>
  <div class="soundTools" role="group" aria-label="异动声音">
@@ -2171,7 +2636,6 @@ button:focus-visible .stockRank{color:#fff}
  <button class="tool" id="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="info"></i><span>口径</span></button></div>
 </header>
 <div id="archiveBar" hidden><div class="dayNav"><button id="older">‹ 上一日</button><button id="newer">下一日 ›</button></div><span id="archiveSummary"></span></div>
-<div id="warning" role="status" hidden></div>
 <main>
  <aside class="panel" id="rail">
    <div class="railhead"><h2><i data-icon="layers"></i>题材监测</h2><button id="primary" title="在多标签匹配和仅第一标签间切换">多标签</button><button id="closeRail" class="mobile tool" aria-label="关闭题材"><i data-icon="close"></i></button></div>
@@ -2210,8 +2674,11 @@ button:focus-visible .stockRank{color:#fff}
     <div id="guardRows" hidden></div>
    </section>
    <section id="mainchart" class="panel">
+    <div class="overview">
+    <div class="planStack">
     <section id="holdings" aria-label="持仓处理计划" hidden></section>
     <section id="plans" aria-label="交易计划" hidden></section>
+    </div>
     <section id="hotCore" aria-label="市场情绪核心标的">
      <button id="hotToggle" aria-expanded="false" aria-controls="hotDetails">
       <span class="hotHeading"><i data-icon="pulse"></i><strong>市场情绪核心标的</strong><small>同花顺人气榜 · 前 30</small></span>
@@ -2226,6 +2693,7 @@ button:focus-visible .stockRank{color:#fff}
       <div id="hotStocks"></div>
      </div>
     </section>
+    </div>
     <div class="chartWorkspace">
     <div class="chartPane">
     <div class="head graphhead">
@@ -2284,7 +2752,7 @@ button:focus-visible .stockRank{color:#fff}
     </div>
    </section>
    <div class="lower">
-    <section class="panel members">
+    <section class="panel members" id="stockSheet" tabindex="-1">
      <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount" title="当前跌停股最先，其次为其余昨封股。昨封数包含正在跌停的昨封股。点击表头在组内排序。"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>
@@ -15164,7 +15632,7 @@ function graphView(goto){
   if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
   const c=canvas.getContext('2d');c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);return c
  }
- const mono='Consolas, monospace';
+ const mono='"Cascadia Mono",Consolas,monospace';
  function draw(data){
   S=data;w=el.clientWidth;h=el.clientHeight;if(!w||!h)return;
   const small=w<600;
@@ -15193,19 +15661,19 @@ function graphView(goto){
    g.font=size+'px '+font;g.fillStyle=color;g.textAlign=align;g.textBaseline='middle';g.fillText(txt,x,y)
   }
   const bg=g.createLinearGradient(0,base,0,bottom);
-  bg.addColorStop(0,'#fa836507');bg.addColorStop(.5,'#10192400');bg.addColorStop(1,'#2edb9908');
+  bg.addColorStop(0,'#f5737607');bg.addColorStop(.5,'#12161f00');bg.addColorStop(1,'#2edb9906');
   g.fillStyle=bg;g.fillRect(left,base,wide,bottom-base);
   for(let k=Math.ceil(low/step);k<=Math.floor(high/step);k++){
     const v=Math.round(k*step*100)/100,y=Y(v);
-    line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#526276':'#263341',1,v===0?[5,4]:[2,4]);
-    label((v>0?'+':'')+v+'%',left-7,y,v===0?'#d5dfec':'#92a4ba','right',small?10:12);
+    line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#586574':'#29303b',1,v===0?[5,4]:[2,5]);
+    label((v>0?'+':'')+v+'%',left-7,y,v===0?'#e6edf9':'#a1afc4','right',small?10:12);
   }
   const split=timeline.mid+.5,zoom=span<timeline.last;
   const ticks=zoom?Array.from({length:small?4:6},(_,i)=>start+Math.round(i*span/(small?3:5))):
     (small?[0,60,120,180,240]:[0,30,60,90,120,150,180,210,240]).map(m=>m===120?split:m*60/timeline.step+(m>120?1:0));
   if(zoom&&split>start&&split<start+span)line(X(split),base,X(split),zero+17,'#486176',1,[5,5]);
   for(const i of ticks){
-   const x=X(i);line(x,base,x,zero+17,i===split?'#3b4e61':'#20303e',1,i===split?[5,5]:[]);
+   const x=X(i);line(x,base,x,zero+17,i===split?'#434f61':'#242b36',1,i===split?[5,5]:[]);
    label(i===split?(small?'午休':'11:30 / 13:00'):zoom?times[i]:times[i].slice(0,5),x,h-13,'#90a4ba','center',small?10:12);
   }
   const bars=(S.stats[3]||S.stats[0]).same;
@@ -15251,7 +15719,7 @@ function graphView(goto){
     if(solo){
       // Fill individual runs only. Missing prices must remain visible gaps.
       const fade=g.createLinearGradient(0,base,0,bottom);
-      fade.addColorStop(0,'#f3ce732b');fade.addColorStop(1,'#f3ce7300');
+      fade.addColorStop(0,col+'48');fade.addColorStop(1,col+'02');
       g.fillStyle=fade;g.beginPath();
       let prev=-1;
       for(let i=start;i<=n;i++){
@@ -15266,8 +15734,8 @@ function graphView(goto){
       if(prev>=0){g.lineTo(X(prev),bottom);g.closePath()}
       g.fill()
     }
-    curve(a,'#0d1722',3.8,.8);curve(a,col,solo?2.5:2,highlight ? .65:1);
-    if(solo&&num(a[n]))line(X(n),Y(a[n]),right,Y(a[n]),'#f3ce7377',1,[3,4]);
+    curve(a,'#121822',3.8,.8);curve(a,col,solo?2.5:2,highlight ? .65:1);
+    if(solo&&num(a[n]))line(X(n),Y(a[n]),right,Y(a[n]),col+'80',1,[3,4]);
     if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
   }
   for(const r of compared){
@@ -15299,8 +15767,9 @@ function graphView(goto){
     const x=X(n);
     dot(x,t.y,t.color,3.7);
     if(Math.abs(t.top-t.y)>2)line(right,t.y,right+6,t.top,t.color);
-    g.fillStyle=t.color+'20';g.beginPath();g.roundRect(right+5,t.top-9,w-right-7,18,3);g.fill();
-    label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,t.color,'center',small?10:12)
+    const solo=reviewMode&&tags.length===1&&!S.lines.length;
+    g.fillStyle=solo?t.color:t.color+'24';g.beginPath();g.roundRect(right+5,t.top-10,w-right-7,20,4);g.fill();
+    label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,solo?'#08192d':t.color,'center',small?10:12)
   }
   if(n<timeline.last)line(X(n),base,X(n),zero+17,'#8ba7c3',1,[3,4]);
   $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&(s.curve||s.avg).slice(0,n+1).some(num)));
@@ -16143,6 +16612,26 @@ const Watch = (()=>{
      if(force)toast('同步失败，保留 '+source.day+' 复盘名单')
    }
  }
+ // Build the same coverage-gated mean as the chart, once per roster
+ // snapshot. Only send values through the cursor to the tiny plot.
+ const averages=new WeakMap();
+ function mini(rows){
+   if(!rows.length)return '';
+   let curve=averages.get(rows);
+   if(!curve){
+     const avg=[],n=[];
+     for(let i=0;i<=max;i++){
+       let sum=0,count=0;
+       for(const r of rows)if(r.first<=i&&num(r.v[i])){sum+=r.v[i];count++}
+       avg.push(count?sum/count:null);n.push(count)
+     }
+     curve=themeCurve({avg,n},rows);
+     averages.set(rows,curve)
+   }
+   const path=Trend.trace(curve,rows,timeline,top);
+   const color=curve[top]>0?'var(--red)':curve[top]<0?'var(--green)':'var(--muted)';
+   return '<span class="themeMini" aria-hidden="true">'+spark(path.slice(0,top+1),color,false)+'</span>'
+ }
  function railRows(q){
    const rows=[],quick=[],codes=new Set();
    let shown=0,special='';
@@ -16173,7 +16662,7 @@ const Watch = (()=>{
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><i class="themeIndex">'+String(shown).padStart(2,'0')+'</i><strong>'+esc(title)+'</strong>'+value+'</span>'+
-       '<span class="ladderPhase"><em>'+esc(period.label)+'</em><small>'+stocks.length+' 只</small></span>'+
+       '<span class="ladderPhase"><em>'+esc(period.label)+'</em><small>'+stocks.length+' 只</small>'+mini(stocks)+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
        '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
@@ -20997,7 +21486,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=(v,d=2)=>num(v)?(v>0.00001?'+':'')+(Math.abs(v)<.00001?0:v).toFixed(d):'—';
 const fmtPrice=v=>num(v)?v.toFixed(2):'—';
 const pct=(v,d=2)=>num(v)?fmt(v,d)+'%':'—',sign=v=>v>.0001?'pos':v<-.0001?'neg':'';
-const tones=['#ff956e','#87afff','#43d5ac','#f3ce73'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
+const tones=['#ffaf72','#b2a0ff','#43d5ac','#73b4ff'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
 const ALL=3,initialParams=new URLSearchParams(location.search);
 let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,planStocks=[];
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&(e.type==='cycle'||e.type==='watch'||e.type==='relay'||e.kind.startsWith('同步'))?3:0;
@@ -21313,6 +21802,7 @@ function report(p){
  $('refresh').disabled=!!p.busy;
  const msg=[...err];if(!day&&(n.active||reviewMode&&s.day<Watch.day)&&!msg.includes('尚未收到今日行情'))msg.unshift('当前为 '+s.day+' 历史快照');
  $('warning').textContent=msg.join('　·　');$('warning').hidden=!msg.length;
+ $('warning').classList.toggle('brief',msg.length===1&&msg[0].length<=16);
 }
 function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
@@ -21760,6 +22250,24 @@ function expand(){
    chartPanel.scrollTop+=Math.max(0,Math.ceil(bottom-frame.bottom)+1)
  }else chartPanel.scrollTop=0
 }
+// The phone scrolls inside #radarPage. Respect the pinned risk rows on
+// both scroll surfaces and move keyboard focus without a second scroll.
+function deskJump(stocks){
+ const target=stocks?$('stockSheet'):document.querySelector('.graphhead');
+ target.scrollIntoView({block:'start'});
+ if(!stocks){
+   // When all controls cannot fit, keep the trace and replay controls
+   // together directly below the pinned guard. Never change the cursor.
+   const frame=$('radarPage'),phone=getComputedStyle(frame).overflowY==='auto';
+   const bottom=document.querySelector('.player').getBoundingClientRect().bottom;
+   const room=$('graph').getBoundingClientRect().top-$('guard').getBoundingClientRect().bottom;
+   const shift=Math.min(bottom-(phone?frame.clientHeight:innerHeight)+12,room-8);
+   if(shift>0)(phone?frame:window).scrollBy(0,Math.ceil(shift))
+ }
+ (stocks?target:$('graph')).focus({preventScroll:true})
+}
+$('jumpChart').onclick=()=>deskJump(false);
+$('jumpStocks').onclick=()=>deskJump(true);
 document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.dataset.trend)return Trend.open(tableRows.find(r=>r.code===el.dataset.trend));

@@ -6,7 +6,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=(v,d=2)=>num(v)?(v>0.00001?'+':'')+(Math.abs(v)<.00001?0:v).toFixed(d):'—';
 const fmtPrice=v=>num(v)?v.toFixed(2):'—';
 const pct=(v,d=2)=>num(v)?fmt(v,d)+'%':'—',sign=v=>v>.0001?'pos':v<-.0001?'neg':'';
-const tones=['#ff956e','#87afff','#43d5ac','#f3ce73'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
+const tones=['#ffaf72','#b2a0ff','#43d5ac','#73b4ff'],names=['今日触板','昨封溢价','触及跌停','题材等权'];
 const ALL=3,initialParams=new URLSearchParams(location.search);
 let reviewMode=initialParams.get('view')!=='market',displayOrder,watchGroups,planStocks=[];
 const signalLayer=e=>e.kind.startsWith('溢价')?1:reviewMode&&(e.type==='cycle'||e.type==='watch'||e.type==='relay'||e.kind.startsWith('同步'))?3:0;
@@ -322,6 +322,7 @@ function report(p){
  $('refresh').disabled=!!p.busy;
  const msg=[...err];if(!day&&(n.active||reviewMode&&s.day<Watch.day)&&!msg.includes('尚未收到今日行情'))msg.unshift('当前为 '+s.day+' 历史快照');
  $('warning').textContent=msg.join('　·　');$('warning').hidden=!msg.length;
+ $('warning').classList.toggle('brief',msg.length===1&&msg[0].length<=16);
 }
 function rebuild(data){
  if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
@@ -769,6 +770,24 @@ function expand(){
    chartPanel.scrollTop+=Math.max(0,Math.ceil(bottom-frame.bottom)+1)
  }else chartPanel.scrollTop=0
 }
+// The phone scrolls inside #radarPage. Respect the pinned risk rows on
+// both scroll surfaces and move keyboard focus without a second scroll.
+function deskJump(stocks){
+ const target=stocks?$('stockSheet'):document.querySelector('.graphhead');
+ target.scrollIntoView({block:'start'});
+ if(!stocks){
+   // When all controls cannot fit, keep the trace and replay controls
+   // together directly below the pinned guard. Never change the cursor.
+   const frame=$('radarPage'),phone=getComputedStyle(frame).overflowY==='auto';
+   const bottom=document.querySelector('.player').getBoundingClientRect().bottom;
+   const room=$('graph').getBoundingClientRect().top-$('guard').getBoundingClientRect().bottom;
+   const shift=Math.min(bottom-(phone?frame.clientHeight:innerHeight)+12,room-8);
+   if(shift>0)(phone?frame:window).scrollBy(0,Math.ceil(shift))
+ }
+ (stocks?target:$('graph')).focus({preventScroll:true})
+}
+$('jumpChart').onclick=()=>deskJump(false);
+$('jumpStocks').onclick=()=>deskJump(true);
 document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
  if(el.dataset.trend)return Trend.open(tableRows.find(r=>r.code===el.dataset.trend));

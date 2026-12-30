@@ -6,7 +6,7 @@ function graphView(goto){
   if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
   const c=canvas.getContext('2d');c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);return c
  }
- const mono='Consolas, monospace';
+ const mono='"Cascadia Mono",Consolas,monospace';
  function draw(data){
   S=data;w=el.clientWidth;h=el.clientHeight;if(!w||!h)return;
   const small=w<600;
@@ -35,19 +35,19 @@ function graphView(goto){
    g.font=size+'px '+font;g.fillStyle=color;g.textAlign=align;g.textBaseline='middle';g.fillText(txt,x,y)
   }
   const bg=g.createLinearGradient(0,base,0,bottom);
-  bg.addColorStop(0,'#fa836507');bg.addColorStop(.5,'#10192400');bg.addColorStop(1,'#2edb9908');
+  bg.addColorStop(0,'#f5737607');bg.addColorStop(.5,'#12161f00');bg.addColorStop(1,'#2edb9906');
   g.fillStyle=bg;g.fillRect(left,base,wide,bottom-base);
   for(let k=Math.ceil(low/step);k<=Math.floor(high/step);k++){
     const v=Math.round(k*step*100)/100,y=Y(v);
-    line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#526276':'#263341',1,v===0?[5,4]:[2,4]);
-    label((v>0?'+':'')+v+'%',left-7,y,v===0?'#d5dfec':'#92a4ba','right',small?10:12);
+    line(left,Math.round(y)+.5,right,Math.round(y)+.5,v===0?'#586574':'#29303b',1,v===0?[5,4]:[2,5]);
+    label((v>0?'+':'')+v+'%',left-7,y,v===0?'#e6edf9':'#a1afc4','right',small?10:12);
   }
   const split=timeline.mid+.5,zoom=span<timeline.last;
   const ticks=zoom?Array.from({length:small?4:6},(_,i)=>start+Math.round(i*span/(small?3:5))):
     (small?[0,60,120,180,240]:[0,30,60,90,120,150,180,210,240]).map(m=>m===120?split:m*60/timeline.step+(m>120?1:0));
   if(zoom&&split>start&&split<start+span)line(X(split),base,X(split),zero+17,'#486176',1,[5,5]);
   for(const i of ticks){
-   const x=X(i);line(x,base,x,zero+17,i===split?'#3b4e61':'#20303e',1,i===split?[5,5]:[]);
+   const x=X(i);line(x,base,x,zero+17,i===split?'#434f61':'#242b36',1,i===split?[5,5]:[]);
    label(i===split?(small?'午休':'11:30 / 13:00'):zoom?times[i]:times[i].slice(0,5),x,h-13,'#90a4ba','center',small?10:12);
   }
   const bars=(S.stats[3]||S.stats[0]).same;
@@ -93,7 +93,7 @@ function graphView(goto){
     if(solo){
       // Fill individual runs only. Missing prices must remain visible gaps.
       const fade=g.createLinearGradient(0,base,0,bottom);
-      fade.addColorStop(0,'#f3ce732b');fade.addColorStop(1,'#f3ce7300');
+      fade.addColorStop(0,col+'48');fade.addColorStop(1,col+'02');
       g.fillStyle=fade;g.beginPath();
       let prev=-1;
       for(let i=start;i<=n;i++){
@@ -108,8 +108,8 @@ function graphView(goto){
       if(prev>=0){g.lineTo(X(prev),bottom);g.closePath()}
       g.fill()
     }
-    curve(a,'#0d1722',3.8,.8);curve(a,col,solo?2.5:2,highlight ? .65:1);
-    if(solo&&num(a[n]))line(X(n),Y(a[n]),right,Y(a[n]),'#f3ce7377',1,[3,4]);
+    curve(a,'#121822',3.8,.8);curve(a,col,solo?2.5:2,highlight ? .65:1);
+    if(solo&&num(a[n]))line(X(n),Y(a[n]),right,Y(a[n]),col+'80',1,[3,4]);
     if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
   }
   for(const r of compared){
@@ -141,8 +141,9 @@ function graphView(goto){
     const x=X(n);
     dot(x,t.y,t.color,3.7);
     if(Math.abs(t.top-t.y)>2)line(right,t.y,right+6,t.top,t.color);
-    g.fillStyle=t.color+'20';g.beginPath();g.roundRect(right+5,t.top-9,w-right-7,18,3);g.fill();
-    label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,t.color,'center',small?10:12)
+    const solo=reviewMode&&tags.length===1&&!S.lines.length;
+    g.fillStyle=solo?t.color:t.color+'24';g.beginPath();g.roundRect(right+5,t.top-10,w-right-7,20,4);g.fill();
+    label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,solo?'#08192d':t.color,'center',small?10:12)
   }
   if(n<timeline.last)line(X(n),base,X(n),zero+17,'#8ba7c3',1,[3,4]);
   $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&(s.curve||s.avg).slice(0,n+1).some(num)));

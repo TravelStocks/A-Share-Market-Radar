@@ -38,6 +38,11 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    assert.deepEqual(errors,[]);
    assert.equal(await $('[data-observe]').count(),4);assert.equal(await selected(),0);
    assert.equal(await $('#riskRail > #limitScope #poolDetail').count(),1);
+   assert.equal(await $('.ladderRow .themeMini svg').count(),4);
+   const clockBefore=await txt('#asof');
+   await click('#jumpStocks');assert.equal(await p.evaluate(()=>document.activeElement.id),'stockSheet');
+   await click('#jumpChart');assert.equal(await p.evaluate(()=>document.activeElement.id),'graph');
+   assert.equal(await txt('#asof'),clockBefore);
    assert.equal(await $('#mode [aria-pressed=true]').getAttribute('data-mode'),'4');
    const layers=()=>$('#cards [aria-pressed=true]').count();
    assert.equal(await layers(),1);
