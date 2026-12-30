@@ -33,6 +33,13 @@ const paths={
 const icon=(k,n=17)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(k==='pause'?3:1.8)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
 const set=(id,html)=>{if($(id).innerHTML!==html)$(id).innerHTML=html};
+// A review roster is fixed. A single surviving print between minute
+// closes is not a jump by the whole theme. Only break the displayed line;
+// retain the original means, stock quotes, markers and risk calculations.
+function themeCurve(stat,size){
+ const min=Math.max(Math.min(3,size),Math.ceil(size/2));
+ return stat.avg.map((value,i)=>stat.n[i]>=min?value:null)
+}
 function spark(v,c,fill,key){
  // Rendering thousands of SVG vertices per 100px row can block the
  // next poll. Keep both extremes in time order in each column and both
@@ -352,6 +359,7 @@ function calculate(){
  const velocity=Velocity.compile(sets,compiled,s,timeline,PlanMonitor.current,HotCore.ranked,HotCore.focus,
    historical?historical.tape:TRADE_TAPE);
  const signals=timeline.signals(sets,stats,max);
+ if(reviewMode)stats[3].curve=themeCurve(stats[3],sets[3].length);
  if(reviewMode)signals.push(...flows.groups.get(theme).events,...cycle.groups.get(theme).events.filter(RiskWatch.showCycle));
  cache={sets,stats,velocity,signals};
  if(!historical){
@@ -415,14 +423,14 @@ function render(){
  $('cards').classList.toggle('singleLayer',singleLayer);
  set('cards',displayOrder.map(j=>{
    const rows=groups[j];
-   const c=tones[j],stat=stats[j],v=stat.avg[top],count=stat.n[top];
+   const c=tones[j],stat=stats[j],curve=stat.curve||stat.avg,v=curve[top],count=stat.n[top];
    let sub=rows.length?details[j]:singleLayer?'':'暂无样本';
    if(j===1&&!s.yest.length)sub=historical?'无昨封档案':'等待昨封名单';
-   if(count<rows.length)sub=count+'/'+rows.length+' 家有报价';
+   if(count<rows.length)sub=count+'/'+rows.length+' 家有报价'+(stat.curve&&!num(v)?' · 样本不足':'');
    if(j===3&&!rows.length)sub='请添加个股';
    const label=globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j];
    const state=(on[j]?'':' off')+(rows.length?'':' noSamples');
-   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(stat.avg.slice(0,top+1),c,true,j)+'</button>'
+   return '<button data-layer="'+j+'" aria-pressed="'+on[j]+'" class="card'+state+'" title="点击'+(on[j]?'隐藏':'显示')+label+'曲线" style="--tone:'+c+'"><div><span class="caption">'+label+'<small>'+rows.length+' 家</small></span><b class="metric">'+pct(v)+'</b><span class="detail">'+sub+'</span></div>'+spark(curve.slice(0,top+1),c,true,j)+'</button>'
  }).join(''));
  const breadth=stats[3]||stats[0],{a,b,c,d,dominant}=breadth.same[top],flag=breadth.moves[top];
  set('breadth',c?'近 5 分钟　<b class="pos">'+a+'</b> 同涨　<b class="neg">'+b+'</b> 同跌　共 '+c+' 家':'近 5 分钟 · 等待可比样本');

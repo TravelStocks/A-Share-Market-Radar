@@ -17,7 +17,7 @@ function graphView(goto){
   X=i=>left+wide*(i-start)/span;
   let min=0,max=0;
   const ext=v=>{for(let i=start;i<=n;i++)if(num(v[i])){min=Math.min(min,v[i]);max=Math.max(max,v[i])}};
-  S.stats.forEach((st,j)=>{if(S.on[j])ext(st.avg)});
+  S.stats.forEach((st,j)=>{if(S.on[j])ext(st.curve||st.avg)});
   S.lines.forEach(r=>ext(r.v));
   let step=[.2,.5,1,2,2.5,5,10,20].find(v=>(max-min)/v<=6.5)||20;
   if(max===min){step=2;max=4;min=-4}
@@ -84,7 +84,7 @@ function graphView(goto){
   const tags=[];
   for(const j of [2,0,1,3]){
     if(!S.on[j])continue;
-    const a=S.stats[j].avg,col=tones[j];
+    const a=S.stats[j].curve||S.stats[j].avg,col=tones[j];
     curve(a,'#0d1722',3.8,.8);curve(a,col,2,S.pin ? .66:1);
     if(num(a[n]))tags.push({y:Y(a[n]),color:col,value:a[n]});
   }
@@ -117,7 +117,7 @@ function graphView(goto){
     label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,t.color,'center',small?10:12)
   }
   if(n<timeline.last)line(X(n),base,X(n),zero+17,'#8ba7c3',1,[3,4]);
-  $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&s.avg.slice(0,n+1).some(num)));
+  $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&(s.curve||s.avg).slice(0,n+1).some(num)));
   $('noChart').textContent='当前时点暂无可画分时，可切换题材、图层或时间';
   inspect(hover,hoverY)
  }
@@ -135,7 +135,8 @@ function graphView(goto){
   displayOrder.forEach(j=>{
     const s=S.stats[j];
     if(!S.on[j])return;
-    mark(s.avg[i],tones[j]);html+='<div style="color:'+tones[j]+'"><span>'+(globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j])+' · '+s.n[i]+'</span><b class="num">'+pct(s.avg[i])+'</b></div>'
+    const value=(s.curve||s.avg)[i];
+    mark(value,tones[j]);html+='<div style="color:'+tones[j]+'"><span>'+(globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j])+' · '+s.n[i]+'</span><b class="num">'+(s.curve&&!num(value)&&s.n[i]?'样本不足':pct(value))+'</b></div>'
   });
   const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>(a.code===S.pin?-1:b.code===S.pin?1:Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y)));
   stocks.slice(0,w<550?3:6).forEach((r,k)=>{

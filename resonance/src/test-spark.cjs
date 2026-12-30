@@ -3,6 +3,14 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
 const spark=new Function('num',src.slice(src.indexOf('function spark('),src.indexOf('let s,compiled'))+';return spark')(Number.isFinite);
+const themeCurve=new Function(src.slice(src.indexOf('function themeCurve('),src.indexOf('function spark('))+';return themeCurve')();
+const sample={n:[8,1,1,8,7,8],avg:[4.18,10.02,10.02,4.04,9.97,3.78]};
+const curve=themeCurve(sample,8);
+assert.deepEqual(curve,[4.18,null,null,4.04,9.97,3.78]);
+assert.deepEqual(sample.avg,[4.18,10.02,10.02,4.04,9.97,3.78]);
+assert.deepEqual(themeCurve({n:[0,1],avg:[null,9]},1),[null,9]);
+assert.deepEqual(themeCurve({n:[4,5],avg:[-1,-3]},9),[null,-3]);
+assert.deepEqual(trace(curve,true).map(p=>p[0]),['M','M','L','L']);
 function trace(values,fill=false){
  const svg=spark(values,'#fff',fill,'test');
  assert.equal(svg.includes('linearGradient'),fill&&values.length>1&&values.every(Number.isFinite));
