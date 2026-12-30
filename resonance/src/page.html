@@ -150,7 +150,7 @@
    </section>
    <div class="lower">
     <section class="panel members" id="stockSheet" tabindex="-1">
-     <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount" title="当前跌停股最先，其次为其余昨封股。昨封数包含正在跌停的昨封股。点击表头在组内排序。"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
+     <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>
     <section class="panel monitor">
@@ -209,6 +209,11 @@
   </div>
   <div class="riskActions"><button id="riskDefaults" type="button">恢复默认值</button><span id="riskEdited" role="status"></span><button id="saveRiskSettings" type="submit">保存设置</button></div>
  </form>
+</dialog>
+<dialog id="sealDialog" aria-labelledby="sealName">
+ <div class="head"><h2 id="sealName"></h2><button id="closeSeal" class="tool" aria-label="关闭封单详情"><i data-icon="close"></i></button></div>
+ <div id="sealDetail"></div>
+ <p class="sealNote">腾讯行情 · 涨停价买一挂单，单位为手。减少可能来自成交或撤单，不能单独判断是否会炸板。仅显示已采集快照，断档不连线。</p>
 </dialog>
 <dialog id="trendDialog" aria-labelledby="trendName">
  <div class="head"><h2 id="trendName"></h2><button id="closeTrend" class="tool" aria-label="关闭个股走势"><i data-icon="close"></i></button></div>

@@ -155,7 +155,8 @@
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
         part[code]={code,day,name:txt(f[1]),price:+f[3],prev:+f[4],open:pos(f[5]),high:pos(f[33]),low:pos(f[34]),
-          up:pos(f[47]),down:pos(f[48]),time};
+          up:pos(f[47]),down:pos(f[48]),time,
+          bid:pos(f[9]),bidLots:num(f[10]),ask:num(f[19]),askLots:num(f[20])};
       }
       const missing=batch.filter(sym=>!seen.has(sym));
       if(missing.length&&!replacement)onMissing?.(missing.map(sym=>sym.slice(2)));

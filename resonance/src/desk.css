@@ -453,3 +453,39 @@ dialog .tool:hover{background:var(--selected)}
  #mainchart .overview .planStack{display:flex;flex-direction:column}
  #mainchart .overview .planStack #plans:not([hidden]){margin-block:auto}
 }
+
+/* The price column is also visible on narrow phones. Keep the book
+   separate from the price and the existing speed columns. */
+#stockSheet .sealChip,#stockSheet .sealNone{display:block;margin:3px 0 0 auto;width:max-content;font:600 11px/1.4 var(--mono);letter-spacing:-.3px;text-align:right;font-variant-numeric:tabular-nums}
+#stockSheet .sealNone{color:var(--sub);font-weight:400}
+#stockSheet .sealChip{padding:2px 4px;border-radius:4px;color:#b6d9ff;background:#192f45}
+#stockSheet .sealChip:hover,#stockSheet .sealChip:focus-visible{box-shadow:0 0 0 1px currentColor}
+#stockSheet .sealChip small{display:block;font:inherit;letter-spacing:inherit;margin:0;color:var(--sub)}
+#stockSheet .sealChip.thinner{background:#402a21;color:#ffdaac}
+#stockSheet .sealChip.thinner small,#sealDialog .sealDrop{color:#ffae69}
+#stockSheet .sealChip.thicker small{color:var(--red)}
+#stockSheet .sealChip.past{color:#b8c3d2;background:#27323f}
+@container(max-width:665px){
+ #stockSheet .sealChip{font-size:10px;padding:2px;letter-spacing:-.45px;max-width:100%;white-space:normal}
+}
+#sealDialog{width:min(530px,94vw);font-size:13px}
+#sealDetail{padding:14px 16px 0}
+#sealDetail svg{display:block;width:100%;margin:3px 0}
+.sealScale,.sealSamples>div{display:flex;align-items:center;justify-content:space-between;font-variant-numeric:tabular-nums;color:#a7bad1;font-size:12px}
+.sealScale b{color:#e4edfa}
+.sealGrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:14px 0;padding:12px 0;border-block:1px solid #2e3a4a;color:#a7bad1;font-size:12px}
+.sealGrid strong{display:block;font:700 17px/1.7 var(--mono);color:#f1f7ff}
+.sealSamples{margin-top:10px}
+.sealSamples>div{border-bottom:1px solid #263342;padding:6px 0;font-family:var(--mono)}
+.sealSamples>div>*{flex:1;text-align:right}
+.sealSamples>div>:first-child{text-align:left}
+.sealSamples b{color:#e4edfa}
+.sealNote{margin:10px 16px 16px;line-height:1.6;color:#a4b5c9;font-size:12px}
+@media(max-width:510px){
+ #sealDetail{padding:10px 10px 0}
+ .sealGrid{font-size:11px;gap:5px}
+ .sealGrid strong{font-size:14px;overflow-wrap:anywhere}
+ .sealGrid>div{min-width:0;overflow-wrap:anywhere}
+ .sealSamples>div{font-size:11px}
+ .sealNote{margin:10px}
+}

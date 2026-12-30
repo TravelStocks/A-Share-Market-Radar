@@ -2607,6 +2607,42 @@ dialog .tool:hover{background:var(--selected)}
  #mainchart .overview .planStack{display:flex;flex-direction:column}
  #mainchart .overview .planStack #plans:not([hidden]){margin-block:auto}
 }
+
+/* The price column is also visible on narrow phones. Keep the book
+   separate from the price and the existing speed columns. */
+#stockSheet .sealChip,#stockSheet .sealNone{display:block;margin:3px 0 0 auto;width:max-content;font:600 11px/1.4 var(--mono);letter-spacing:-.3px;text-align:right;font-variant-numeric:tabular-nums}
+#stockSheet .sealNone{color:var(--sub);font-weight:400}
+#stockSheet .sealChip{padding:2px 4px;border-radius:4px;color:#b6d9ff;background:#192f45}
+#stockSheet .sealChip:hover,#stockSheet .sealChip:focus-visible{box-shadow:0 0 0 1px currentColor}
+#stockSheet .sealChip small{display:block;font:inherit;letter-spacing:inherit;margin:0;color:var(--sub)}
+#stockSheet .sealChip.thinner{background:#402a21;color:#ffdaac}
+#stockSheet .sealChip.thinner small,#sealDialog .sealDrop{color:#ffae69}
+#stockSheet .sealChip.thicker small{color:var(--red)}
+#stockSheet .sealChip.past{color:#b8c3d2;background:#27323f}
+@container(max-width:665px){
+ #stockSheet .sealChip{font-size:10px;padding:2px;letter-spacing:-.45px;max-width:100%;white-space:normal}
+}
+#sealDialog{width:min(530px,94vw);font-size:13px}
+#sealDetail{padding:14px 16px 0}
+#sealDetail svg{display:block;width:100%;margin:3px 0}
+.sealScale,.sealSamples>div{display:flex;align-items:center;justify-content:space-between;font-variant-numeric:tabular-nums;color:#a7bad1;font-size:12px}
+.sealScale b{color:#e4edfa}
+.sealGrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:14px 0;padding:12px 0;border-block:1px solid #2e3a4a;color:#a7bad1;font-size:12px}
+.sealGrid strong{display:block;font:700 17px/1.7 var(--mono);color:#f1f7ff}
+.sealSamples{margin-top:10px}
+.sealSamples>div{border-bottom:1px solid #263342;padding:6px 0;font-family:var(--mono)}
+.sealSamples>div>*{flex:1;text-align:right}
+.sealSamples>div>:first-child{text-align:left}
+.sealSamples b{color:#e4edfa}
+.sealNote{margin:10px 16px 16px;line-height:1.6;color:#a4b5c9;font-size:12px}
+@media(max-width:510px){
+ #sealDetail{padding:10px 10px 0}
+ .sealGrid{font-size:11px;gap:5px}
+ .sealGrid strong{font-size:14px;overflow-wrap:anywhere}
+ .sealGrid>div{min-width:0;overflow-wrap:anywhere}
+ .sealSamples>div{font-size:11px}
+ .sealNote{margin:10px}
+}
 </style></head>
 <body>
 <div id="radarPage">
@@ -2753,7 +2789,7 @@ dialog .tool:hover{background:var(--selected)}
    </section>
    <div class="lower">
     <section class="panel members" id="stockSheet" tabindex="-1">
-     <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount" title="当前跌停股最先，其次为其余昨封股。昨封数包含正在跌停的昨封股。点击表头在组内排序。"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
+     <div class="head"><h2><i data-icon="list"></i>成分股</h2><div id="tabs" class="tabs"><button data-tab="3">全部</button><button data-tab="1">昨封板</button><button data-tab="0">今触板</button><button data-tab="2">触跌停</button></div><span id="pinnedCount"></span><button id="download" title="导出当前成分股 CSV" aria-label="导出当前成分股 CSV" class="tool"><i data-icon="download"></i></button></div>
      <div class="tablewrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
     </section>
     <section class="panel monitor">
@@ -2812,6 +2848,11 @@ dialog .tool:hover{background:var(--selected)}
   </div>
   <div class="riskActions"><button id="riskDefaults" type="button">恢复默认值</button><span id="riskEdited" role="status"></span><button id="saveRiskSettings" type="submit">保存设置</button></div>
  </form>
+</dialog>
+<dialog id="sealDialog" aria-labelledby="sealName">
+ <div class="head"><h2 id="sealName"></h2><button id="closeSeal" class="tool" aria-label="关闭封单详情"><i data-icon="close"></i></button></div>
+ <div id="sealDetail"></div>
+ <p class="sealNote">腾讯行情 · 涨停价买一挂单，单位为手。减少可能来自成交或撤单，不能单独判断是否会炸板。仅显示已采集快照，断档不连线。</p>
 </dialog>
 <dialog id="trendDialog" aria-labelledby="trendName">
  <div class="head"><h2 id="trendName"></h2><button id="closeTrend" class="tool" aria-label="关闭个股走势"><i data-icon="close"></i></button></div>
@@ -11456,7 +11497,8 @@ const REVIEW_SEED={
         if (f.length<49 || !batch.includes(sym) || code!==sym.slice(2) || stamp.slice(0,8)!==key ||
             stamp.length!==14 || !time || !pos(f[3]) || !pos(f[4])) continue;
         part[code]={code,day,name:txt(f[1]),price:+f[3],prev:+f[4],open:pos(f[5]),high:pos(f[33]),low:pos(f[34]),
-          up:pos(f[47]),down:pos(f[48]),time};
+          up:pos(f[47]),down:pos(f[48]),time,
+          bid:pos(f[9]),bidLots:num(f[10]),ask:num(f[19]),askLots:num(f[20])};
       }
       const missing=batch.filter(sym=>!seen.has(sym));
       if(missing.length&&!replacement)onMissing?.(missing.map(sym=>sym.slice(2)));
@@ -13360,7 +13402,7 @@ const localArchive=(()=>{
        }
      })
    }
-   for(const key of ['recentEdges','alertSamples','extra3'])if(a[key]?.length){
+   for(const key of ['recentEdges','alertSamples','extra3','sealBook'])if(a[key]?.length){
      l[key]=[...new Map([...a[key],...(b[key]||[])])].sort(([x],[y])=>x.localeCompare(y))
    }
    return l
@@ -13445,6 +13487,27 @@ const localArchive=(()=>{
 })();
 
 /* One browser tab samples public pools and quotes. No request is a trade. */
+// Only accepted, dated level-one quotes can describe the queue. Trades
+// alone cannot populate it. Null = missing book, -1 = observed off limit.
+function recordSeal(line,q){
+ const t=q.time;
+ if(q.backup||!q.up||t<'09:30:00'||t>'11:30:00'&&t<'13:00:00')return;
+ const sealed=Model.eq(q.price,q.up),last=line.sealBook?.at(-1);
+ if(!sealed&&(!last||last[1]===-1))return;
+ const valid=Model.eq(q.bid,q.up)&&Number.isSafeInteger(q.bidLots)&&q.bidLots>0&&
+   q.ask===0&&q.askLots===0&&(t<'14:57:00'||t>='15:00:00');
+ const qty=!sealed?-1:valid?q.bidLots:null;
+ if(qty===null&&!last)return;
+ const rows=line.sealBook??=[];
+ if(last&&last[0]>t)return;
+ if(last?.[0]===t){
+   // Repeated packets are not independent observations.
+   if(qty!==null)last[1]=qty;
+   return
+ }
+ if(last&&qty===null&&last[1]===null)return;
+ rows.push([t,qty])
+}
 function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const {clock,idx,index,times,eq}=Model;
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
@@ -13506,6 +13569,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    for(const [c,line] of Object.entries(s.lines)){
      if(!line.frames3){lines[c]=line;continue}
      const {frames3,delays3,...rest}=line,start=Math.max(0,frames3.length-44);
+     if(rest.sealBook)rest.sealBook=rest.sealBook.slice(-50);
      if(rest.extra3)rest.extra3=rest.extra3.filter(([t])=>Three.index(t,true)>=start);
      lines[c]={...rest,tail3:[start,frames3.slice(start),delays3.slice(start)]}
    }
@@ -13519,7 +13583,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const prev=old.lines[c];
      if(!prev?.frames3||!eq(prev.base,l.base))continue;
      const merged=localArchive.mergeLine(prev,l);
-     l.frames3=merged.frames3;l.delays3=merged.delays3;l.extra3=merged.extra3
+     l.frames3=merged.frames3;l.delays3=merged.delays3;l.extra3=merged.extra3;
+     if(merged.sealBook)l.sealBook=merged.sealBook
    }
    schedule()
  }
@@ -15036,6 +15101,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            (l.recentEdges??=[]).push([earlier,l.frames3[slot]])
        }
      }
+     recordSeal(l,q);
      sampleFrame(l,q.time,q.price);
      const i=index(q.time);
      // A quote at 10:00:45 is the current tick. Never rewrite the 10:00 historical price.
@@ -15912,6 +15978,8 @@ function graphView(goto){
         <p class="rh-p"><b>自选题材对照全市场　</b>点选全市场可切换观察范围。个股常跨多个概念，各题材组存在重叠，不可相加推算全市场总量。</p>
       </li>
       <li class="rh-item">
+        <p class="rh-p"><b>成分股地位　</b>复盘题材默认按龙头、核心、前排、中位与容量排序，后排与首板排在最后。同档跌停优先，点击其他表头可切换排序。</p>
+        <p class="rh-p"><b>涨停封单　</b>涨跌幅下方显示涨停价买一量。点击查看快照时间、较前变化及近一分钟内连续采样的峰值。封单减少可能来自成交或撤单。报价间隔超过 6 秒、开板、午休或盘口缺失时停止连续比较。「—」表示未采集到可核实的封单。盘后快照按真实时间单列，旧档案不补算。</p>
         <p class="rh-p"><b>分时横轴　</b>上午和午休只显示 09:30–11:30。行情或回放到 13:00 后自动展开全天，回看上午时自动放大。个股分时与 5 分钟 K 线同步切换。全天横轴由 <span class="rh-ac">09:30–11:30</span> 与 <span class="rh-ac">13:00–15:00</span>（3 秒视图 4,802 个时点，10 秒视图 1,442 个时点，分钟视图 242 个时点）直接拼接，中间 90 分钟午休已压缩。09:25 集合竞价首末封并入 09:30 起点。</p>
       </li>
     </ul>
@@ -17080,6 +17148,117 @@ const Trend=(()=>{
    window.addEventListener('resize',refresh)
  }
  return {init,open,refresh,bars,trace,session}
+})();
+
+// Each entry is an observed queue at the daily upper limit, in lots.
+// Use exchange times, never fetch time. Quotes beyond the cursor stay hidden.
+const SealBook=(()=>{
+ const maxGap=6;
+ const lots=n=>n.toLocaleString('zh-CN')+' 手';
+ const compact=n=>n<10000?n+'手':+(n/10000).toFixed(2)+'万手';
+ const pctChange=n=>(n>0?'+':'')+n.toFixed(1)+'%';
+ const phase=t=>t<='11:30:00'?0:t<'13:00:00'?1:t<'14:57:00'?2:t<'15:00:00'?3:4;
+ function read(book,cut,sealed){
+   let lo=0,hi=book?.length||0;
+   while(lo<hi){
+     const m=(lo+hi)>>1;
+     if(book[m][0]<=cut)lo=m+1;else hi=m
+   }
+   let i=lo-1;
+   while(i>=0&&!(book[i][1]>0))i--;
+   if(i<0)return null;
+   const [time,qty]=book[i],anchor=Model.toSec(time),session=phase(time);
+   const ref=cut>'11:30:00'&&cut<'13:00:00'?'11:30:00':cut;
+   const fresh=sealed&&i===lo-1&&phase(ref)===session&&(session===4||Model.toSec(ref)-anchor<=maxGap);
+   // Walk back only through continuous samples. Never bridge an open,
+   // missing depth, lunch, the closing auction or an old quote.
+   const points=[];
+   for(let j=i;j>=0;j--){
+     const [stamp,n]=book[j],sec=Model.toSec(stamp);
+     if(!(n>0)||phase(stamp)!==session||anchor-sec>60||
+       (points.length&&(session===4||points.at(-1).sec-sec>maxGap)))break;
+     points.push({stamp,sec,n})
+   }
+   const prev=points[1]?.n,diff=prev?qty-prev:null;
+   return {time,qty,points,fresh,close:session===4,diff,change:prev?100*diff/prev:null,
+     peak:Math.max(...points.map(p=>p.n))}
+ }
+ function cutoff(){
+   const now=Model.clock(),live=!historical&&seek==null&&now.day===s.day;
+   return live?now.time:Model.seconds(timeLabel(top))
+ }
+ const sealed=r=>r.status==='封板'||r.status==='回封';
+ function inspect(r,cut){
+   if(!sealed(r)&&r.status!=='炸板'&&r.status!=='待核')return null;
+   return read(s.lines[r.code]?.sealBook,cut,sealed(r))
+ }
+ function chip(r,cut){
+   const b=inspect(r,cut);
+   if(!b)return sealed(r)?'<span class="sealNone" title="该时点无可核实的涨停买一快照">封单 —</span>':'';
+   const head=b.fresh?'封 '+compact(b.qty):r.status==='炸板'?'封单回看':'封单待核';
+   const diff=b.change==null?'':b.change===0?'较前持平':'较前 '+pctChange(b.change);
+   // Keep a drop visible when a new quote repeats the smaller queue.
+   const belowPeak=b.diff===0&&b.qty<b.peak;
+   const sub=!b.fresh?'':b.close?(b.time>'15:00:00'?'盘后':'收盘'):
+     belowPeak?'较峰 '+pctChange(100*(b.qty/b.peak-1)):diff||'首个样本';
+   const hint=(b.fresh?'':'上次有效 ')+b.time+' · 封单 '+lots(b.qty)+(diff?' · '+diff:'')+(belowPeak?' · '+sub:'')+' · 查看封单变化';
+   return '<button class="sealChip '+(!b.fresh?'past':b.diff<0||belowPeak?'thinner':b.diff>0?'thicker':'')+'" data-seal="'+r.code+'" title="'+esc(hint)+'" aria-label="'+esc(r.name+' '+hint)+'">'+
+     '<span>'+head+'</span>'+(sub?'<small>'+sub+'</small>':'')+'</button>'
+ }
+ function graph(b){
+   if(b.points.length<2)return '';
+   const pts=[...b.points].reverse(),start=pts[0].sec,end=pts.at(-1).sec;
+   const coords=pts.map(p=>[(4+492*(p.sec-start)/(end-start)).toFixed(1),(84-78*p.n/b.peak).toFixed(1)].join(',')).join(' ');
+   return '<div class="sealScale"><span>买一量 · 手</span><span>近 60 秒内连续快照 · '+(end-start)+' 秒</span></div>'+
+     '<svg viewBox="0 0 500 88" role="img" aria-label="涨停价买一量，纵轴从零到峰值"><path d="M4 6H496M4 45H496M4 84H496" stroke="#384452" stroke-dasharray="4 4"/>'+
+     '<polygon points="4,84 '+coords+' 496,84" fill="#73b4ff18"/><polyline points="'+coords+'" fill="none" stroke="#83bfff" stroke-width="2.5" stroke-linejoin="round"/></svg>'+
+     '<div class="sealScale"><span>'+pts[0].stamp+'</span><span>'+b.time+'</span></div>'
+ }
+ let active='',day='',expiry;
+ function detail(cut){
+   if(!$('sealDialog').open)return;
+   const r=tableRows.find(x=>x.code===active);
+   if(!r||s.day!==day){$('sealDialog').close();return}
+   const b=inspect(r,cut);
+   if(!b){set('sealDetail','<p>当前时点没有可核实的封单快照。</p>');return}
+   const state=!b.fresh?(r.status==='炸板'?'已炸板 · 上次有效':'待核 · 上次有效'):b.close?(b.time>'15:00:00'?'盘后快照':'收盘快照'):historical||seek!=null?'回放快照':'盘口快照';
+   const price=s.lines[r.code].up,delta=b.diff==null?'—':(b.diff>0?'+':'')+lots(b.diff);
+   const change=b.diff==null?'':pctChange(b.change)+' · '+(b.points[0].sec-b.points[1].sec)+'秒';
+   const yuan=Math.round(price*b.qty*100);
+   const amount=yuan.toLocaleString('zh-CN');
+   const short=yuan>=1e8?(yuan/1e8).toFixed(2)+' 亿元':yuan>=1e4?(yuan/1e4).toFixed(2)+' 万元':amount+' 元';
+   const rows=b.points.slice(0,6).map((p,i)=>{
+     const before=b.points[i+1]?.n,d=before?p.n-before:null;
+     return '<div><span>'+p.stamp+'</span><b>'+lots(p.n)+'</b><span class="'+(d<0?'sealDrop':d>0?'pos':'')+'">'+(d==null?'—':(d>0?'+':'')+lots(d))+'</span></div>'
+   }).join('');
+   set('sealDetail','<div class="sealScale"><b>'+state+' · '+b.time+'</b><span>涨停价 '+fmtPrice(price)+'</span></div>'+
+     '<div class="sealGrid"><div>封单量<strong>'+lots(b.qty)+'</strong><span title="'+amount+' 元">约 '+short+'</span></div>'+
+     '<div>较上次<strong class="'+(b.diff<0?'sealDrop':'')+'">'+delta+'</strong>'+change+'</div>'+
+     '<div>本段峰值<strong>'+lots(b.peak)+'</strong>'+(b.points.length>1?'较峰值 '+pctChange(100*(b.qty/b.peak-1)):'暂无连续对比')+'</div></div>'+
+     graph(b)+'<div class="sealSamples"><div><span>快照时间</span><span>封单量</span><span>较前变化</span></div>'+rows+'</div>')
+ }
+ function open(code){
+   const r=tableRows.find(x=>x.code===code);if(!r)return;
+   stop();active=code;day=s.day;
+   $('sealName').textContent=r.name+' · 封单变化';
+   $('closeSeal').onclick=()=>$('sealDialog').close();
+   $('sealDialog').showModal();detail(cutoff())
+ }
+ // If the whole feed stalls, retire displayed quantities without waiting
+ // for another quote. Do not refresh the model or trigger alerts here.
+ function refresh(cut){
+   clearTimeout(expiry);detail(cut);
+   if(historical||seek!=null||cut>='15:00:00'||!$('tb').querySelector('.sealChip:not(.past)'))return;
+   expiry=setTimeout(()=>{
+     const t=cutoff();
+     for(const btn of $('tb').querySelectorAll('.sealChip:not(.past)')){
+       const r=tableRows.find(x=>x.code===btn.dataset.seal);
+       if(r&&!inspect(r,t)?.fresh)btn.outerHTML=chip(r,t)
+     }
+     refresh(t)
+   },1000)
+ }
+ return {read,cutoff,inspect,chip,open,refresh}
 })();
 
 /* Evaluate only observations available at each replay position. */
@@ -21580,9 +21759,9 @@ function spark(v,c,fill,key,accent=false){
   (fill&&count===v.length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
   '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(accent?1.9:fill?1.5:1.15)+'"/>'+marker+'</svg>'
 }
-let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort='height',desc=true,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
-function highFirst(){
- sort='height';desc=true;
+let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort,desc,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
+function resetTableSort(){
+ sort=reviewMode?'rankLabel':'height';desc=!reviewMode;
  document.querySelector('.tablewrap').scrollTop=0
 }
 const plot=graphView(i=>jump(i));
@@ -21665,6 +21844,8 @@ function subscribeQuotes(groups=watchGroups||[]){
 function switchView(review,init=false){
  if(!init&&reviewMode===review)return;
  reviewMode=review;
+ resetTableSort();
+ $('pinnedCount').title=review?'默认按地位排列，龙头、核心、前排、中位与容量在前，后排和首板在末。同档跌停优先。点击其他表头可改用该列排序。':'当前跌停股最先，其次为其余昨封股。昨封数包含正在跌停的昨封股。点击表头在组内排序。';
  document.body.classList.toggle('watching',review);
  for(const id of ['marketCols','market','primary','st','compare','subtitle'])$(id).hidden=review;
  for(const id of ['sourceBar','reviewCols','manage','mobileReview','quickThemes','focusMode'])$(id).hidden=!review;
@@ -21683,7 +21864,7 @@ function switchView(review,init=false){
    const url=new URL(location.href);
    if(review)url.searchParams.delete('view');else url.searchParams.set('view','market');
    try{history.replaceState(null,'',url)}catch{}
-   highFirst();$('themes').scrollTop=0;rebuild(s)
+   $('themes').scrollTop=0;rebuild(s)
  }
  if(review||!historical&&Model.clock().active)Watch.sync()
 }
@@ -21820,7 +22001,7 @@ function report(p){
  $('warning').classList.toggle('brief',msg.length===1&&msg[0].length<=16);
 }
 function rebuild(data){
- if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;highFirst()}
+ if(lastDay&&data.day!==lastDay){resetAlerts();stop();seek=null;pin='';query='';$('filter').value='';tab=ALL;scope=3;resetTableSort()}
  s=data;lastDay=s.day;compiled=timeline.compile(s,st,primary,historical?historical.tape:TRADE_TAPE,watchGroups,planStocks);max=compiled.end;
  let native;
  PlanMonitor.compile(current=>{
@@ -21841,7 +22022,7 @@ function changeStep(step){
  if(next===timeline)return;
  const time=seek==null?null:timeLabel(top);
  resetAlerts();stop();timeline=next;({times,back,index,atLimit}=next);
- if(['delta10','delta'].includes(sort))highFirst();
+ if(['delta10','delta'].includes(sort))resetTableSort();
  seek=time==null?null:index(time);rebuild(s)
 }
 function buttons(id,k,v){
@@ -22021,6 +22202,44 @@ function identityCells(r){
   '<td class="height-cell">'+badge+'</td><td class="attr-cell"><div class="attr-list">'+labels+'</div></td>'+
   '<td class="status-cell">'+(r.status==='—'?'—':'<span class="badge '+r.badge+'">'+r.status+'</span>')+'</td>'
 }
+function reviewTier(row){
+ // The primary label includes manual overrides. A plan annotation or
+ // the observed board count must not demote a named leader or core.
+ for(const role of [row.rankLabel,row.planNote]){
+   if(!role||/旧龙|老龙|旧核心|老核心/.test(role))continue;
+   if(/后排|非核心|跟随/.test(role))return 5;
+   if(/总龙|龙头|补涨龙/.test(role))return 0;
+   if(/核心/.test(role))return 1;
+   if(/前排/.test(role))return 2;
+   if(/中位|容量|中军/.test(role))return 3;
+   if(/首板|助攻/.test(role))return 5
+ }
+ return row.height===1?5:4
+}
+function compareRows(a,b){
+ if(reviewMode&&sort==='rankLabel'){
+   // Stable ties preserve the source roster on every quote refresh.
+   const tier=reviewTier(a)-reviewTier(b);
+   return (desc?-tier:tier)||Number(b.downNow)-Number(a.downNow)
+ }
+ if(!reviewMode){
+   if(a.downNow!==b.downNow)return a.downNow?-1:1;
+   if(a.wasSealed!==b.wasSealed)return a.wasSealed?-1:1
+ }
+ const key=!reviewMode&&sort==='height'&&a.wasSealed?'yesterdayHeight':sort;
+ const v=a[key],u=b[key];
+ if((v==null)!==(u==null))return v==null?1:-1;
+ const cmp=v==null?0:(desc?-1:1)*(typeof v==='string'?v.localeCompare(u,'zh-CN'):v-u);
+ if(cmp)return cmp;
+ if(sort==='first'&&a.at!==b.at)return (desc?-1:1)*a.at.localeCompare(b.at);
+ if(sort==='height'){
+   const tie=(b.todayHeight||0)-(a.todayHeight||0);
+   if(tie)return tie;
+   if((tab===1||tab===ALL)&&a.latest!==b.latest)return (b.latest??-Infinity)-(a.latest??-Infinity);
+   if(tab!==1&&a.at!==b.at)return a.at.localeCompare(b.at);
+ }
+ return a.code.localeCompare(b.code)
+}
 function renderTable(groups){
  buttons('tabs','tab',tab);
  const cols=[['name','股票'],['height','连板','height-cell'],['attrs','属性','attr-cell'],['status','状态','status-cell'],['line','分时','sidehide trendCell'],['latest',tab===1?'当前溢价':'涨跌幅','latest-col'],['open',tab===1?'开盘溢价':'开盘','open-col'],['rates','涨速','rates'],tab===1?['currentPrice','今价','price-col']:['first','首见','tinyhide']];
@@ -22036,28 +22255,7 @@ function renderTable(groups){
     return '<th scope="col" class="'+(cls||'')+'"'+(ordered?' aria-sort="'+(desc?'descending':'ascending')+'"':'')+'>'+head+'</th>'
  }).join('')+'</tr>');
  const source=tab===ALL&&!reviewMode?[...new Map(displayOrder.flatMap(j=>groups[j]).map(r=>[r.code,r])).values()]:groups[tab];
- tableRows=source.map(rowAt).sort((a,b)=>{
-   if(a.downNow!==b.downNow)return a.downNow?-1:1;
-   if(a.wasSealed!==b.wasSealed)return a.wasSealed?-1:1;
-   // Today's sealing status can only break a tie between equal prior closing streaks.
-   const key=sort==='height'&&a.wasSealed?'yesterdayHeight':sort;
-   if(key==='rankLabel'){
-     const weight=x=>/总龙|龙头/.test(x)?0:/补涨龙|核心/.test(x)?1:/前排/.test(x)?2:/容量|中军/.test(x)?3:/中位/.test(x)?4:5;
-     const diff=weight(a[key])-weight(b[key]);if(diff)return desc?-diff:diff
-   }
-   const v=a[key],u=b[key];
-   if((v==null)!==(u==null))return v==null?1:-1;
-   const cmp=v==null?0:(desc?-1:1)*(typeof v==='string'?v.localeCompare(u,'zh-CN'):v-u);
-   if(cmp)return cmp;
-   if(sort==='first'&&a.at!==b.at)return (desc?-1:1)*a.at.localeCompare(b.at);
-   if(sort==='height'){
-     const tie=(b.todayHeight||0)-(a.todayHeight||0);
-     if(tie)return tie;
-     if((tab===1||tab===ALL)&&a.latest!==b.latest)return (b.latest??-Infinity)-(a.latest??-Infinity);
-     if(tab!==1&&a.at!==b.at)return a.at.localeCompare(b.at);
-   }
-   return a.code.localeCompare(b.code)
- });
+ tableRows=source.map(rowAt).sort(compareRows);
  const pinned=tableRows.filter(r=>r.wasSealed).length;
  $('pinnedCount').textContent=tableRows.length?'昨封 '+pinned+' / '+tableRows.length:'';
  const quality=r=>timeline.step<60?['缺价','分钟价','采样 '+timeline.hms(r.bucket[top]),'沿用 '+timeline.hms(r.bucket[top]),'同日成交明细'][r.quality[top]]:'分钟分时';
@@ -22072,9 +22270,11 @@ function renderTable(groups){
    (v?Ten.hms(t)+' · '+v.span+' 秒涨速 '+pct(v.rate):'暂无可比报价')+'">'+pct(v?.rate)+'</span>';
  const rateCell=r=>'<td class="rates"><div>'+
    speedCell(r.rates?.fast,Velocity.short,r.rates?.t)+speedCell(r.rates?.minute,Velocity.long,r.rates?.t)+'</div></td>';
+ const bookTime=SealBook.cutoff();
  set('tb',tableRows.map(r=>'<tr data-code="'+r.code+'" class="'+(r.downNow?'down-row ':r.wasSealed?'yday-row ':'')+(pin===r.code?'active':'')+'" title="'+esc(r.tags.join(' · '))+'&#10;'+quality(r)+' · 点击高亮分时">'+identityCells(r)+
- '<td class="sidehide trendCell">'+trend(r)+'</td>'+cell(r.latest,'latest-col')+cell(r.open,'open-col')+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
+ '<td class="sidehide trendCell">'+trend(r)+'</td>'+cell(r.latest,'latest-col',pct(r.latest)+SealBook.chip(r,bookTime))+cell(r.open,'open-col')+rateCell(r)+(fastView?'':cell(r[deltaCol[0]],'point-change',fmt(r[deltaCol[0]])))+
  (tab===1?'<td class="num price-col">'+fmtPrice(r.currentPrice):'<td class="num tinyhide" title="'+esc(r.how)+'">'+(r.at?.slice(0,timeline.step<60?8:5)||'—'))+'</td></tr>').join('')||'<tr><td colspan="'+cols.length+'"><div class="empty">该时点没有'+['触板','昨封','跌停','可见'][tab]+'样本</div></td></tr>')
+ SealBook.refresh(bookTime)
 }
 function renderEvents(groups){
  buttons('scope','scope',scope);
@@ -22170,7 +22370,7 @@ function choose(k){
    const first=displayOrder.find(j=>sets[j].some(visible));
    if(first!=null)on[first]=true;
  }
- highFirst();
+ resetTableSort();
  $('events').scrollTop=0;rail(false);render()
 }
 function rail(open){
@@ -22238,8 +22438,13 @@ function help(){
 function download(){
  const area=globalPool(tab)?'全市场':theme;
  const rows=[['交易日','时刻','题材','股池','代码','名称','属性','连板标记','昨日连板数','当前在板连板数','昨收','开盘涨幅%','价格','涨跌幅%','近5分变化(百分点)','近10秒变化(百分点)','首见时刻','状态','标签'],...tableRows.map(r=>[s.day,timeLabel(top),r.area,tab===ALL?'全部成分股':names[tab],r.code,r.name,r.attrs.join(' / '),[r.prevLabel,r.nowLabel].filter(Boolean).join(' / '),r.yesterdayHeight,r.todayHeight,r.base,r.open?.toFixed(2),r.p[top],r.latest?.toFixed(2),r.delta?.toFixed(2),r.delta10?.toFixed(2),r.at,r.status,r.tags.join(' / ')])];
- rows[0].push('地位','题材阶段','10秒涨速%','1分钟涨速%');
- tableRows.forEach((r,i)=>rows[i+1].push(reviewMode?r.rankLabel:'',reviewMode?Watch.stage(theme).label:'',r.rate10?.toFixed(2),r.rate60?.toFixed(2)));
+ const bookTime=SealBook.cutoff();
+ rows[0].push('地位','题材阶段','10秒涨速%','1分钟涨速%','封单快照时间','封单量(手)','较前变化(手)','较前变化%');
+ tableRows.forEach((r,i)=>{
+   const b=SealBook.inspect(r,bookTime);
+   rows[i+1].push(reviewMode?r.rankLabel:'',reviewMode?Watch.stage(theme).label:'',r.rate10?.toFixed(2),r.rate60?.toFixed(2),
+     ...(b?.fresh?[b.time,b.qty,b.diff,b.change?.toFixed(2)]:['','','','']))
+ });
  const quote=v=>{let t=String(v??'');if(/^[=+@\t\r-]/.test(t)&&!Number.isFinite(+t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
  const blob=new Blob(['\ufeff'+rows.map(a=>a.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=s.day+'-'+timeLabel(top).replaceAll(':','')+'-'+area+'-'+names[tab]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
@@ -22288,6 +22493,7 @@ $('jumpChart').onclick=()=>deskJump(false);
 $('jumpStocks').onclick=()=>deskJump(true);
 document.addEventListener('click',e=>{
  let el=e.target.closest('button,tr[data-code]');if(!el)return;
+ if(el.dataset.seal)return SealBook.open(el.dataset.seal);
  if(el.dataset.trend)return Trend.open(tableRows.find(r=>r.code===el.dataset.trend));
  if(el.closest('tr[data-code]'))el=el.closest('tr[data-code]');
  const d=el.dataset;
@@ -22321,7 +22527,7 @@ document.addEventListener('click',e=>{
    }else if(mode===3)on[1]=true;else if(mode===0)on[0]=true;
    pin='';render();return
  }
- if(d.tab!=null){tab=+d.tab;pin='';highFirst();render();return}
+ if(d.tab!=null){tab=+d.tab;pin='';resetTableSort();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('graph').scrollIntoView({block:'center'});return}
@@ -22329,7 +22535,7 @@ document.addEventListener('click',e=>{
    const r=allEvents[+d.event],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
    scope=oldScope;pin=r.c||r.focus||'';tab=ALL;
    if(!r.hot&&(!reviewMode||mode!==4))on[r.c?r.j:signalLayer(r)]=true;
-   highFirst();
+   resetTableSort();
    jump(r.i);presentAlerts([{...r,market:scope===1}],true,true);
    $('events').scrollTop=0;$('mainchart').scrollIntoView({block:'nearest'});return
  }
@@ -22369,7 +22575,7 @@ document.addEventListener('keydown',e=>{
 const stream=marketStream(structuredClone(BUNDLED),data=>{if(!historical)rebuild(data)},p=>{if(!historical)report(p)},e=>{if(!historical)notify(e)},FastRisk.sample,FastRisk.recovered,FastRisk.turn);
 function viewArchive(record){
  FastRisk.clear();
- stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;highFirst();
+ stream.stop();stop();resetAlerts();info={};seek=null;pin='';tab=ALL;scope=3;resetTableSort();
  $('events').scrollTop=0;$('toast').hidden=true;
  const wasReplay=!!historical;
  historical=record;

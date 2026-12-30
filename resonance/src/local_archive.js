@@ -55,7 +55,7 @@ const localArchive=(()=>{
        }
      })
    }
-   for(const key of ['recentEdges','alertSamples','extra3'])if(a[key]?.length){
+   for(const key of ['recentEdges','alertSamples','extra3','sealBook'])if(a[key]?.length){
      l[key]=[...new Map([...a[key],...(b[key]||[])])].sort(([x],[y])=>x.localeCompare(y))
    }
    return l

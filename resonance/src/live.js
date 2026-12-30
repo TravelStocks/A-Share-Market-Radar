@@ -1,4 +1,25 @@
 /* One browser tab samples public pools and quotes. No request is a trade. */
+// Only accepted, dated level-one quotes can describe the queue. Trades
+// alone cannot populate it. Null = missing book, -1 = observed off limit.
+function recordSeal(line,q){
+ const t=q.time;
+ if(q.backup||!q.up||t<'09:30:00'||t>'11:30:00'&&t<'13:00:00')return;
+ const sealed=Model.eq(q.price,q.up),last=line.sealBook?.at(-1);
+ if(!sealed&&(!last||last[1]===-1))return;
+ const valid=Model.eq(q.bid,q.up)&&Number.isSafeInteger(q.bidLots)&&q.bidLots>0&&
+   q.ask===0&&q.askLots===0&&(t<'14:57:00'||t>='15:00:00');
+ const qty=!sealed?-1:valid?q.bidLots:null;
+ if(qty===null&&!last)return;
+ const rows=line.sealBook??=[];
+ if(last&&last[0]>t)return;
+ if(last?.[0]===t){
+   // Repeated packets are not independent observations.
+   if(qty!==null)last[1]=qty;
+   return
+ }
+ if(last&&qty===null&&last[1]===null)return;
+ rows.push([t,qty])
+}
 function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  const {clock,idx,index,times,eq}=Model;
  let s=seed,network=false,busy=false,timer=0,slow=0,yTry=0,quoteTime='',progress=0,failures=[],paused=false;
@@ -60,6 +81,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    for(const [c,line] of Object.entries(s.lines)){
      if(!line.frames3){lines[c]=line;continue}
      const {frames3,delays3,...rest}=line,start=Math.max(0,frames3.length-44);
+     if(rest.sealBook)rest.sealBook=rest.sealBook.slice(-50);
      if(rest.extra3)rest.extra3=rest.extra3.filter(([t])=>Three.index(t,true)>=start);
      lines[c]={...rest,tail3:[start,frames3.slice(start),delays3.slice(start)]}
    }
@@ -73,7 +95,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const prev=old.lines[c];
      if(!prev?.frames3||!eq(prev.base,l.base))continue;
      const merged=localArchive.mergeLine(prev,l);
-     l.frames3=merged.frames3;l.delays3=merged.delays3;l.extra3=merged.extra3
+     l.frames3=merged.frames3;l.delays3=merged.delays3;l.extra3=merged.extra3;
+     if(merged.sealBook)l.sealBook=merged.sealBook
    }
    schedule()
  }
@@ -1590,6 +1613,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            (l.recentEdges??=[]).push([earlier,l.frames3[slot]])
        }
      }
+     recordSeal(l,q);
      sampleFrame(l,q.time,q.price);
      const i=index(q.time);
      // A quote at 10:00:45 is the current tick. Never rewrite the 10:00 historical price.
