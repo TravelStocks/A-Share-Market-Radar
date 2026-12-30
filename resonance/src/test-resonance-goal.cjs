@@ -89,8 +89,8 @@ async function exercise(browser,correction){
    await click('#feedStatus');
    const log=await read('#reportContent');
    assert.match(log,/常山北明 · 跌停（到达 3.65 秒）\s*3\.\d+ 秒/);
-   assert.match(log,/8 秒内 [0-9]+\/[0-9]+/);
-   console.log('Synthetic browser latency',log.split('\n').filter(x=>x.includes('常山北明')||x.includes('3.6')||x.includes('8 秒内')).slice(0,6));
+   assert.match(log,/10 秒内 [0-9]+\/[0-9]+/);
+   console.log('Synthetic browser latency',log.split('\n').filter(x=>x.includes('常山北明')||x.includes('3.6')||x.includes('10 秒内')).slice(0,6));
    await click('#closeReport');
    await change(high);await tick(68500);
    assert.match(await read('#cycleBar'),/整组禁做/);

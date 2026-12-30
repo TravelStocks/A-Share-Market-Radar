@@ -9,7 +9,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    const p=await browser.newPage(),errors=[];
    p.on('pageerror',e=>errors.push(String(e)));
    await p.clock.install({time:new Date('2026-12-25T01:30:09Z')});
-   await p.clock.pauseAt(new Date('2026-12-25T01:30:10Z'));
+   await p.clock.pauseAt(new Date('2026-12-25T01:30:12Z'));
    await p.setContent('<dialog></dialog><div id="fastLine" hidden></div><div id="phaseState"></div>'+
      '<div id="burstLine" hidden><b id="burstCount"></b><div id="burstItems"></div></div>'+
      '<button id="largeAlerts"></button><button id="clearFlash"></button><div id="spotlight">'+
@@ -28,7 +28,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
      window.fire=events=>{FastRisk.announced(events);cards.show(events.map(e=>({...e})))};
    `});
    const stats=()=>p.evaluate(()=>window.stats()),tick=t=>p.clock.runFor(t);
-   // A quote over eight seconds old cannot meet the target even if a dialog
+   // A quote over ten seconds old cannot meet the target even if a dialog
    // makes it impossible to measure the actual render time.
    await p.evaluate(()=>{
      document.querySelector('dialog').showModal();
@@ -88,7 +88,7 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
    assert.equal((await stats()).rows.at(-1).missed,true);
    await tick(1100);
    const late=await stats();
-   assert(late.rows.at(-1).total>=8000,'preserve time waiting in queue');
+   assert(late.rows.at(-1).total>10000,'preserve time waiting in queue');
    assert.equal(late.latePaint,1);
    assert.equal(late.missed,after.missed,'replace one timeout with its eventual paint, no double count');
    await p.evaluate(()=>{
@@ -127,16 +127,16 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
      {kind:'触跌停已撬',rank:4,observedOnly:true},null]);
     // The exchange timestamp and this computer's clock can move apart
     // during a system time correction. A late input cannot turn into a win.
-    await p.clock.setSystemTime(new Date('2026-12-25T01:30:38.001Z'));
+    await p.clock.setSystemTime(new Date('2026-12-25T01:30:40.001Z'));
     await p.evaluate(()=>{quote(0,29,10);quote(0,30,9)});
     const arrived=await stats();
-    assert.equal(arrived.rows.at(-1).input,8001);
+    assert.equal(arrived.rows.at(-1).input,10001);
     await p.clock.setSystemTime(new Date('2026-12-25T01:30:31Z'));
     await tick(80);
     const corrected=await stats();
     assert.equal(corrected.met,arrived.met);
     assert.equal(corrected.count,arrived.count);
-    assert(corrected.rows.at(-1).total>=8001&&corrected.rows.at(-1).total<8100);
+    assert(corrected.rows.at(-1).total>=10001&&corrected.rows.at(-1).total<10100);
     await p.evaluate(()=>{quote(0,30,10);quote(0,31,9)});
     await p.clock.setSystemTime(new Date('2026-12-25T01:30:50Z'));
     await tick(80);
@@ -165,14 +165,14 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
         {groups:new Map([['甲',{3:rows}]])})
     });
     assert.equal((await stats()).rows.at(-1).input,1250);
-    // Restoring a five- or seven-second ledger may use actual durations, but an
-    // old timeout without a paint time does not establish an eight-second miss.
-    for(const legacy of [0,7000,8000]){
-      const day=legacy===8000?'2026-12-30':legacy===7000?'2026-12-29':'2026-12-28';
+    // Restoring a five-, seven- or eight-second ledger may use actual durations, but an
+    // old timeout without a paint time does not establish a ten-second miss.
+    for(const legacy of [0,7000,8000,10000]){
+      const day=legacy===10000?'2026-12-24':legacy===8000?'2026-12-30':legacy===7000?'2026-12-29':'2026-12-28';
       await p.clock.setSystemTime(new Date(day+'T01:31:00Z'));
       const check=await p.evaluate(({day,legacy})=>{
         s.day=day;
-        const rows=[5000,5001,7000,7001,8000,8001,null].map(total=>({
+        const rows=[5000,5001,7000,7001,8000,8001,9999,10000,10001,null].map(total=>({
           time:'09:30:00',kind:'跌停',input:3000,total,missed:total==null
         }));
         Object.defineProperty(window,'sessionStorage',{configurable:true,value:{
@@ -181,23 +181,23 @@ const src=['model','fast-risk','spotlight'].map(f=>fs.readFileSync(path.join(__d
         quote(0,60,10);
         return stats()
       },{day,legacy});
-      assert.deepEqual([check.within5,check.within7,check.met,check.count,check.latePaint,check.missed,check.missing],
-        legacy===8000?[1,3,5,7,1,1,0]:[1,3,5,6,1,0,1])
+      assert.deepEqual([check.within5,check.within7,check.within8,check.met,check.count,check.latePaint,check.missed,check.missing],
+        legacy===10000?[1,3,5,8,10,1,1,0]:[1,3,5,8,9,1,0,1])
     }
    // A seal visible when opening the dashboard is never a timed hit.
    // A stale first record is followed by a fresh seal or a genuine reopen.
    await p.clock.setSystemTime(new Date('2026-12-31T01:31:10.001Z'));
-   await p.evaluate(()=>{s.day='2026-12-31';sounds.length=0;quote(0,65,9);quote(1,62,9);quote(2,62,9)});
+   await p.evaluate(()=>{s.day='2026-12-31';sounds.length=0;quote(0,65,9);quote(1,60,9);quote(2,60,9)});
    assert.match(await p.locator('#fastLine').innerText(),/迟到报价.*已在跌停.*首触时刻待核/);
    assert.deepEqual(await p.evaluate(()=>sounds),['已在跌停']);
    await p.evaluate(()=>{quote(1,68,9);quote(1,69,9);quote(2,68,9.1);quote(2,69,9.2)});
    assert.deepEqual(await p.evaluate(()=>sounds),['已在跌停','已在跌停']);
    await p.clock.setSystemTime(new Date('2026-12-31T01:31:11Z'));
-   await p.evaluate(()=>quote(3,63,9));
+   await p.evaluate(()=>quote(3,61,9));
    await tick(50);
    assert.deepEqual(await p.evaluate(()=>sounds),['已在跌停','已在跌停','已在跌停']);
    const first=(await stats()).rows.filter(r=>r.kind==='已在跌停');
-   assert.deepEqual(first.map(r=>r.input),[5001,2001,8000]);
+   assert.deepEqual(first.map(r=>r.input),[5001,2001,10000]);
    assert(first.every(r=>r.observedOnly&&r.total==null));
    // The plan's own price arrived first. A named trigger, the whole
    // group and an independent stock-only event have distinct clocks.

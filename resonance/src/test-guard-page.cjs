@@ -207,7 +207,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await move({'600519':9});
   assert.match(await read(pin),/自身跌停/);
   await click('#feedStatus');
-  assert.match(await read('#reportContent'),/8 秒内 [1-9][\s\S]*网页核时/);
+  assert.match(await read('#reportContent'),/10 秒内 [1-9][\s\S]*网页核时/);
   await click('#closeReport');
   await p.evaluate(()=>{freeze['600519']=true});await tick(7000);
   assert.match(await read('#quoteCaution'),/贵州茅台[\s\S]*上次在跌停价/);
@@ -302,18 +302,18 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.setViewportSize({width:1440,height:850});
   await click('#quoteCaution');
   const firstReport=await read('#reportContent');
-  assert.match(firstReport,/待核提醒上屏[\s\S]*8 秒内 4 条[\s\S]*超时 0 条 · 未测 0 条/);
+  assert.match(firstReport,/待核提醒上屏[\s\S]*10 秒内 4 条[\s\S]*超时 0 条 · 未测 0 条/);
   // A new valid price ends the old episode. A second decline hidden by
   // a modal is unmeasured until visible, then honestly marked late.
   await p.evaluate(()=>{freeze={};prices={}});await tick(4000);
   assert(!await $('#quoteCaution').isVisible());
   await move({'600519':9.89});
-  await p.evaluate(()=>{freeze['600519']=true});await tick(9500);
+  await p.evaluate(()=>{freeze['600519']=true});await tick(11500);
   const covered=await read('#reportContent');
-  assert.match(covered,/待核提醒上屏[\s\S]*8 秒内 4 条[\s\S]*超时 0 条 · 未测 1 条/);
+  assert.match(covered,/待核提醒上屏[\s\S]*10 秒内 4 条[\s\S]*超时 0 条 · 未测 1 条/);
   await click('#closeReport');await tick(1400);await click('#quoteCaution');
   const secondReport=await read('#reportContent');
-  assert.match(secondReport,/待核提醒上屏[\s\S]*8 秒内 4 条[\s\S]*超时 1 条 · 未测 0 条/);
+  assert.match(secondReport,/待核提醒上屏[\s\S]*10 秒内 4 条[\s\S]*超时 1 条 · 未测 0 条/);
   if(process.env.RADAR_SHOTS)fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'gap-times.json'),
     JSON.stringify([firstReport,covered,secondReport].map(t=>t.split('待核提醒上屏')[1].split('信号上屏')[0]),null,2));
   await click('#closeReport');

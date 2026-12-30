@@ -15750,14 +15750,21 @@ const RiskStats=(()=>{
  }
  const count=n=>Number.isSafeInteger(n)&&n>=0;
  const metric=n=>n===null||Number.isFinite(n)&&n>=0;
+ // Keep each stored close on its original target. Unknown intervals
+ // cannot be reconstructed from old aggregate counts.
+ function validTiming({deadline,within5,within7,within8,met}){
+   if(deadline==null)return within5==null&&within7==null&&within8==null;
+   if(!count(within5)||within5>met)return false;
+   if(deadline===7000)return within7==null&&within8==null;
+   if(!count(within7)||within7<within5||within7>met)return false;
+   if(deadline===8000)return within8==null;
+   return deadline===10000&&count(within8)&&within7<=within8&&within8<=met
+ }
  function valid(r){
    return !!r&&r.closed===true&&r.asof==='15:00:00'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&
      Number.isFinite(Date.parse(r.day))&&new Date(r.day).toISOString().startsWith(r.day)&&
      (r.latency==null||[r.latency.met,r.latency.count,r.latency.missing].every(count)&&r.latency.met<=r.latency.count&&
-       (r.latency.deadline==null&&r.latency.within5==null&&r.latency.within7==null||
-        r.latency.deadline===7000&&count(r.latency.within5)&&r.latency.within5<=r.latency.met&&r.latency.within7==null||
-        r.latency.deadline===8000&&count(r.latency.within5)&&count(r.latency.within7)&&
-          r.latency.within5<=r.latency.within7&&r.latency.within7<=r.latency.met))&&
+       validTiming(r.latency))&&
      [r.total,r.unique,r.duplicates,r.missing,r.pending,r.short,r.gaps,r.unpriced,
        r.lead?.n,r.lead?.hits,r.fake?.n,r.fake?.hits].every(count)&&metric(r.lead.avg)&&
      Array.isArray(r.windows)&&r.windows.length===3&&r.windows.every((w,i)=>w?.minutes===spans[i]&&
@@ -16127,10 +16134,10 @@ const RiskReport=(()=>{
  const line=(label,val,alarm=false)=>'<div class="reportLine'+(alarm?' incomplete':'')+'"><span>'+esc(label)+'</span><b>'+esc(val)+'</b></div>';
  function feed(){
    const metrics=FastRisk.stats();
-   const timer=x=>x==null?'未测':(x/1000).toFixed(x%10&&[5000,7000,8000].some(t=>Math.abs(x-t)<5)?3:2)+' 秒';
+   const timer=x=>x==null?'未测':(x/1000).toFixed(x%10&&[5000,7000,8000,FastRisk.deadline].some(t=>Math.abs(x-t)<5)?3:2)+' 秒';
    const seen=samples.filter(r=>r.total!=null),late=seen.filter(r=>r.total>FastRisk.deadline);
    const pending=!historical&&samples.length?'<h3>待核提醒上屏 · 单独计时</h3>'+
-     line('8 秒内 '+(seen.length-late.length)+' 条','超时 '+late.length+' 条 · 未测 '+(samples.length-seen.length)+' 条',seen.length<samples.length||!!late.length)+
+     line(FastRisk.deadline/1000+' 秒内 '+(seen.length-late.length)+' 条','超时 '+late.length+' 条 · 未测 '+(samples.length-seen.length)+' 条',seen.length<samples.length||!!late.length)+
      '<p>从最后一笔有效报价算起，满 5 秒仍无新价才提示。连续两帧看到“风险待核”和股票名才计时。仅保留本页当日最近 200 条，不计入下方已确认信号。</p>'+
      samples.slice(-6).reverse().map(r=>line(r.time+'　'+r.name,timer(r.total),r.total==null||r.total>FastRisk.deadline)).join(''):'';
    const cover=historical?.source==='cloud'?'<h3>重点股 · 档案覆盖</h3>'+
@@ -16147,14 +16154,14 @@ const RiskReport=(()=>{
      line('当前计时依据',QuoteClock.label())+
      '<p>官网用本站多次响应的时间核对电脑时钟，偏差明显时按较晚的时间估计延迟。核时不会修改系统时间，也不会按报价延迟倒推。未核对时按本机计时。</p>'+
      (metrics.count?line('5 秒内 '+metrics.within5+' 条','超过 5 秒至 7 秒 '+(metrics.within7-metrics.within5)+' 条')+
-       line('超过 7 秒至 8 秒 '+(metrics.met-metrics.within7)+' 条',
-       '超过 8 秒 '+(metrics.count-metrics.met)+' 条',metrics.met<metrics.count):'')+
-     '<p>从满足条件的行情时标算到页面连续两帧可见。提交显示后用浏览器计时，核时不会改写旧记录。到达超过 8 秒，或前台开启提醒且超过 8 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。风险待核不计为已确认。</p>'+
+       line('超过 7 秒至 8 秒 '+(metrics.within8-metrics.within7)+' 条',
+       '超过 8 秒至 10 秒 '+(metrics.met-metrics.within8)+' 条'):'')+
+     '<p>从满足条件的行情时标算到页面连续两帧可见。提交显示后用浏览器计时，核时不会改写旧记录。到达超过 10 秒，或前台开启提醒且超过 10 秒仍未确认显示，计入超时。后台、弹窗遮挡等无法核实时单列未测。刷新后保留本标签页当日最近 500 条匿名耗时。风险待核不计为已确认。</p>'+
      (metrics.rows.some(r=>r.verified)?'<p>标有“分笔核实”的信号，到达用时包含等待成交明细的时间。上屏用时从行情触发时刻起算，含到达用时。</p>':'')+
-     (metrics.rows.length?line('超时 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
+     (metrics.rows.length?line('超过 10 秒 '+(metrics.count-metrics.met)+' 条 · 时标或上屏待核','未测 '+metrics.missing+' 条',metrics.met<metrics.count||metrics.missing>0):'')+
      (metrics.p95!=null?line('95% 的已测信号用时不超过',timer(metrics.p95),metrics.p95>FastRisk.deadline):'')+
      (metrics.unseenLate?line('到达已超时且上屏待核',metrics.unseenLate+' 条',true):'')+
-     (metrics.missed?line('前台超过 8 秒未确认上屏',metrics.missed+' 条',true):'')+
+     (metrics.missed?line('前台超过 10 秒未确认上屏',metrics.missed+' 条',true):'')+
      (metrics.count>metrics.met?line('已知延迟','到达已超时 '+metrics.lateInput+' · 上屏超时 '+metrics.latePaint+' · 到达待核 '+(metrics.count-metrics.met-metrics.lateInput-metrics.latePaint-metrics.missed),true):'')+
      metrics.rows.slice(-8).reverse().map(r=>line(r.time+' '+r.name+' · '+r.kind+(r.observedOnly?'（首触时刻待核）':
        '（'+(r.verified?'分笔核实 · ':'')+'到达 '+timer(r.input)+'）'),r.missed?'未确认上屏':timer(r.total)+(r.via?' · '+r.via:''),r.total>FastRisk.deadline||r.total==null)).join('')))+
@@ -16171,7 +16178,8 @@ const RiskReport=(()=>{
    return '<h3>'+r.total+' 条负面信号　·　去重后 '+r.unique+' 条</h3>'+
      (r.latency?line((r.latency.deadline||5000)/1000+' 秒内上屏 / 可判定 · 未测 '+r.latency.missing+' 条',
        r.latency.met+'/'+r.latency.count,r.latency.count>r.latency.met):'')+
-     (r.latency?.within7!=null?line('超过 7 秒至 8 秒上屏',(r.latency.met-r.latency.within7)+' 条'):'')+
+     (r.latency?.within7!=null?line('超过 7 秒至 8 秒上屏',((r.latency.within8??r.latency.met)-r.latency.within7)+' 条'):'')+
+     (r.latency?.within8!=null?line('超过 8 秒至 10 秒上屏',(r.latency.met-r.latency.within8)+' 条'):'')+
      (r.latency?.within5!=null?line('其中 5 秒内上屏',r.latency.within5+' 条'):'')+
      '<div class="reportGrid"><span>预警后</span><span>可核</span><span>平均回撤</span><span>最深回撤</span>'+
      r.windows.map(w=>'<b>'+w.minutes+' 分钟</b><span>'+w.n+' 条</span><b>'+percent(w.avg)+'</b><b>'+percent(w.worst)+'</b>').join('')+'</div>'+
@@ -16248,11 +16256,11 @@ const RiskReport=(()=>{
      (pending?'<span>首板待核 '+pending+' 组</span>':'')+
      (metrics.text?'<span>'+metrics.text+'</span>':'')+
      (!historical&&QuoteClock.shift()?'<span>'+QuoteClock.label()+'</span>':''));
-   const {met,count,missing,within5,within7}=metrics,signature=[met,count,missing,within5,within7].join('/');
+   const {met,count,missing,within5,within7,within8}=metrics,signature=[met,count,missing,within5,within7,within8].join('/');
    if(!historical&&s.day===now.day&&now.hm>='15:00'&&health.time>='15:00:00'&&
        s.day>Watch.day&&data.stored!==signature){
      data.stored=signature;
-     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,within7,deadline:FastRisk.deadline}:null})
+     saved=RiskStats.save({...report(),latency:count||missing?{met,count,missing,within5,within7,within8,deadline:FastRisk.deadline}:null})
    }
    if($('riskReport').open&&tab!=='history')render();
    return health.status
@@ -17662,7 +17670,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const deadline=8000;
+ const deadline=10000;
  const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
  let saveTimer,visibilityEpoch=0;
  function persist(){
@@ -17727,7 +17735,7 @@ const FastRisk=(()=>{
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
        records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
-         // A prior five- or seven-second timeout cannot prove an eight-second
+         // An earlier five-, seven- or eight-second timeout cannot prove a ten-second
          // miss. Actual arrival and paint times remain usable across versions.
          missed:r.missed===true&&prior.deadline===deadline,via,verified:r.verified===true&&r.input!=null})
      }
@@ -17862,7 +17870,7 @@ const FastRisk=(()=>{
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
-   // or a clock mismatch must not count toward the eight-second success rate.
+   // or a clock mismatch must not count toward the ten-second success rate.
    const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
    const decision=event?.decisionNode;
@@ -18111,7 +18119,7 @@ const FastRisk=(()=>{
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
    const within=ms=>valid.filter(r=>r.total<=ms&&!(r.input>ms)).length;
-   const within5=within(5000),within7=within(7000);
+   const within5=within(5000),within7=within(7000),within8=within(8000);
    const met=within(deadline);
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>deadline&&r.total==null).length;
    const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>deadline)&&r.total==null).length;
@@ -18121,7 +18129,7 @@ const FastRisk=(()=>{
    const lateInput=valid.filter(r=>r.input>deadline).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>deadline&&r.input!=null&&r.input<=deadline).length;
    const text=[count?deadline/1000+' 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,within5,within7,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
+   return {rows:records,met,within5,within7,within8,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
  function shock(c){
    const q=quotes.get(c);
@@ -18808,7 +18816,7 @@ function help(){
      '<p><b>核心缓慢转弱</b>　回落超过 15 秒时，如果核心已回吐本轮涨幅的一半以上，且相对本轮高点累计回撤至少 0.8% 和 3 分，同样提示核心回落。恰好守住一半时不触发这条累计回撤规则。</p>'+
      '<p><b>触跌停已撬</b>　首次发现日低触板，或已触板的优先股距离跌停不超过昨收的 2% 时，额外核对两次报价之间的成交。同时最多核对两只，持仓和计划优先。成交核实后按成交时刻记录，只有日低或分钟价时，首触时刻待核。再触板或跌回修复门槛以内，60 秒重新计时。个股修复不会撤销当日锁定。</p>'+
      '<p><b>重点风控</b>　常山北明、拓维信息、华胜天成优先跟踪。量子题材另盯二六三。每组可自行调整。核心跌停且含该股至少 3 只跌幅达到 5%、过半下跌、至少三分之二有秒级数据时提示集体退潮。高位震荡或退潮阶段由你指定，核心触跌停即当日整组禁做，下一交易日重评。</p>'+
-     '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。报价超过 5 秒标为迟到。信号上屏目标为 8 秒，行情完整度中另列 5 秒内、超过 5 秒至 7 秒、超过 7 秒至 8 秒的条数。</p>'+
+     '<p><b>即时风险</b>　持仓、交易计划、题材核心和当前组优先。连续报价间隔 1 至 4 秒下跌至少 0.8% 且不少于 2 分时提示瞬时急杀。距跌停不超过昨收的 1% 时提示逼近跌停。报价超过 5 秒标为迟到。信号上屏目标为 10 秒。行情完整度按 5、7、8、10 秒分段，超过 10 秒计入超时。</p>'+
      '<p>相邻采样格内的实时报价最多相差 3 秒可核对分歧及集体退潮。同一格内先跌停再撬板，按可核实的成交先后判断是否曾同时深水。个股撬板修复独立计时。重点风控股仍跌 5% 或更多、或秒级报价缺失时，暂停确认题材走强。</p>'+
      '<p><b>跨题材核查</b>　切换图表后，其他复盘题材仍监测分歧与回流。启动初期及强回流的 9 秒确认期内，持仓、计划和当前题材优先核查。与急跌、临近跌停共用最多 5 个并发名额。成交缺口未核实时，该组暂缓确认强回流，负面预警正常触发。</p>'+
      '<p>历史回放优先使用归档中的上一交易日复盘梯队。前日名单待核时只显示固定观察组。演练的自选修改与实时名单分开保存。日期列表分列复盘股分笔、仅分钟和缺行情数量，分钟价不能证明精确触发秒数。</p></div>'+window.radarHelp()
@@ -18820,7 +18828,7 @@ function help(){
    '<p><b>风控复盘</b>　点击行情完整度旁的「风控复盘」核对预警后的 1、3、5 分钟最大回撤。当天收到收盘行情后按执行名单在本机保存最近 60 日汇总，页面关闭期间不采集。历史回放按当前名单重算，不能用于推断实盘命中率。</p>'+
    '<p><b>四项预警</b>　点持仓风控栏中的项目看依据，点「风控设置」调整阈值。回撤按观测高点计算，集中度使用复盘持仓表。疑似分流比较复盘题材的相对强弱，疑似假修复核查弱势核心反弹后能否守住涨幅、带动后排。出现这两种题材风险时暂缓回流提示，既有两项仓位纪律不变。缺少秒级样本时不推断快速变化。</p>'+
    '<p><b>持仓风控</b>　按执行日合并持仓和交易计划，风险未解除时常驻。点股名展开原因、触发时间和预案。多个题材分别判断和解除，点题材名可查看对应分时。同级实时风险优先显示持仓，再看交易计划。切换全市场、分时粒度或回看今天的图表，仍跟随最新报价。打开日期档案时暂停实盘。跌停需脱离跌停价至少 1 个百分点持续 60 秒，深水需回到 −4.5% 以上，炸板需回封，各自解除。预案文字仅供核对，不会自动下单。</p>'+
-   '<p><b>风险待核</b>　连续交易时，持仓、计划或核心股满 5 秒没有新报价即待核。上次报价跌幅达到 5% 或距跌停不超过昨收的 1% 时，顶部点名并注明上次报价时间。开启声音后，满 6 秒轻提示，同股一分钟内最多一次。满 15 秒单独提醒停更。缺数不算修复，待核不触发禁做，也不计入正式信号的 8 秒统计。</p>'+
+   '<p><b>风险待核</b>　连续交易时，持仓、计划或核心股满 5 秒没有新报价即待核。上次报价跌幅达到 5% 或距跌停不超过昨收的 1% 时，顶部点名并注明上次报价时间。开启声音后，满 6 秒轻提示，同股一分钟内最多一次。满 15 秒单独提醒停更。缺数不算修复，待核不触发禁做，也不计入正式信号的 10 秒统计。</p>'+
    '<p><b>3 秒分时</b>　交易时段约每 3 秒请求报价，按行情源的实际时间记录。3 秒涨速比较相隔 2 至 4 秒的有效样本，不能比较时显示横线。切换 10 秒或 1 分钟视图不会降低采样频率。打开历史档案时暂停采样。</p>'+
    '<p><b>快速下杀与快速拉升</b>　涨速按区间起始价计算。约 10 秒涨跌达到 1%，或约 1 分钟达到 2%，且价差至少 0.02 元时提醒。允许采样时间分别偏差 4 秒和 5 秒，显示实际秒数。午休、竞价和缺价沿用不参与。每只股票同方向冷却 60 秒，反向可立即提醒。</p>'+
    '<p>点「涨速」查看当前题材、持仓、交易计划和情绪核心的记录。提醒大字为区间涨速，当日涨跌幅另列。成分股涨速可点表头排序，短时下杀会留在右侧负面记录。分钟档案缺少分笔时只计算 1 分钟涨速。</p>'+

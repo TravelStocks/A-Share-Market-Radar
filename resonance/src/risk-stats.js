@@ -109,14 +109,21 @@ const RiskStats=(()=>{
  }
  const count=n=>Number.isSafeInteger(n)&&n>=0;
  const metric=n=>n===null||Number.isFinite(n)&&n>=0;
+ // Keep each stored close on its original target. Unknown intervals
+ // cannot be reconstructed from old aggregate counts.
+ function validTiming({deadline,within5,within7,within8,met}){
+   if(deadline==null)return within5==null&&within7==null&&within8==null;
+   if(!count(within5)||within5>met)return false;
+   if(deadline===7000)return within7==null&&within8==null;
+   if(!count(within7)||within7<within5||within7>met)return false;
+   if(deadline===8000)return within8==null;
+   return deadline===10000&&count(within8)&&within7<=within8&&within8<=met
+ }
  function valid(r){
    return !!r&&r.closed===true&&r.asof==='15:00:00'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&
      Number.isFinite(Date.parse(r.day))&&new Date(r.day).toISOString().startsWith(r.day)&&
      (r.latency==null||[r.latency.met,r.latency.count,r.latency.missing].every(count)&&r.latency.met<=r.latency.count&&
-       (r.latency.deadline==null&&r.latency.within5==null&&r.latency.within7==null||
-        r.latency.deadline===7000&&count(r.latency.within5)&&r.latency.within5<=r.latency.met&&r.latency.within7==null||
-        r.latency.deadline===8000&&count(r.latency.within5)&&count(r.latency.within7)&&
-          r.latency.within5<=r.latency.within7&&r.latency.within7<=r.latency.met))&&
+       validTiming(r.latency))&&
      [r.total,r.unique,r.duplicates,r.missing,r.pending,r.short,r.gaps,r.unpriced,
        r.lead?.n,r.lead?.hits,r.fake?.n,r.fake?.hits].every(count)&&metric(r.lead.avg)&&
      Array.isArray(r.windows)&&r.windows.length===3&&r.windows.every((w,i)=>w?.minutes===spans[i]&&

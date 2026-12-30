@@ -101,7 +101,7 @@ async function run(b,size){
    for(const {size,list,seen,report} of out){
      assert.deepEqual([...list].sort(),codes.slice().sort(),size+' roster');
      for(const c of codes)assert(seen[c]>=5000&&seen[c]<=8000,size+' '+c+' '+seen[c]);
-     assert(report.includes('8 秒内 '+codes.length+' 条')&&report.includes('超时 0 条 · 未测 0 条'),size)
+     assert(report.includes('10 秒内 '+codes.length+' 条')&&report.includes('超时 0 条 · 未测 0 条'),size)
    }
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

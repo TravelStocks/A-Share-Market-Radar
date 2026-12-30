@@ -5,7 +5,7 @@ const FastRisk=(()=>{
  const quotes=new Map(),members=new Map(),last=new Map(),records=[],rendered=new Set(),journal=[];
  let day='',expires,active=null,midnight=0;
  const cacheKey='theme-radar.tab-delay.v1';
- const deadline=8000;
+ const deadline=10000;
  const onMount=Symbol('noticePaint'),burst=new Set(),pending=new Set(),earlyLocks=new Map();
  let saveTimer,visibilityEpoch=0;
  function persist(){
@@ -70,7 +70,7 @@ const FastRisk=(()=>{
        // An impossible total cannot certify a timely display after reload.
        const total=r.observedOnly||r.input!=null&&r.total<r.input?null:r.total;
        records.push({time:r.time,kind:r.kind,name:'刷新前',input:r.input,total,observedOnly:!!r.observedOnly,
-         // A prior five- or seven-second timeout cannot prove an eight-second
+         // An earlier five-, seven- or eight-second timeout cannot prove a ten-second
          // miss. Actual arrival and paint times remain usable across versions.
          missed:r.missed===true&&prior.deadline===deadline,via,verified:r.verified===true&&r.input!=null})
      }
@@ -205,7 +205,7 @@ const FastRisk=(()=>{
    records.push(r);queueSave();
    if(records.length>500)records.shift();
    // Observe the next paint opportunity. A hidden tab, obscuring modal,
-   // or a clock mismatch must not count toward the eight-second success rate.
+   // or a clock mismatch must not count toward the ten-second success rate.
    const eligible=()=>dayAt===day&&epoch===visibilityEpoch&&r.total==null&&!historical&&!document.hidden&&!document.querySelector('dialog[open]');
    if(!eligible())return;
    const decision=event?.decisionNode;
@@ -454,7 +454,7 @@ const FastRisk=(()=>{
    if(!day||historical||day!==s?.day)return {rows:[],text:''};
    const valid=records.filter(r=>r.total!=null);
    const within=ms=>valid.filter(r=>r.total<=ms&&!(r.input>ms)).length;
-   const within5=within(5000),within7=within(7000);
+   const within5=within(5000),within7=within(7000),within8=within(8000);
    const met=within(deadline);
    const unseenLate=records.filter(r=>!r.observedOnly&&r.input>deadline&&r.total==null).length;
    const missed=records.filter(r=>!r.observedOnly&&r.missed&&!(r.input>deadline)&&r.total==null).length;
@@ -464,7 +464,7 @@ const FastRisk=(()=>{
    const lateInput=valid.filter(r=>r.input>deadline).length+unseenLate;
    const latePaint=valid.filter(r=>r.total>deadline&&r.input!=null&&r.input<=deadline).length;
    const text=[count?deadline/1000+' 秒内 '+met+'/'+count:'',missing?'未测 '+missing:''].filter(Boolean).join(' · ');
-   return {rows:records,met,within5,within7,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
+   return {rows:records,met,within5,within7,within8,count,missing,p95,lateInput,latePaint,unseenLate,missed,text}
  }
  function shock(c){
    const q=quotes.get(c);
