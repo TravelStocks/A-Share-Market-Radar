@@ -43,6 +43,16 @@ const ReviewSource = (() => {
     } catch {}
     return source.holdings || [];
   }
+  // Keep an exact link to the same stock row in the published plan. These
+  // are the author's notes, never predicates for automated market alerts.
+  const conditions = {
+    confirm: /^(确认依据|确认条件|触发条件)$/, cancel: /^(取消条件|失效条件|放弃条件)$/,
+    entry: /^买点(?:[（(].*[）)])?$/, exit: /^卖点(?:[（(].*[）)])?$/, method: /^模式$/
+  };
+  const conditionKeys = Object.keys(conditions);
+  const cell = value => typeof value === 'string' && value.length<=600 && !/[\u0000-\u0008\u000b-\u001f\ufffd]/.test(value)
+    ? value.replace(/\s+/g,' ').trim() : '';
+  const extra = row => Object.fromEntries(conditionKeys.flatMap(k=>cell(row[k])?[[k,cell(row[k])]]:[]));
   function normalizePlans(rows, day, names = {}) {
     if (!Array.isArray(rows) || rows.length > 500) return [];
     const seen = new Set();
@@ -72,7 +82,7 @@ const ReviewSource = (() => {
       } else if (dayOK(row.executionDay)) executionDay = row.executionDay;
       return [{code,name,type:safe('type'),theme:safe('theme'),entryDay,executionDay,
         position:label(row.position),role:label(row.role),stage:label(row.stage),
-        failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy')}];
+        failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy'),...extra(row)}];
     });
   }
   function plans(source, names = {}) {
@@ -93,6 +103,10 @@ const ReviewSource = (() => {
               row.theme !== undefined && values[row.theme].trim() !== row.themeName;
             for (const key of ['position','stage']) if (row[key] !== undefined)
               plan[key] = changed ? '' : label(values[row[key]]);
+            for (const key of conditionKeys) {
+              if (changed) delete plan[key];
+              else if (row[key] !== undefined) plan[key] = cell(values[row[key]]);
+            }
           }
           return defaults;
         }
@@ -118,6 +132,7 @@ const ReviewSource = (() => {
       Array.isArray(layout.rows) && layout.rows.length <= source.plans.length &&
       new Set(layout.rows.map(r=>r.code)).size === layout.rows.length &&
       layout.rows.every(r=>source.plans.some(p=>p.code===r.code) && index(r.position) &&
+        conditionKeys.every(k=>r[k] === undefined || index(r[k])) &&
         (r.stock === undefined || index(r.stock)) && (r.stage === undefined || index(r.stage)) &&
         (r.theme === undefined || index(r.theme) && clean(r.themeName)));
   }
@@ -131,7 +146,7 @@ const ReviewSource = (() => {
   function planTable(doc, plans) {
     const edits = new Map([...doc.querySelectorAll('[contenteditable]')].map((el,i)=>[el,i]));
     if (!edits.size || edits.size > 5000 || !plans.length) return;
-    const rows = new Map();
+    const rows = new Map(), details = new Map();
     for (const el of edits.keys()) {
       if (!['定位','地位','个股地位'].includes(el.dataset.key)) continue;
       const tr = el.closest('tr');
@@ -151,6 +166,18 @@ const ReviewSource = (() => {
       if (edits.has(theme) && clean(theme.textContent)) {
         row.theme = edits.get(theme); row.themeName = theme.textContent.trim();
       }
+      const metadata = {};
+      const letter = [owner,theme].map(e=>e?.textContent.trim().match(/^([A-Z])\s+/)?.[1]).find(Boolean);
+      if (letter) metadata.type = 'Plan '+letter;
+      const cells = [...tr.querySelectorAll('[data-key]')];
+      for (const [key, pattern] of Object.entries(conditions)) {
+        const matches = cells.filter(e=>pattern.test(e.dataset.key.trim()));
+        if (matches.length!==1) continue;
+        const node=matches[0];
+        if (edits.has(node)) row[key]=edits.get(node);
+        if (cell(node.textContent)) metadata[key]=cell(node.textContent);
+      }
+      details.set(code,metadata);
       rows.set(code,row);
     }
     const linked = [...rows.values()].filter(Boolean);
@@ -158,6 +185,9 @@ const ReviewSource = (() => {
     const fields = [...edits.keys()];
     for (const row of linked) {
       const plan = plans.find(p=>p.code===row.code);
+      for (const [key,value] of Object.entries(details.get(row.code))) {
+        if (key!=='type'||!plan.type) plan[key]=value;
+      }
       for (const key of ['position','stage']) if (row[key] !== undefined)
         plan[key] = label(fields[row[key]].textContent);
     }
@@ -176,18 +206,27 @@ const ReviewSource = (() => {
           new Set(d.holdings.map(p=>p.code)).size === d.holdings.length && d.holdings.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
             holdingFields.every(k=>typeof p[k] === 'string' && p[k].length <= 4000))) &&
+        (!d.brief || ['line','focus','risk'].every(k=>optional(d.brief[k]))) &&
         validNotes(d) && (d.plans === undefined || Array.isArray(d.plans) && d.plans.length <= 500 &&
           new Set(d.plans.map(p=>p.code)).size === d.plans.length && d.plans.every(p=>
             typeof p.code === 'string' && /^(?:[03468]\d|92)\d{4}$/.test(p.code) && clean(p.name) &&
             ['type','theme','entryDay','failureAction','nextStrategy','position','role','stage'].every(k=>optional(p[k])) &&
+            conditionKeys.every(k=>p[k] === undefined || cell(p[k])===p[k]) &&
             (p.executionDay === '' || dayOK(p.executionDay))));
     } catch { return false; }
   }
-  async function read(url) {
+  // HTTP revalidation lets an unchanged directory and a ~300 KB report use
+  // 304s. Only share in-flight reads. Recheck the URL and date on every load.
+  const pending = new Map();
+  function read(url) {
+    if (!pending.has(url)) pending.set(url,request(url).finally(()=>pending.delete(url)));
+    return pending.get(url);
+  }
+  async function request(url) {
     const controller = new AbortController();
-    const timer = setTimeout(()=>controller.abort(),15000);
+    const timer = setTimeout(()=>controller.abort(),8500);
     try {
-      const r = await fetch(url, {signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+      const r = await fetch(url, {signal:controller.signal,credentials:'omit',cache:'no-cache',priority:'low',redirect:'error'});
       if (!r.ok) fail('服务器返回 HTTP ' + r.status);
       const text = await r.text();
       if (text.length > 5000000) fail('页面过大，请检查来源');
@@ -265,6 +304,7 @@ const ReviewSource = (() => {
     if (!valid(data)) fail('分组或股票数据校验未通过');
     return data;
   }
+  let lastPage;
   async function latest(day) {
     let rows;
     try { rows = JSON.parse(await read(BASE + 'site-data.json')); } catch(e) { fail('发布目录不可用（' + e.message + '）'); }
@@ -276,7 +316,18 @@ const ReviewSource = (() => {
     const path = String(row.page_path || '').replace(/\\/g,'/');
     if (!/^pages\/[^/]+\.html$/.test(path) || /[?#]/.test(path)) fail('发布页面路径异常');
     const url = BASE + path.split('/').map(encodeURIComponent).join('/') + '#review-ladders';
-    return parse(await read(url.split('#')[0]),row.date_iso,url);
+    const html = await read(url.split('#')[0]);
+    if (!lastPage || lastPage.url!==url || lastPage.day!==row.date_iso || lastPage.html!==html) {
+      const parsed = parse(html,row.date_iso,url);
+      lastPage = {html,url,day:row.date_iso,parsed};
+    }
+    const first = (...values) => label(values.find(v=>clean(v)));
+    const brief = {
+      line:first(row.main_line_focus,Array.isArray(row.main_line_summary) ? row.main_line_summary[0] : ''),
+      focus:first(row.tomorrow_focus_note,Array.isArray(row.next_focus_lines) ? row.next_focus_lines[0] : ''),
+      risk:first(row.risk_focus_note,row.risk_summary)
+    };
+    return {...lastPage.parsed,brief};
   }
   return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey});
 })();

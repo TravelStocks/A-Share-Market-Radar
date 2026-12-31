@@ -37,7 +37,7 @@ document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.i
 // Editable controls stay separate. Seal expiry invalidates the table.
 const painted=new Map(),staticPanes=new Set([
  'cards','themes','quickThemes','market','th','hotSummary','hotLeaders','hotStocks',
- 'hotLog','plans','holdings','guardPins','cycleBar','phaseState','pathStrip','pathPanel','limitScope'
+ 'hotLog','briefPanel','plans','holdings','guardPins','cycleBar','phaseState','pathStrip','pathPanel','limitScope'
 ]);
 function invalidatePane(id){painted.delete(id)}
 function set(id,html){
@@ -959,6 +959,7 @@ document.addEventListener('click',e=>{
  if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.pathStock)return HotCore.select({hotStock:d.pathStock});
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
+ if(el.id==='briefToggle')return PlanMonitor.toggleBrief();
  if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
  if(d.transmission){
    const linked=RiskWatch.transmission(d.transmission,top);
@@ -1086,4 +1087,13 @@ function viewArchive(record){
 }
 QuoteClock.start();
 HotCore.init();Watch.init();Observe.init();Trend.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+// A reconnect may happen between pool polls. The stream already serializes
+// requests. Coalesce network flaps and never wake a historical session.
+let nextReconnect=0;
+window.addEventListener('online',()=>{
+ if(historical||!s||document.hidden||Date.now()<nextReconnect)return;
+ nextReconnect=Date.now()+5000;
+ stream.refresh(true);
+ HotCore.sync(true)
+});
 document.addEventListener('visibilitychange',()=>{if(!historical&&s&&!document.hidden&&Date.now()-(info.checked||0)>3000)stream.refresh()});

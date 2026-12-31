@@ -75,6 +75,11 @@
     <div class="overview">
     <div class="planStack">
     <section id="holdings" aria-label="持仓处理计划" hidden></section>
+    <div id="briefBar" hidden>
+     <div class="planHeading"><i data-icon="focus"></i><h2>交易计划</h2><small id="planDate"></small></div>
+     <span id="planContext"></span>
+     <button id="briefToggle" aria-expanded="false" aria-controls="briefPanel">盘前速查<i data-icon="chev"></i></button>
+    </div>
     <section id="plans" aria-label="交易计划" hidden></section>
     </div>
     <section id="hotCore" aria-label="市场情绪核心标的">
@@ -93,6 +98,7 @@
      </div>
     </section>
     </div>
+    <section id="briefPanel" hidden aria-label="盘前速查"></section>
     <div class="chartWorkspace">
     <div class="chartPane">
     <div class="head graphhead">

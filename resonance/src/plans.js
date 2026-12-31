@@ -94,7 +94,7 @@ const PlanMonitor=(()=>{
    filter.textContent=holdingActive&&holdings.length?'持仓 / 交易':'交易计划';
    if(pane.hidden){set('holdings','');return}
    const day=Watch.holdingDay||(pending?'':s.day);
-   const stamp=(day?day.slice(5).replace('-','/'):'下一交易日')+(historical||seek!=null?' 回放':'');
+   const stamp=(day?day.slice(5).replace('-','/'):'下一交易日')+(historical||seek!=null?' 回放':!pending&&day<Model.clock().day?' 快照':'');
    const cards=holdings.map(p=>{
      const {code,name,theme:area,positionSize,nextStrategy}=p;
      const risk=holdingActive?risks.get(code):null;
@@ -127,35 +127,87 @@ const PlanMonitor=(()=>{
    return '<button data-transmission="'+code+'" title="'+esc(signal.theme+' · '+signal.reason)+'">'+
      icon('warning',13)+(signal.unknown?'风险待核':'风险传导')+'</button>'
  }
+ const shortDate=d=>d?d.slice(5).replace('-','/'):'';
+ const letter=p=>p.type?.match(/^(?:Plan\s*)?([A-Z])$/i)?.[1]||'';
+ function briefRow(p,held,hasHolding){
+   const tag=held?'持仓':hasHolding?'已持有':/备选/.test([p.position,p.type,p.method].join(' '))?'备选':'计划';
+   const notes=held?
+     [['策略',p.nextStrategy],['开盘',p.nextOpen],['分时',p.nextIntraday],['止损',p.stopLoss]]:
+     [['确认',p.confirm],['买点',p.entry],['策略',p.nextStrategy],['取消',p.cancel],['卖点',p.exit],['应对',p.failureAction]];
+   const group=keys=>notes.filter(([key,v])=>v&&keys.includes(key)).map(([key,v])=>
+     '<p><b>'+key+'</b>'+esc(v)+'</p>').join('');
+   const head=[p.sourceTheme||p.theme,Watch.planRole(p),p.method].filter(Boolean).join(' · ');
+   return '<div class="briefRow"><div><strong>'+esc(p.name)+'</strong><small>'+
+     esc([!held&&letter(p),tag].filter(Boolean).join(' · '))+'</small><span>'+esc(head)+'</span></div>'+
+     '<div>'+(group(['策略','开盘','分时','确认','买点'])||'<span>未填写</span>')+'</div>'+
+     '<div>'+(group(['止损','取消','卖点','应对'])||'<span>未填写</span>')+'</div></div>'
+ }
+ function drawBrief(rows,date,pending,heldCodes){
+   const bar=$('briefBar'),panel=$('briefPanel'),toggle=$('briefToggle');
+   const brief=Watch.brief||{},day=Watch.day,now=Model.clock().day;
+   const target=shortDate(date||(!pending?s.day:'')),back=historical||seek!=null;
+   const waiting=!back&&now>day&&(!date||date<now)&&(!Watch.holdingDay||Watch.holdingDay<now)&&
+     (now>s.day||s.prevDay&&day<s.prevDay);
+   const show=reviewMode&&!!(rows.length||waiting||brief.focus||brief.risk||brief.line||heldCodes.size);
+   bar.hidden=!show;
+   if(!show){
+     panel.hidden=true;toggle.setAttribute('aria-expanded','false');set('briefPanel','');return
+   }
+   const stamp=(target||'下一交易日')+(pending?' 待开盘':back?' 回放':now>s.day?' 快照':'');
+   const context=waiting?shortDate(now)+' 计划待同步':brief.focus||brief.risk||'';
+   const summary=$('planContext');
+   if($('planDate').textContent!==stamp)$('planDate').textContent=stamp;
+   if(summary.textContent!==context){summary.textContent=context;summary.title=context}
+   summary.classList.toggle('waiting',!!waiting);
+   if(panel.hidden)return;
+   const notes=[['风险',brief.risk],['主线',brief.line],['观察',brief.focus]].filter(([,v])=>v);
+   const cards=[...holdings.filter(p=>heldCodes.has(p.code)).map(p=>briefRow(p,true)),
+     ...rows.map(p=>briefRow(p,false,heldCodes.has(p.code)))];
+   set('briefPanel','<div class="briefIntro"><b>'+esc(shortDate(day)||'前日')+' 复盘预案</b>'+
+     notes.map(([label,v])=>'<span'+(label==='风险'?' data-risk':'')+'><b>'+label+'</b>'+esc(v)+'</span>').join('')+
+     '<a href="'+esc(Watch.holdingURL.split('#')[0])+'" target="_blank" rel="noopener">读原文'+icon('link',13)+'</a></div>'+
+     (cards.length?'<div class="briefCols"><span>标的与地位</span><span>确认与处理</span><span>取消与退出</span></div>'+cards.join(''):
+       '<p>该日暂无可核对的持仓或个股计划</p>'))
+ }
+ function toggleBrief(){
+   const panel=$('briefPanel');
+   panel.hidden=!panel.hidden;
+   $('briefToggle').setAttribute('aria-expanded',String(!panel.hidden));
+   draw()
+ }
  function draw(){
-   const pending=!historical&&s.day===Watch.day;
+   const pending=!historical&&s.day<=Watch.day;
    drawHoldings(pending);
    const rows=reviewMode?plans.filter(p=>applies(p.executionDay)||pending&&(!p.executionDay||p.executionDay>s.day)):[];
    $('plans').hidden=!rows.length;
+   const date=rows[0]?.executionDay||(holdingActive||pending?Watch.holdingDay:'')||(!pending?s.day:'');
+   const heldCodes=new Set(holdingActive||pending?holdings.map(p=>p.code):[]);
+   drawBrief(rows,date,pending,heldCodes);
    if(!rows.length){set('plans','');return}
-   const date=rows[0].executionDay||(!pending?s.day:'');
    const cards=rows.map((p,index)=>{
      const {code,name,theme:area,type}=p,risk=applies(p.executionDay)?risks.get(code):null;
      const linked=risk&&RiskWatch.transmission(code,top);
      const unknown=risk?.pending?.[top],warning=unknown||risk?.states[top]||linked,latest=risk?.events.findLast(e=>e.i<=top);
      const val=risk?compiled.byCode.get(code)?.v[top]:null;
      const price=risk?(num(val)?pct(val):'缺价'):'待开盘';
-     const label=type?.match(/^Plan\s*([A-Z0-9])$/i)?.[1]||String(index+1);
+     const label=letter(p)||String(index+1);
+     const condition=p.cancel||p.exit||p.failureAction;
+     const cue=condition?(p.cancel?'取消条件':p.exit?'卖点':'应对'):heldCodes.has(code)?'持仓':p.confirm?'确认':p.entry?'买点':'';
+     const detail=condition||(heldCodes.has(code)?'见持仓处理':p.confirm||p.entry);
      const reason=warning?warning.theme+' · '+(unknown?'风险待核 · 上次为':'')+warning.reason:area||'交易计划';
-     const rank=Watch.planRole(p);
+     const rank=(heldCodes.has(code)?'持仓 · ':'')+Watch.planRole(p);
      const title=[type,name,code,rank,reason,'点击定位分时'].filter(Boolean).join(' · ');
      const status=unknown?'风险待核':warning?'严重警告':latest?'曾预警 '+latest.time.slice(0,5):'';
      return '<div class="planStock'+(warning?' alarm':'')+(pin===code?' pinned':'')+'">'+
        '<button data-plan="'+code+'" aria-pressed="'+(pin===code)+'" title="'+esc(title)+'">'+
-       '<span class="planKey">'+esc(label)+'</span><strong>'+esc(name)+'</strong><em class="planRole" title="'+esc(rank)+'">'+esc(rank)+'</em>'+
+       '<span class="planKey'+(letter(p)?' assigned':'')+'">'+esc(label)+'</span><strong>'+esc(name)+'</strong><em class="planRole" title="'+esc(rank)+'">'+esc(rank)+'</em>'+
        '<b class="num '+sign(val)+'">'+price+'</b></button>'+
        '<div class="planMeta"><em class="miniPosition" title="'+esc(rank)+'">'+esc(rank)+'</em><span>'+esc(warning?.theme||area||code)+'</span>'+
        (warning===linked&&linked?linkButton(code,linked):latest?'<button data-plan-alert="'+code+'" aria-label="'+esc(name)+' · '+status+'，回放预警" title="'+esc(latest.source)+' · 回放预警">'+icon('warning',13)+status+'</button>':
-        '<small>'+(area?code:'')+'</small>')+'</div></div>'
+        '<small>'+(area?code:'')+'</small>')+'</div>'+
+       (cue?'<div class="planCue'+(condition?' exitCue':'')+'" title="'+esc(cue+' · '+detail)+'"><b>'+cue+'</b>'+esc(detail)+'</div>':'')+'</div>'
    }).join('');
-   set('plans','<div class="planHeading">'+icon('focus',20)+'<h2>交易计划</h2><small>'+
-     (date?date.slice(5).replace('-','/'):'下一交易日')+(historical||seek!=null?' 回放':'')+'</small></div>'+
-     '<div class="planList">'+cards+'</div>')
+   set('plans','<div class="planList">'+cards+'</div>')
  }
  function select(code,replay,held=false){
    const p=(held?holdings:plans).find(x=>x.code===code);
@@ -172,12 +224,12 @@ const PlanMonitor=(()=>{
    if(e&&pin)presentAlerts([e],replay||!!historical||seek!=null||!Model.clock().active,true);
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
- return {roster,compile,live,tag,render:draw,select,upcoming,has:code=>risks.has(code),get current(){return current},
+ return {toggleBrief,roster,compile,live,tag,render:draw,select,upcoming,has:code=>risks.has(code),get current(){return current},
    get guarded(){return guarded},get risks(){return risks},
    get nextHoldings(){
      if(historical||holdingActive||(Watch.holdingDay?Watch.holdingDay<=s.day:s.day>Watch.day))return [];
      return holdings.map(p=>({...p,heldOnly:true,planLabel:'持仓处理计划'}))
    },
-   toggleDetails(code){details=details===code?'':code;drawHoldings(!historical&&s.day===Watch.day)},
+   toggleDetails(code){details=details===code?'':code;drawHoldings(!historical&&s.day<=Watch.day)},
    get events(){return events},reset(){lastLive=null}}
 })();

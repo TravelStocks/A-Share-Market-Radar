@@ -24,7 +24,7 @@ function startHistory(){
    if(url.href!==location.href)try{history[replace?'replaceState':'pushState'](null,'',url)}catch{}
  }
  async function get(path,signal){
-   const r=await fetch(base+path,{cache:'no-store',signal});
+   const r=await fetch(base+path,{cache:'no-cache',signal});
    if(!r.ok)throw Error('档案暂时无法读取');
    let bytes=new Uint8Array(await r.arrayBuffer());
    if(bytes[0]===31&&bytes[1]===139){

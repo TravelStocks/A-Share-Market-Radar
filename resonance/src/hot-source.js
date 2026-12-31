@@ -17,7 +17,7 @@ const HotSource=(()=>{
  async function read(path){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
    try{
-     const res=await fetch(path,{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+     const res=await fetch(path,{signal:controller.signal,credentials:'omit',cache:path===url?'no-store':'no-cache',redirect:'error'});
      if(!res.ok)throw Error('榜单暂缺');
      return await res.json()
    }finally{clearTimeout(timer)}

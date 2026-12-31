@@ -76,10 +76,24 @@
     const key=dayKey(day),sym=symbol(code);
     return floorSnapshot(await tape(sym,'minute',2000),code,day,sym,key,true)
   }
+  // Only swap today's chart readers after two different symbols actually
+  // time out and return dated bars from the alternate endpoint. Neither
+  // floor verification nor historical requests use this short preference.
+  let minuteDelay;
   async function minute(code,day,onFloor) {
     const key=dayKey(day),sym=symbol(code);
-    for (const api of ['day','minute']) {
-      const stock=await soft(tape(sym,api));
+    const current=day===today(),alternate=current&&minuteDelay?.day===day&&Date.now()<minuteDelay.until;
+    let timedOut=false;
+    for (const api of alternate?['minute','day']:['day','minute']) {
+      const start=Date.now();
+      let stock;
+      try{stock=await tape(sym,api)}
+      catch(error){
+        if([401,403,429].includes(error?.status))throw error;
+        if(current&&api==='day'&&!alternate&&!error?.status&&
+           (error?.name==='AbortError'||Date.now()-start>=4300))timedOut=true;
+        continue
+      }
       if(onFloor){
         const q=floorSnapshot(stock,code,day,sym,key,api==='minute');
         if(q)onFloor(q)
@@ -99,7 +113,15 @@
           byMinute.set(t.slice(0,2)+':'+t.slice(2),+p);
       }
       const points=[...byMinute].sort(([a],[b])=>a<b?-1:a>b?1:0);
-      if (points.length) return {code,day,prev,limitUp:live?pos(qt[47]):null,limitDown:live?pos(qt[48]):null,points};
+      if (points.length) {
+        if(current&&api==='day'&&minuteDelay?.day===day)minuteDelay=null;
+        if(timedOut&&api==='minute'&&day===today()){
+          const now=Date.now(),last=minuteDelay;
+          const repeated=last?.day===day&&last.code!==code&&now-last.at<15000;
+          minuteDelay={day,code,at:now,until:repeated?now+30000:0}
+        }
+        return {code,day,prev,limitUp:live?pos(qt[47]):null,limitDown:live?pos(qt[48]):null,points}
+      }
     }
     throw Error(code+' 缺少 '+day+' 同日分时');
   }

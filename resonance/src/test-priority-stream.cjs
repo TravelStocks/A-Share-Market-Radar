@@ -69,7 +69,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
  ctx.window=ctx;
  if(frameMs)ctx.requestAnimationFrame=fn=>later(fn,frameMs);
  const {marketStream,Three,Cycle,Velocity,Relay,PositionRisk}=vm.runInNewContext(src+'\n;({marketStream,Three,Cycle,Velocity,Relay,PositionRisk})',ctx);
- const getTrades=ctx.Feeds.recent;
+ const getTrades=ctx.Feeds.recent,fetchMinute=ctx.Feeds.minute;
  function useTrades(rows){
    ctx.Feeds.recent=getTrades;
    ctx.fetch=async(url,opts)=>{
@@ -105,7 +105,7 @@ function rig({session=day,wait=0,delay=()=>900,price=()=>10,stamp=ms=>ms,exchang
      ...PositionRisk.drawdown(row,m).events];
    return alerts.map(e=>(e.kind||'持仓回撤')+' '+e.time)
  }
- return {stream,calls,observed,paints,until,writes,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,useTrades,Three,get peak(){return peak}}
+ return {stream,calls,observed,paints,until,writes,collisions,exceptions,recovered,feeds:ctx.Feeds,sleep,scan,signals,useTrades,Three,fetchMinute,get now(){return now},get peak(){return peak}}
 }
 // Drive the real watch engine on every render, including partial replies,
 // without creating a second timer that could miss a one-frame false alarm.

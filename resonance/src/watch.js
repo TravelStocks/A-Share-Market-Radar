@@ -16,7 +16,13 @@ const Watch = (()=>{
  function align(rows){
    const titles=source.groups.slice(0,4).map(g=>g.title);
    return rows.filter(eligible).map(p=>{
-     const theme=BoardScope.resolve(p.theme,titles);
+     let theme=BoardScope.resolve(p.theme,titles);
+     // Accept a review's alternate security label only with a unique stock
+     // match. This does not broaden matching for outside first-board names.
+     if(!titles.includes(theme)&&/^(AI安全|数字安全|网络安全|网安|数字经济)$/i.test(theme)){
+       const listed=source.groups.slice(0,4).filter(g=>g.stocks.some(r=>r.code===p.code));
+       if(listed.length===1&&/量子|网安|网络安全|数字经济|数字安全|AI安全/i.test(listed[0].title))theme=listed[0].title
+     }
      return theme===p.theme?p:{...p,theme,sourceTheme:p.theme}
    })
  }
@@ -131,7 +137,12 @@ const Watch = (()=>{
    }
    return write(editsKey,[...edits.values()])
  }
- let busy=false,checked=0;
+ let busy=false,checked=0,failures=0,retry;
+ function scheduleSync(wait){
+   clearTimeout(retry);
+   checked=Date.now()+wait;
+   retry=setTimeout(()=>{if(!document.hidden)sync()},wait+1)
+ }
  function status(text,detail=''){
    $('reviewLink').href=$('mobileReview').href=source.url;
    const date=source.day.slice(5).replace('-','/');
@@ -183,8 +194,9 @@ const Watch = (()=>{
  }
  async function sync(force=false){
    if(archiveDay||$('observeDialog').open)return;
-   if(!reviewMode&&(historical||!Model.clock().active)||busy||$('watchEditor').open||!force&&Date.now()-checked<900000)return;
-   busy=true;checked=Date.now();status('同步中');
+   if(!reviewMode&&(historical||!Model.clock().active)||busy||$('watchEditor').open||!force&&Date.now()<checked)return;
+   clearTimeout(retry);
+   busy=true;checked=0;status('同步中');
    try{
      const next=await ReviewSource.latest();
      if(archiveDay){busy=false;checked=0;return}
@@ -193,7 +205,9 @@ const Watch = (()=>{
        checked=0;busy=false;status('等待同步');return
      }
      const changed=JSON.stringify(next)!==JSON.stringify(source);
-     source=liveSource=next;const saved=write(cacheKey,next);
+     source=liveSource=next;
+     const saved=(!changed&&read(cacheKey)?.day===next.day)||write(cacheKey,next);
+     failures=0;scheduleSync(900000);
      busy=false;status(saved?'已同步':'仅本次',saved?'重新同步最新复盘':'浏览器未保存，下次打开将重新读取');
      if(changed){
        if(reviewMode&&!published().some(g=>g.title===theme))theme=next.groups[0].title;
@@ -202,7 +216,9 @@ const Watch = (()=>{
      }
    }catch(err){
      busy=false;if(archiveDay){checked=0;return}
-     status('同步失败',err.message+'，点击重试。当前名单来自 '+source.day);
+     const delay=Math.min(300,15*2**Math.min(failures++,5));
+     scheduleSync(delay*1000);
+     status('同步失败',err.message+'，'+delay+' 秒后自动重试，可点击立即重试。当前名单来自 '+source.day);
      if(force)toast('同步失败，保留 '+source.day+' 复盘名单')
    }
  }
@@ -355,10 +371,17 @@ const Watch = (()=>{
    $('reviewView').onclick=()=>switchView(true);
    $('marketView').onclick=()=>switchView(false);
    status('待同步');
+   window.addEventListener('online',()=>{
+     if(!failures)return;
+     checked=0;
+     if(!document.hidden)sync()
+   });
+   // Covers a timer that expired while an editor or archive was open.
    setInterval(()=>{if(!document.hidden)sync()},900000);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  }
  return {init,groups,plans,holdings,stockCatalog,lookup,eligible,stage,originalStage,policy,planRole,excluded:title=>changes(title).hide,railRows,sync,useArchive,get day(){return source.day},
+   get brief(){return source.brief||{}},
    get holdingDay(){return source.holdingDay||''},
    get holdingURL(){return source.url.split('#')[0]+'#holding-handling-table'}}
 })();

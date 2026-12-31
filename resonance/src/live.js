@@ -1909,6 +1909,13 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    const roster=group===priority?high.slice(0,80):fast?high.slice(80):codes().filter(c=>!reserved.has(c));
    const list=roster.filter(c=>(!prefetched||prefetched.codes.has(c))&&
      !lanes.some(other=>other!==group&&other.codes.has(c)));
+   // An extra observation or the current market chart can be well past
+   // the first 80 names. Reorder only the existing market batches. Never
+   // displace the protected review roster or subscribe an extra symbol.
+   if(!fast&&list.length>80){
+     const rank=c=>watched.has(c)?2:preferred.has(c)?1:0;
+     list.sort((a,b)=>rank(b)-rank(a))
+   }
    if(!list.length){
      group.errors=[];
      if(fast&&roster.length)group.timer=setTimeout(()=>{group.timer=0;ensurePriority()},250);
@@ -1950,7 +1957,9 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        // hydrating the review chart after the first dated batch.
        if(reviewFocus&&busy&&watched.size)queueMinutes()
      }
-     if(automatic)schedule(fast)
+     // A cold/manual poll can have several slow pages. Release the
+     // visible batch now and let the normal paint timer coalesce the rest.
+     if(automatic||list.length>80&&Object.keys(q).some(c=>watched.has(c)||preferred.has(c)))schedule(fast)
    }
    // Protect both review lanes against a single hung packet. After
    // a sub-600ms reply leave room for recovery within this poll. Two
@@ -2174,7 +2183,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const list=codes(),current=s;
      const independent=background&&fresh&&(marketLane.timer||marketLane.reading);
      const verifiedSince=independent?Date.now()-2*quoteInterval:begin;
-     if(!independent&&list.length&&(fresh||p||manual))await pollQuotes(prior);
+     if(!independent&&list.length&&(fresh||p||manual)){
+       // Edits made while waiting for the pool are already included in
+       // this new batch. Only a later edit needs another immediate poll.
+       if(!marketLane.reading)watchDirty=false;
+       await pollQuotes(prior)
+     }
      if(paused||epoch!==id||s!==current)return;
      if(p){
        for(const [j,rows] of [[0,p.up],[2,p.down||[]]]){
@@ -2221,9 +2235,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    },watch(rows){
      const next=new Map((rows||[]).filter(r=>r&&/^\d{6}$/.test(r.code)).map(r=>[r.code,{code:r.code,name:r.name||r.code}]));
      const added=[...next.keys()].filter(c=>!watched.has(c));
+     const changed=added.length||next.size!==watched.size;
      watched=next;
      for(const c of added){lastFetch.delete(s.day+c);tradeFetch.delete(s.day+c)}
-     if(started&&!paused){ensurePriority();queueMinutes();if(busy)watchDirty=true;else refresh(true)}
+     if(started&&!paused){
+       ensurePriority();
+       if(!changed&&network&&(marketLane.reading||marketLane.timer)&&s.day===clock().day&&clock().active)return;
+       queueMinutes();if(busy)watchDirty=true;else refresh(true)
+     }
    },prefer(rows,review=false){reviewFocus=review;preferred.clear();rows.forEach(r=>preferred.add(r.code))},
    inspect,evidence,
    checking(day,cores,since){

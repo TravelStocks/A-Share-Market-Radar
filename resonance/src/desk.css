@@ -384,7 +384,7 @@ dialog .tool:hover{background:var(--selected)}
 }
 /* The smallest laptop height still has room for the session scrubber. */
 @media(min-width:1250px) and (max-height:850px){
- body.watching:not(.big) #graph{height:clamp(225px,calc(100dvh - 557px),300px)}
+ body.watching:not(.big) #graph{height:clamp(218px,calc(100dvh - 568px),300px)}
  .watching #mainchart #hotCore #hotToggle{padding-block:5px}
  .watching #mainchart #hotCore #pathStrip:not([hidden]){gap:2px 6px;padding-block:5px}
  .watching #mainchart #cycleBar:not([hidden]){margin-inline:12px}
@@ -626,10 +626,12 @@ dialog .tool:hover{background:var(--selected)}
 }
 @media(min-width:1250px) and (max-height:850px){
  .archiveView.watching:not(.big) #mainchart #graph{height:clamp(196px,calc(100dvh - 570px),280px)}
- .archiveView.watching #mainchart .planStack #plans:not([hidden]):has(.planStock:nth-child(3):last-child){
-   display:grid;align-items:center;grid-template-columns:80px 1fr;gap:6px;padding:6px 10px
- }
- .archiveView.watching #mainchart .planStack #plans:has(.planStock:nth-child(3):last-child) .planHeading{flex-wrap:wrap;margin-bottom:0;justify-content:center;gap:4px}
+ .watching #mainchart .planStack #briefBar{padding-top:2px}
+ .watching #mainchart .overview .planStack #plans:not([hidden]){padding-block:2px 4px}
+ .watching #mainchart #plans .planStock{padding-block:4px}
+ .watching #mainchart .planStock .planCue{margin-top:1px;line-height:16px}
+ .watching #mainchart .overview .planStack .heldRow:has(.heldEmpty){min-height:28px}
+ .watching #mainchart .graphhead{min-height:38px}
 }
 @media(max-width:960px){
  #radarPage .deskNav #jumpStocks{display:flex}
@@ -673,4 +675,51 @@ dialog .tool:hover{background:var(--selected)}
 }
 @media(prefers-reduced-motion:reduce){
  #radarPage :is(.card,.planStock,.ladderRow,.tool,.riskRow,.deskNav button){transition:none}
+}
+
+/* The review is read left to right, with the live guard still above it. */
+#briefBar{display:flex;align-items:center;gap:12px;min-width:0;padding:6px 12px 0}
+#mainchart .planStack #briefBar .planHeading{display:flex;flex:none;align-items:center;gap:7px;margin:0}
+#briefBar .planHeading svg{color:var(--warn);width:17px;height:17px}
+#briefBar .planHeading small{white-space:nowrap}
+#planContext{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--read);font-size:12px}
+#planContext.waiting{color:var(--warn)}
+#briefToggle{margin-left:auto;display:flex;align-items:center;gap:3px;color:var(--selection);flex:none;font-size:13px;font-weight:600;min-height:24px}
+#briefToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+#briefToggle:hover,#briefPanel a:hover{text-decoration:underline}
+#briefBar:has(+#plans[hidden]){padding-block:10px}
+.watching #mainchart .overview .planStack #plans:not([hidden]){padding:5px 12px 8px;margin-top:0}
+#mainchart #plans .planKey.assigned{display:inline-flex;align-items:center;justify-content:center;color:var(--selection);width:auto;flex:none;font:bold 12px var(--mono)}
+#mainchart .planStock .planCue{color:var(--read);font-size:12px;line-height:18px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:3px;text-align:left}
+#mainchart .planStock .planCue b{font-size:11px;color:var(--selection);margin-right:5px}
+#mainchart .planStock .planCue.exitCue b{color:var(--warn)}
+#briefPanel{background:var(--field);padding:0 14px 6px;border-bottom:1px solid var(--rule);font-size:13px;line-height:1.55;color:var(--read);flex:none;overflow-wrap:anywhere}
+#briefPanel .briefIntro{display:flex;align-items:baseline;gap:6px 20px;flex-wrap:wrap;padding:11px 0}
+.briefIntro>b{color:var(--ink);white-space:nowrap}
+#briefPanel a{margin-left:auto;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--selection)}
+.briefIntro span b,.briefRow p b{color:var(--selection);margin-right:8px;font-size:12px}
+.briefRow div:last-child p b,.briefIntro span[data-risk] b{color:var(--warn)}
+.briefRow,.briefCols{display:grid;grid-template-columns:minmax(180px,24%) 1fr 1fr;gap:14px;align-items:baseline;padding:8px 10px;border-top:1px solid var(--divider)}
+.briefCols{background:var(--surface-raised);font-size:12px;font-weight:600;color:var(--read);padding-block:5px}
+.briefRow strong{font-size:15px;color:var(--ink)}
+.briefRow small{margin-left:8px;color:var(--selection);font-weight:600;font-size:12px}
+.briefRow span{display:block;color:var(--hint);font-size:12px}
+.briefRow p{margin:0;color:var(--ink)}
+.briefRow p+p{margin-top:4px}
+@media(max-width:880px){
+ #briefBar{gap:8px;padding-inline:8px}
+ .watching #mainchart .overview .planStack #plans:not([hidden]){padding-inline:8px}
+ #briefToggle{min-height:32px}
+}
+@media(max-width:690px){
+ #briefPanel{padding-inline:10px}
+ #briefBar{flex-wrap:wrap;gap:0 8px;padding-top:3px}
+ #planContext{order:3;flex:1 0 100%}
+ #planContext:empty,.briefCols{display:none}
+ .briefRow{display:block;padding-inline:0}
+ .briefRow>div{margin-block:4px}
+ .briefRow>div:first-child>span{display:inline;margin-left:9px}
+ #briefPanel .briefIntro{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px}
+ #briefPanel .briefIntro>span{grid-column:1/-1}
+ #briefPanel a{grid-area:1/2}
 }

@@ -327,7 +327,9 @@
     "theme": "量子与网络安全",
     "entryDay": "",
     "executionDay": "2026-12-30",
-    "position": "补涨高度"
+    "position": "补涨高度",
+    "confirm": "前排与新首板同步",
+    "cancel": "失守承接区"
    },
    {
     "code": "002268",
@@ -335,7 +337,9 @@
     "theme": "量子与网络安全",
     "entryDay": "",
     "executionDay": "2026-12-30",
-    "position": "趋势核心"
+    "position": "趋势核心",
+    "confirm": "量缩后主动回升",
+    "cancel": "放量破低"
    },
    {
     "code": "000837",
@@ -343,7 +347,9 @@
     "theme": "机器人",
     "entryDay": "",
     "executionDay": "2026-12-30",
-    "position": "换手前排"
+    "position": "换手前排",
+    "confirm": "同组跟随且抛压收敛",
+    "cancel": "反复开板走弱"
    },
    {
     "code": "000795",
@@ -351,7 +357,9 @@
     "theme": "机器人",
     "entryDay": "",
     "executionDay": "2026-12-30",
-    "position": "首板对照"
+    "position": "首板对照",
+    "confirm": "回升前移，机器人同步",
+    "cancel": "被动跟随再破低"
    }
   ],
   "planNotes": {
@@ -359,21 +367,34 @@
    "rows": [
     {
      "code": "002212",
-     "position": 0
+     "position": 0,
+     "confirm": 1,
+     "cancel": 2
     },
     {
      "code": "002268",
-     "position": 3
+     "position": 3,
+     "confirm": 4,
+     "cancel": 5
     },
     {
      "code": "000837",
-     "position": 6
+     "position": 6,
+     "confirm": 7,
+     "cancel": 8
     },
     {
      "code": "000795",
-     "position": 9
+     "position": 9,
+     "confirm": 10,
+     "cancel": 11
     }
    ]
+  },
+  "brief": {
+   "line": "网安先修复，机器人随后，消费仅作对照。",
+   "focus": "12 月 30 日看回踩承接和同题材新增首板。",
+   "risk": "昨日二进三全部失败，防分化。"
   }
  },
  "2026-12-28": {
@@ -691,7 +712,9 @@
     "theme": "量子与网络安全",
     "entryDay": "",
     "executionDay": "2026-12-29",
-    "position": "补涨高度"
+    "position": "补涨高度",
+    "confirm": "电科企稳，中位跟随",
+    "cancel": "量大价滞或助攻消失"
    },
    {
     "code": "002268",
@@ -699,7 +722,10 @@
     "theme": "量子与网络安全",
     "entryDay": "",
     "executionDay": "2026-12-29",
-    "position": "趋势观察"
+    "position": "趋势观察",
+    "confirm": "缩量回调后主动回接",
+    "cancel": "放量破位、旧核再跌",
+    "type": "Plan A"
    },
    {
     "code": "000837",
@@ -707,7 +733,10 @@
     "theme": "机器人与加工设备",
     "entryDay": "",
     "executionDay": "2026-12-29",
-    "position": "机器人候选"
+    "position": "机器人候选",
+    "confirm": "回踩后资金主动回流",
+    "cancel": "再破低点、板块不跟",
+    "type": "Plan B"
    }
   ],
   "planNotes": {
@@ -715,17 +744,28 @@
    "rows": [
     {
      "code": "002212",
-     "position": 3
+     "position": 3,
+     "confirm": 4,
+     "cancel": 5
     },
     {
      "code": "002268",
-     "position": 6
+     "position": 6,
+     "confirm": 7,
+     "cancel": 8
     },
     {
      "code": "000837",
-     "position": 9
+     "position": 9,
+     "confirm": 10,
+     "cancel": 11
     }
    ]
+  },
+  "brief": {
+   "line": "量子网安弱回流，机器人低位回暖，光通信看容量。",
+   "focus": "先看高标止跌，再看放量与题材扩散。",
+   "risk": "退潮未完，C 空仓优先。"
   }
  },
  "2026-12-25": {
@@ -982,7 +1022,11 @@
     "entryDay": "",
     "executionDay": "2026-12-28",
     "position": "趋势锚",
-    "stage": "高位震荡"
+    "stage": "高位震荡",
+    "entry": "企稳后回踩零轴及以下，优先约 −2%，等承接",
+    "exit": "后续可卖日看趋势，冲高减弱或逻辑失效按纪律处理",
+    "method": "低吸",
+    "type": "Plan A"
    },
    {
     "code": "002212",
@@ -991,7 +1035,11 @@
     "entryDay": "",
     "executionDay": "2026-12-28",
     "position": "二板候选",
-    "stage": "补涨"
+    "stage": "补涨",
+    "entry": "仅周一二进三，换手后板上确认",
+    "exit": "三进四无论成败都退出，不等溢价；若二进三失败，可卖时优先退出。",
+    "method": "补涨三板",
+    "type": "Plan A"
    },
    {
     "code": "600293",
@@ -1000,7 +1048,11 @@
     "entryDay": "",
     "executionDay": "2026-12-28",
     "position": "穿越候选",
-    "stage": "弱启动"
+    "stage": "弱启动",
+    "entry": "强共振才复评，未设独立买点",
+    "exit": "若有仓按预设退出，尚未定价",
+    "method": "待确认",
+    "type": "Plan B"
    },
    {
     "code": "603906",
@@ -1009,7 +1061,11 @@
     "entryDay": "",
     "executionDay": "2026-12-28",
     "position": "中军",
-    "stage": "弱启动"
+    "stage": "弱启动",
+    "entry": "只验中军响应",
+    "exit": "无交易",
+    "method": "观察",
+    "type": "Plan B"
    },
    {
     "code": "000795",
@@ -1018,7 +1074,11 @@
     "entryDay": "",
     "executionDay": "2026-12-28",
     "position": "趋势候选",
-    "stage": "趋势待证"
+    "stage": "趋势待证",
+    "entry": "看回收和同组呼应，未定单独价格",
+    "exit": "与 F 合并核风险",
+    "method": "趋势",
+    "type": "Plan E"
    },
    {
     "code": "000888",
@@ -1037,7 +1097,10 @@
      "stock": 2,
      "stage": 1,
      "theme": 0,
-     "themeName": "A 安全"
+     "themeName": "A 安全",
+     "entry": 6,
+     "exit": 7,
+     "method": 4
     },
     {
      "code": "002212",
@@ -1045,7 +1108,10 @@
      "stock": 10,
      "stage": 9,
      "theme": 8,
-     "themeName": "A 安全"
+     "themeName": "A 安全",
+     "entry": 14,
+     "exit": 15,
+     "method": 12
     },
     {
      "code": "600293",
@@ -1053,7 +1119,10 @@
      "stock": 18,
      "stage": 17,
      "theme": 16,
-     "themeName": "B 锂电"
+     "themeName": "B 锂电",
+     "entry": 22,
+     "exit": 23,
+     "method": 20
     },
     {
      "code": "603906",
@@ -1061,7 +1130,10 @@
      "stock": 26,
      "stage": 25,
      "theme": 24,
-     "themeName": "B 锂电"
+     "themeName": "B 锂电",
+     "entry": 30,
+     "exit": 31,
+     "method": 28
     },
     {
      "code": "000795",
@@ -1069,9 +1141,17 @@
      "stock": 50,
      "stage": 49,
      "theme": 48,
-     "themeName": "E 双属性"
+     "themeName": "E 双属性",
+     "entry": 54,
+     "exit": 55,
+     "method": 52
     }
    ]
+  },
+  "brief": {
+   "line": "数字经济强度排名第一，机器人回流失败。",
+   "focus": "观察指数放量与非 ST 跌停收敛能否同步。",
+   "risk": "跌停扩散，默认 D 等待。"
   }
  },
  "2026-12-24": {
