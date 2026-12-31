@@ -92,10 +92,10 @@ const Sentiment=(()=>{
      return {title,rows:compiled.groups.get(title)[3],relay,expired}
    });
    const plans=new Map([...PlanMonitor.current].map(([code,p])=>[code,{...p,themes:PlanMonitor.risks.get(code)?.themes||[]}]));
-   const since=Three.toSec(captured);
+   const since=Three.toSec(captured),asof=Three.toSec(stamp);
    const read=code=>{
      const ranked=market.byCode.get(code),row=ranked||compiled.byCode.get(code);
-     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline,ranked?since:0)}
+     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline,ranked?since:0,asof)}
    };
    const view=trace({state,roster,captured,stamp,areas,plans,read});
    if(!view)return clear();

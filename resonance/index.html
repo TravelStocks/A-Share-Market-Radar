@@ -3060,6 +3060,50 @@ dialog .dialogGuard{
  position:absolute;top:3px;left:8px;right:8px;white-space:nowrap;text-overflow:ellipsis;
  overflow:hidden;color:#d6e9ff;line-height:22px;font-size:13px;font-weight:650;pointer-events:none
 }
+
+/* Same-time stock comparison shares the dialog title bar. */
+#trendDialog .head{display:flex;gap:10px}
+#trendDialog #trendName{min-width:0;margin-right:auto;line-height:1.4;overflow-wrap:anywhere}
+#trendPeers{display:flex;align-items:center;gap:7px;color:var(--hint);font-size:12px}
+#trendPeers .tool{height:30px;width:30px}
+#trendPeers button:focus-visible,#trendSwitch button:focus-visible{outline:2px solid var(--selection)}
+#trendPrev svg{transform:rotate(180deg)}
+#trendIndex{white-space:nowrap}
+@media(max-width:470px){
+ #trendDialog .head{gap:5px;padding:6px 9px}
+ #trendPeers{gap:4px;font-size:11px}
+ #trendDialog #trendName{font-size:14px;word-break:keep-all}
+}
+
+#mainchart #riskRail #riskCount{white-space:nowrap;line-height:1.5}
+#mainchart #riskRail #riskCount:disabled{opacity:1;cursor:default}
+#mainchart #riskRail #riskCount:enabled{background:#604026;color:#ffdfb1;outline:1px solid #ab7841}
+#mainchart #riskRail #riskCount:focus-visible{outline:2px solid #ffe5c1}
+#mainchart #riskChannels:has([data-channel="held"]:not([hidden])){gap:1px;padding-inline:4px}
+#mainchart #riskChannels button{white-space:nowrap;flex:auto}
+#mainchart #riskChannels button:focus-visible{outline:2px solid #f6c68e;outline-offset:-2px}
+
+#stockSheet #tb tr.active td:first-child{box-shadow:inset 3px 0 #ffe293}
+#stockSheet #tb .stock-id button[aria-pressed=true]{color:#ffe293}
+#stockSheet :is(#th,#tb) button:focus-visible{outline:2px solid var(--selection);outline-offset:-1px}
+
+/* On short screens a long stale-quote roster must be visible before
+   the scrollable pin list. Keep the guard summary within reach. */
+@media(max-width:1024px) and (max-height:740px){
+ body:not(.big) #guard:has(#quoteCaution:not([hidden]) .gapNames){
+   max-height:max(36dvh,210px);overflow-anchor:none
+ }
+ body:not(.big) #guard #quoteCaution:has(.gapNames){
+   order:-2;max-height:none;padding-block:4px;line-height:1.4
+ }
+ body:not(.big) #guard:has(#quoteCaution:not([hidden]) .gapNames) #guardPins{max-height:29px}
+}
+@media(min-width:500px) and (max-width:1024px) and (max-height:540px){
+ body:not(.big) #guard:has(#quoteCaution:not([hidden]) .gapNames){max-height:max(32dvh,119px)}
+ body:not(.big) #guard #quoteCaution:has(.gapNames){gap:1px 6px;padding-block:3px;line-height:1.3}
+ body:not(.big) #guard:has(#quoteCaution:not([hidden]) .gapNames) #guardToggle{display:flex;align-items:center;gap:5px;flex-direction:row}
+ body:not(.big) #guard:has(#quoteCaution:not([hidden]) .gapNames) .guardClock{width:auto}
+}
 </style></head>
 <body>
 <div id="radarPage">
@@ -3202,9 +3246,9 @@ dialog .dialogGuard{
     </div>
     <aside id="riskRail" tabindex="-1" aria-labelledby="riskTitle">
      <section id="limitScope" aria-label="当前题材涨跌停扩散" hidden></section>
-     <div class="riskHead"><h2 id="riskTitle"><i data-icon="warning"></i>负面信号</h2><b id="riskCount" class="num"></b><button id="riskFold" aria-pressed="false" aria-controls="riskList">合并重复</button></div>
+     <div class="riskHead"><h2 id="riskTitle"><i data-icon="warning"></i>负面信号</h2><button id="riskCount" class="num" aria-controls="riskList" disabled></button><button id="riskFold" aria-pressed="false" aria-controls="riskList">合并重复</button></div>
      <div id="riskChannels" role="group" aria-label="负面信号来源">
-      <button data-channel="all" aria-pressed="true">全部</button><button data-channel="theme">题材</button><button data-channel="plan">交易计划</button><button data-channel="hot">情绪核心</button>
+      <button data-channel="all" aria-pressed="true">全部</button><button data-channel="held" hidden title="仅看当日持仓及关联题材风险">持仓</button><button data-channel="plan" title="包括持仓及交易计划">交易计划</button><button data-channel="theme">题材</button><button data-channel="hot">情绪核心</button>
      </div>
      <button id="feedAlert" hidden title="核查停更的持仓、计划及核心股"></button>
      <button id="exposureAlert" hidden title="查看持仓集中度明细"></button>
@@ -3280,7 +3324,13 @@ dialog .dialogGuard{
  <p class="sealNote">腾讯行情 · 涨停价买一挂单，单位为手。减少可能来自成交或撤单，不能单独判断是否会炸板。仅显示已采集快照，断档不连线。</p>
 </dialog>
 <dialog id="trendDialog" aria-labelledby="trendName">
- <div class="head"><h2 id="trendName"></h2><button id="closeTrend" class="tool" aria-label="关闭个股走势"><i data-icon="close"></i></button></div>
+ <div class="head"><h2 id="trendName" aria-live="polite"></h2>
+  <div id="trendPeers" hidden>
+   <button id="trendPrev" class="tool" aria-label="上一只个股" aria-keyshortcuts="PageUp" title="上一只（Page Up）" data-icon="right"></button>
+   <span id="trendIndex" class="num"></span>
+   <button id="trendNext" class="tool" aria-label="下一只个股" aria-keyshortcuts="PageDown" title="下一只（Page Down）" data-icon="right"></button>
+  </div>
+  <button id="closeTrend" class="tool" aria-label="关闭个股走势"><i data-icon="close"></i></button></div>
  <div class="trendTools"><strong id="trendReturn" class="num"></strong><span id="trendPrice" class="num"></span>
   <div class="segments" id="trendSwitch"><button data-chart="line" aria-pressed="true">分时</button><button data-chart="k">5 分 K</button></div>
  </div>
@@ -12889,11 +12939,12 @@ const REVIEW_SEED={
       : origin+' · 行业及最新概念';
     return {day:prev,rows:[...rows.values()],source};
   }
-  function plateStamp(plate,day) {
+  function plateStamp(plate,day,until) {
     if (!plate || plate.date!==day) return '';
+    const cut=until.slice(0,5).replace(':','');
     let latest='';
     for (const s of Object.values(plate.series||{})) for (const [t,v] of Object.entries(s?.value||{}))
-      if (/^\d\d[0-5]\d$/.test(t) && t>latest && num(v)!==null &&
+      if (/^\d\d[0-5]\d$/.test(t) && t<=cut && t>latest && num(v)!==null &&
           ((t>='0915' && t<='1130') || (t>='1300' && t<='1500'))) latest=t;
     return latest?latest.slice(0,2)+':'+latest.slice(2):'';
   }
@@ -13002,7 +13053,7 @@ const REVIEW_SEED={
     const [[zt,zb,dt,tags,pm,bid],plate]=await Promise.all([
       early&&start===day&&current===start?early:supplements(day,current,onSeals),plates]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
-    const stamp=plateStamp(plate,day),until=exchangeTime(day);
+    const until=exchangeTime(day),stamp=plateStamp(plate,day,until);
     const counts=marketCounts(pm,day,until),auctionDown=openingLimits(bid,day,until);
     const opening=new Map((auctionDown||[]).map(r=>[r.code,r]));
     const marketLimits=counts||auctionDown?{
@@ -13573,7 +13624,7 @@ const Velocity=(()=>{
  // Only keep one generation. Verify the entire normalized input prefix
  // (including intra-cell observations) before continuing its two cursors.
  let previous=new Map();
- function scan(row,line,clock,end,latest,first=0,archive,memo){
+ function scan(row,line,clock,end,latest,first=0,archive,memo,listedAt=Infinity){
    let rates=[],events=[],samples=[],cursor={10:0,60:0};
    let lastTime=-Infinity,lastDirection=0,armed=true;
    const cutoff=Ten.toSec(latest);
@@ -13612,7 +13663,9 @@ const Velocity=(()=>{
      samples.push({t,price,slot});
      const i=grid===clock?slot:Math.min(end,clock.index(Ten.hms(t),true));
      rates[i]={fast,minute,t};
-     if(i<first)return;
+     // Pre-capture quotes can be a reference, but an ineligible event
+     // must not arm the cooldown of a later popularity-list warning.
+     if(i<first&&t<listedAt)return;
      const move=qualifies(fast,short)?fast:qualifies(minute,long)?minute:null;
      if(!move){
        if((fast||minute)&&(!fast||Math.abs(fast.rate)<short*.65)&&(!minute||Math.abs(minute.rate)<long*.65))armed=true;
@@ -13672,40 +13725,39 @@ const Velocity=(()=>{
      const frames=grid===Three?line.frames3:line.frames,delays=grid===Three?line.delays3:line.delays;
      if(memo&&grid===Three&&clock===grid){
        const old=previous.get(line);
-       if(old&&old.code===row.code&&old.name===row.name&&old.base===row.base&&old.first===first)prior=old
+       if(old&&old.code===row.code&&old.name===row.name&&old.base===row.base&&
+         old.first===first&&old.listedAt===listedAt)prior=old
      }
      const perMinute=60/grid.step;
      // Do not infer an order for conflicting prices in one second.
      const extra=new Map();
-     for(const rows of [line.recentEdges,line.extra3])if(rows)for(const [time,value] of rows){
-       const t=Ten.toSec(time);
-       if(t>cutoff||t<34200||t>41400&&t<46800||t>54000||!(value>0))continue;
-       const slot=grid.index(time,true);
+     function retain(slot,t,value){
        if(!extra.has(slot))extra.set(slot,new Map());
        const cell=extra.get(slot);
        cell.set(t,cell.has(t)&&cell.get(t)!==value?null:value)
      }
+     for(const rows of [line.recentEdges,line.extra3])if(rows)for(const [time,value] of rows){
+       const t=Ten.toSec(time);
+       if(t>cutoff||t<34200||t>41400&&t<46800||t>54000||!(value>0))continue;
+       retain(grid.index(time,true),t,value)
+     }
      // A browser upgrade can leave both kinds of samples in one session.
      // Rebucket the legacy quotes by their true seconds, never by array index.
-     const legacy=[];
      if(grid===Three&&line.frames)line.frames.forEach((price,j)=>{
        if(!(price>0))return;
        const t=Ten.at(j)-(line.delays?.[j]||0);
-       if(t<=cutoff)legacy[Three.index(Ten.hms(t),true)]={t,price}
+       if(t>=34200&&t<=cutoff&&(t<=41400||t>=46800))retain(Three.index(Ten.hms(t),true),t,price)
      });
+     if(tick>=34200&&tick<=cutoff&&(tick<=41400||tick>=46800)&&line.tick.price>0)
+       retain(grid.index(line.tick.time,true),tick,line.tick.price);
      for(let i=0,n=grid.index(latest,true);i<=n;i++){
        const close=grid.at(i),offset=i<=grid.mid?i:i-grid.mid-1;
        let t=close,price=frames?.[i];
        if(price>0)t-=delays?.[i]||0;
-       const old=legacy[i];
-       if(old&&(!price||old.t>t)){t=old.t;price=old.price}
        const cell=extra.get(i);
        if(!price&&!cell&&offset%perMinute===0)price=line.p?.[(i<=grid.mid?0:121)+offset/perMinute];
-       if(tick>close-grid.step&&tick<=close&&tick<=cutoff&&tick>=34200&&(!price||tick>=t)){
-         t=tick;price=line.tick.price
-       }
        if(cell){
-         if(price>0)cell.set(t,cell.has(t)&&cell.get(t)!==price?null:price);
+         if(price>0)retain(i,t,price);
          for(const [at,v] of [...cell].sort(([a],[b])=>a-b))if(v>0)observe(at,v,grid,i)
        }else if(price>0)observe(t,price,grid,i)
      }
@@ -13715,7 +13767,7 @@ const Velocity=(()=>{
      if(cutoff>=54000&&line.p?.[241]>0&&samples[samples.length-1]?.t!==54000)
        observe(54000,line.p[241],grid,grid.last);
      if(memo&&grid===Three&&clock===grid&&samples.length)
-       memo.set(line,{code:row.code,name:row.name,base:row.base,first,samples,rates,events,cursor,armed,lastTime,lastDirection})
+       memo.set(line,{code:row.code,name:row.name,base:row.base,first,listedAt,samples,rates,events,cursor,armed,lastTime,lastDirection})
    }
    return {rates,events}
  }
@@ -13743,7 +13795,9 @@ const Velocity=(()=>{
        if(tape[0][0]>34200&&(line.open||line.p?.[0]))tape.unshift([34200,line.open||line.p[0]]);
        if(line.p?.[241]>0&&tape.at(-1)[0]<54000)tape.push([54000,line.p[241]])
      }
-     const result=scan(row,line,clock,market.end,latest,meta.hot||meta.planLabel?0:first,tape,memo);
+     const listedAt=meta.hot?(captured?clock.toSec(captured):0):Infinity;
+     const start=meta.planLabel?0:first??(meta.hot?Infinity:0);
+     const result=scan(row,line,clock,market.end,latest,start,tape,memo,listedAt);
      rates.set(code,result.rates);
      for(const e of result.events){
        const inTheme=first!=null&&e.i>=first;
@@ -13833,7 +13887,10 @@ const Relay=(()=>{
        const cur=sample(row,i,0,now);
        if(!cur||cur.t!==now||row.history&&row.bucket[i]!==now&&
          !row.extra?.get(i)?.points.some(([t])=>t===now))continue;
-       const base=sample(row,i-5,3),prev=sample(row,i-1,3);
+       const base=sample(row,i-5,3);
+       // Use the preceding real second in this cell when available.
+       const before=row.extra?.get(i)?.points.findLast(([t])=>t<now);
+       const prev=before?{t:before[0],p:before[1]}:sample(row,i-1,3);
        if(!cur||!base||!prev||cur.t-base.t<12||cur.t-base.t>18||cur.t-prev.t>6)continue;
        const rate=Three.pct(cur.p,base.p),dir=Math.sign(rate),size=Math.abs(rate);
        if(size<threshold*.6)armed.delete(row.code);
@@ -13921,7 +13978,14 @@ const Relay=(()=>{
    }
    const slot=i=>i===end?market.end:Three.index(clock.times[i]);
    const state=(title,i)=>groups.get(title)?.states[slot(i)];
-   const quoted=(title,i)=>groups.get(title).cores.filter(r=>sample(r,slot(i),3)).length;
+   // Count the same live evidence used for a spread. The extra slack
+   // allowed when looking up a comparison baseline is not freshness.
+   function quoted(title,i){
+     const k=slot(i),now=i===end?Three.toSec(market.latest):Three.at(k);
+     let n=0;
+     for(const row of groups.get(title).cores)if(Three.observedAt(row,k,now))n++;
+     return n
+   }
    return {groups,events,state,quoted}
  }
  return {compile,scan,isCore,threshold,follow,windowSec,gaveBack,moments,quorum}
@@ -14069,6 +14133,32 @@ const BoardScope=(()=>{
    const core=new Set(checks.filter(c=>c.known&&c.sealed).map(c=>c.code));
    if(!core.size)return null;
    const sealed=rows.filter(r=>Three.recent(r,i,t)&&limits.get(r.code)>0&&Three.eq(r.p[i],limits.get(r.code)));
+   return describeSpread(sealed,core,i,t)
+ }
+ // Only inspect stocks that could form a pair. The model keeps all raw
+ // sources, including conflicting prices hidden by the cell's last print.
+ const disputedSeconds=new WeakMap();
+ function agreed(r,i,t){
+   if(!r.raw?.length)return true;
+   let disputed=disputedSeconds.get(r.raw);
+   if(!disputed){
+     disputed=new Set();
+     const seen=new Map();
+     for(const q of r.raw){
+       if(q.source==='分钟价'||q.source==='盘中采样')continue;
+       const at=q.sec??Three.toSec(q.time);
+       if(seen.has(at)&&!Three.eq(seen.get(at),q.price))disputed.add(at);
+       seen.set(at,q.price)
+     }
+     disputedSeconds.set(r.raw,disputed)
+   }
+   if(!disputed.size)return true;
+   const at=r.bucket[i]<=t?r.bucket[i]:r.extra?.get(i)?.points.findLast(([sec])=>sec<=t)?.[0]??r.bucket[i-1];
+   return !disputed.has(at)
+ }
+ function describeSpread(sealed,core,i,t){
+   if(sealed.length<2)return null;
+   sealed=sealed.filter(r=>agreed(r,i,t));
    if(sealed.length<2||!sealed.some(r=>core.has(r.code)))return null;
    const leaders=sealed.filter(r=>core.has(r.code));
    const others=sealed.filter(r=>!core.has(r.code));
@@ -14076,7 +14166,7 @@ const BoardScope=(()=>{
      others:others.map(r=>r.name),reason:'核心 '+leaders.map(r=>r.name).join('、')+' 跌停'+
        (others.length?' · 同跌停 '+others.map(r=>r.name).join('、'):' · 多核心同时封死')}
  }
- return {match,external,spread,resolve,search,combined}
+ return {match,external,spread,describeSpread,resolve,search,combined}
 })();
 // The 3-second clock remains the
 // source when the visible chart is coarser. No closing-board counts are used.
@@ -14096,6 +14186,7 @@ const Cycle=(()=>{
    const instant=q=>q.sec??seconds(q.time);
    const points=row.raw.slice().sort((a,b)=>instant(a)-instant(b));
    let h=0,p=0,since=null,last=null,touched=false,risk=false,repaired=false,prior=0,price=null;
+   let disputed=false,failedAt=null;
    function hit(){risk=touched=true;repaired=false;since=null}
    const outside=v=>limit>0&&row.base>0&&(v-limit)*100>=row.base-1e-7;
    return (i,t)=>{
@@ -14112,6 +14203,7 @@ const Cycle=(()=>{
        const q=points[p++],at=instant(q);
        if(!trading(at)||at<34200&&t>=34200&&q.price!==limit)continue;
        if(Three.eq(q.price,limit))hit();
+       if(!outside(q.price))failedAt=at;
        // Minute closes can invalidate a hold, but never fill a missed
        // second-level quote or establish 60 seconds of continuous repair.
        if(!row.history&&q.source==='分钟价'){
@@ -14121,15 +14213,18 @@ const Cycle=(()=>{
        // Never credit qualifying time before the last hit in this bucket.
        const start=hits[h-1]??(seenAt<=t?seenAt:0);
        if(!row.history&&last!=null&&at-last>5)since=null;
+       // Two sources can disagree within a second. Their insertion order
+       // cannot establish the last price or start a fresh recovery.
+       disputed=at===last&&(disputed||!Three.eq(q.price,price));
        last=at;price=q.price;
-       if(!risk||at<start||!outside(price))since=null;
+       if(!risk||at<start||disputed||failedAt===at)since=null;
        else since??=at
      }
      if(!row.history&&last!=null&&t-last>5)since=null;
      const observed=row.history?t:last;
      const elapsed=since==null?0:observed-since;
      if(risk&&elapsed>=hold){risk=false;repaired=true;since=null}
-     const known=price>0&&limit>0&&(row.history||last!=null&&t-last<=5);
+     const known=!disputed&&price>0&&limit>0&&(row.history||last!=null&&t-last<=5);
      return {name:row.name,code:row.code,risk,touched,repaired,known,above:known&&outside(price),
        sealed:known&&Three.eq(price,limit),elapsed:Math.max(0,elapsed),holding:since!=null}
    }
@@ -14189,7 +14284,7 @@ const Cycle=(()=>{
  }
  // A floor and three deep stocks must be observable at the same time.
  // Look between cell closes as well, without combining independent lows.
- function insideRetreat(rows,limits,i,t){
+ function insideRisks(rows,limits,floorPrices,i,t){
    const start=Three.at(i)-2;
    let instants;
    for(const r of rows){
@@ -14198,12 +14293,15 @@ const Cycle=(()=>{
      for(const [at] of r.extra?.get(i)?.points||[])if(at<t)(instants??=new Set()).add(at)
    }
    if(!instants)return;
+   let spread,retreat;
    for(const at of [...instants].sort((a,b)=>a-b)){
      let valid=0,red=0,lead;
-     const deep=[];
+     const deep=[],sealed=[];
      for(const r of rows){
        const q=Three.observedAt(r,i,at);
-       if(!q||!(r.base>0))continue;
+       if(!q)continue;
+       if(Three.eq(q.price,floorPrices.get(r.code)))sealed.push(r);
+       if(!(r.base>0))continue;
        valid++;
        if(q.price<r.base)red++;
        if(q.price<=.95*r.base+1e-8){
@@ -14211,9 +14309,17 @@ const Cycle=(()=>{
          if(Three.eq(q.price,limits.get(r.code)))lead??=r
        }
      }
-     if(lead&&deep.length>=3&&valid*3>=rows.length*2&&red*2>valid)
-       return {at,lead,deep,count:valid}
+     // A brief simultaneous seal is a historical event even when both
+     // stocks reopen before the cell ends. The panel still uses the close.
+     if(!spread&&sealed.length>=2){
+       const hit=BoardScope.describeSpread(sealed,limits,i,at);
+       if(hit)spread={at,hit}
+     }
+     if(!retreat&&lead&&deep.length>=3&&valid*3>=rows.length*2&&red*2>valid)
+       retreat={at,lead,deep,count:valid};
+     if(retreat&&spread)break
    }
+   return {retreat,spread}
  }
  function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
@@ -14249,6 +14355,8 @@ const Cycle=(()=>{
      }
    }
    let outsideSeen=[],absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
+   const coreStarts=new Map();
+   let absentStart=null;
    const end=seconds(market.latest);
    for(let i=0;i<=market.end;i++){
      const t=Math.min(end,Three.at(i)),checks=track.map(fn=>fn(i,t));
@@ -14283,12 +14391,23 @@ const Cycle=(()=>{
      const indirect=c=>indirectTouches.has(i+'/'+c.code)||s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
        seconds(s.lines[c.code].downSeenAt)<=t&&(!i||seconds(s.lines[c.code].downSeenAt)>Three.at(i-1))&&!c.sealed;
      const touchAt=c=>firstTouch.get(i+'/'+c.code)||(indirect(c)?s.lines[c.code].downSeenAt:stamp(t));
+     // Track each condition through a joint restriction. Releasing either
+     // one must not move the surviving warning to the release time.
+     if(!absent)absentStart=null;
+     else absentStart??={time:stamp(t)};
+     let floorStart=null;
+     for(const c of checks){
+       if(!c.risk){coreStarts.delete(c.code);continue}
+       if(!coreStarts.has(c.code))coreStarts.set(c.code,{time:touchAt(c),code:c.code,observedOnly:!!indirect(c)});
+       const start=coreStarts.get(c.code);
+       if(!floorStart||start.time<floorStart.time)floorStart=start
+     }
      if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
-     // A detail reply can precede the observation by one second within the
-     // same cell. Refine the evidence without relaxing the saved day lock.
-     if(lock===prior&&prior&&prior.observedOnly){
+     // A late detail can date a saved observation to an earlier cell.
+     // Keep the original stage even if the user has since changed it.
+     if((!lock||lock===prior)&&prior?.observedOnly){
        const at=firstTouch.get(i+'/'+prior.code);
-       if(at&&at<=prior.time&&!indirectTouches.has(i+'/'+prior.code)){
+       if(at&&seconds(at)<=t&&at<=prior.time&&!indirectTouches.has(i+'/'+prior.code)){
          lock={...prior,time:at,observedOnly:false};
          options?.remember?.(title,lock)
        }
@@ -14304,8 +14423,9 @@ const Cycle=(()=>{
      }
      const level=lock?2:Number(active.length>0)+Number(absent);
      const previousRetreat=retreat;
+     const earlier=active.length&&rows.length>=2?insideRisks(rows,limits,floorPrices,i,t):null;
      if(active.length||retreat){
-       const inside=active.length&&rows.length>=3&&insideRetreat(rows,limits,i,t);
+       const inside=earlier?.retreat;
        if(inside){
          const {lead,deep,count,at}=inside;
          const reason=lead.name+'跌停 · '+deep.length+'/'+count+' 只深水（'+deep.map(r=>r.name).join('、')+'）';
@@ -14355,12 +14475,14 @@ const Cycle=(()=>{
      const state={level,label,reason,rule,checks,absent,firsts,outside:outsideSeen,spread,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
      // Keep the trigger of a restriction separate from the chart cell.
      // Adding an affected stock later must not redate the restriction.
-     if(level)state.riskStart=lock||(level===states[i-1]?.level?states[i-1].riskStart:null);
+     if(level)state.riskStart=lock||(level===1?absentStart||floorStart:
+       level===states[i-1]?.level?states[i-1].riskStart:null);
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
-     if(spread&&!states[i-1]?.spread)
-       note('跌停扩散',spread.reason,spread.focus,t,{severity:4,affected:spread.codes});
+     const spreadHit=earlier?.spread?.hit||spread;
+     if(spreadHit&&!states[i-1]?.spread)
+       note('跌停扩散',spreadHit.reason,spreadHit.focus,earlier?.spread?.at??t,{severity:4,affected:spreadHit.codes});
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
      if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,seconds(retreat.since),{severity:4});
@@ -14397,7 +14519,7 @@ const Cycle=(()=>{
    const state=(title,i)=>groups.get(title)?.states[i===end?market.end:Three.index(clock.times[i])];
    return {groups,events,state,latest:market.latest,native:{groups,state:(title,i)=>groups.get(title)?.states[i]}}
  }
- return {compile,scan,tracker,cutoff}
+ return {compile,scan,tracker,cutoff,trading}
 })();
 
 // The same cursor drives the rail and the
@@ -14777,8 +14899,11 @@ const localArchive=(()=>{
 // alone cannot populate it. Null = missing book, -1 = observed off limit.
 function recordSeal(line,q){
  const t=q.time;
- if(q.backup||!q.up||t<'09:30:00'||t>'11:30:00'&&t<'13:00:00')return;
+ if(!q.up||t<'09:30:00'||t>'11:30:00'&&t<'13:00:00')return;
  const sealed=Model.eq(q.price,q.up),last=line.sealBook?.at(-1);
+ // A verified lower-limit quote has no depth. It does prove the
+ // previous upper-limit queue stopped before the next reseal.
+ if(q.backup&&(sealed||!Model.eq(q.price,q.down)))return;
  if(!sealed&&(!last||last[1]===-1))return;
  const valid=Model.eq(q.bid,q.up)&&Number.isSafeInteger(q.bidLots)&&q.bidLots>0&&
    q.ask===0&&q.askLots===0&&(t<'14:57:00'||t>='15:00:00');
@@ -14905,11 +15030,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // event feeds. Do not block the first paint or apply today's concepts to older dates.
  let nextConceptCheck=0;
  function enrichYesterday(){
-   if(!Feeds.labels||s.day!==clock().day||!s.yest.length||Date.now()<nextConceptCheck)return;
-   const current=s;
+   if(paused||!Feeds.labels||s.day!==clock().day||!s.yest.length||Date.now()<nextConceptCheck)return;
+   const current=s,id=epoch;
    nextConceptCheck=Date.now()+1800000;
    Feeds.labels(s.yest.map(r=>r.code),s.day).then(tags=>{
      if(current!==s)return;
+     if(paused||epoch!==id){nextConceptCheck=0;return}
      let changed=false;
      for(const row of current.yest){
        const names=tags.get(row.code)||[];
@@ -14918,7 +15044,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(all.length!==prior.length){row.concepts=all;changed=true}
      }
      if(changed){save();schedule()}
-   }).catch(()=>{if(current===s)nextConceptCheck=Date.now()+180000})
+   }).catch(()=>{if(current===s)nextConceptCheck=paused||epoch!==id?0:Date.now()+180000})
  }
  function stateChange(row,j,hit,at,was,price){
    if(typeof hit!=='boolean')return;
@@ -15008,9 +15134,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const turn=ticks.some(([,v])=>v<Math.min(impulse.prev,impulse.next)||v>Math.max(impulse.prev,impulse.next));
      if(!adverse&&!turn&&!(impulse.wave&&ticks.some(([,v])=>!eq(v,impulse.prev))))return false
    }else if(near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
-   const edges=new Map(l.recentEdges||[]),filled=[];
+   const edges=new Map(l.recentEdges||[]),extra=l.extra3&&new Map(l.extra3),filled=[];
    let hit;
    for(const [t,v] of ticks){
+     if(extra?.has(t))continue;
      const i=Three.index(t,true);
      const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
      if(stored||edges.has(t)){
@@ -16249,13 +16376,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            trades.day!==day||day!==clock().day)continue;
          if(!trades.points?.length)continue;
          updated=true;
-         const edgeMap=new Map(l.recentEdges||[]),received=Date.now(),fresh=[];
+         const edgeMap=new Map(l.recentEdges||[]),extra=l.extra3&&new Map(l.extra3),received=Date.now(),fresh=[];
          const until=clock().time,source=l.tick,observed=Three.observedTick(l),from=observed?.time;
          let previous,hit,latest;
          for(const [t,price] of prints(l,trades.points,'09:30:00',until,true)){
            const i=Three.index(t,true);
            const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
-           if(stored&&!eq(price,l.frames3[i]))continue;
+           // A displaced snapshot is still authoritative for its own
+           // second. A conflicting trade would hide both prices in replay.
+           if(stored&&!eq(price,l.frames3[i])||extra?.has(t)&&!eq(extra.get(t),price)||
+              edgeMap.has(t)&&!eq(edgeMap.get(t),price))continue;
            // The history worker can win the race with the priority lookup.
            // Time only a new, unambiguous print. It cannot prove a hold.
            if(!stored&&!edgeMap.has(t)&&t>from&&Three.toSec(until)-Three.toSec(t)<=20&&
@@ -16347,6 +16477,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    return (!up||up>prev&&(!line?.up||eq(up,line.up)))&&
      (!down||down>0&&down<prev&&(!line?.down||eq(down,line.down)))
  }
+ const inBand=(price,down,up)=>Number.isFinite(price)&&price>0&&
+   (!(down>0)||price>=down-1e-6)&&(!(up>0)||price<=up+1e-6);
  // The polling clock starts before the afternoon open and runs past
  // 11:30. A lunch stamp would round up into the first afternoon cell.
  // Keep actual 11:30 closes, 13:00 opens and delayed closing quotes.
@@ -16363,12 +16495,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // not modify the original row used to verify provider timing.
      const q=(!packet.down&&existing?.down||!packet.up&&existing?.up)?
        {...packet,down:packet.down||existing.down,up:packet.up||existing.up}:packet;
-     if(!Number.isFinite(q.price)||q.price<=0||!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
+     if(!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
        !quoteStamp(q.time,s.day===now.day?now.time:'23:59:59'))continue;
      // Ignore inconsistent packets before updating the freshness clock.
      // No stated limits is a valid case and cannot imply a nominal 10% band.
      const {down:lower,up:upper}=q;
-     if(lower>0&&q.price<lower-1e-6||upper>0&&q.price>upper+1e-6)continue;
+     if(!inBand(q.price,lower,upper))continue;
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
      const known=Three.observedTick(l);
      if(l.time&&l.time>q.time||known?.time>q.time||!eq(l.base,q.prev)||
@@ -16524,12 +16656,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        let latest=-1;
        const now=clock();
        for(const [t,p] of m.points){
-         const i=idx.get(t);if(i==null||!Number.isFinite(p)||p<=0||s.day===now.day&&t>now.hm)continue;
+         const i=idx.get(t);if(i==null||!inBand(p,l.down,l.up)||s.day===now.day&&t>now.hm)continue;
          if(l.p[i]!==p)changed=true;
          l.p[i]=p;
          latest=Math.max(latest,i)
        }
-       if(latest>=0){
+       // A delayed partial chart may fill holes without moving the
+       // last known minute backwards or undoing a complete close.
+       if(latest>=0&&latest>=(l.filled??0)){
          if(l.filled!==latest||times[latest]>s.stamp)changed=true;
          l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]
        }
@@ -16738,7 +16872,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        // before the public pool arrives. Never roll over on a timer alone.
        const now=clock();
        if(!fast||day!==now.day||!now.active||!Object.entries(q).some(([c,r])=>
-         watched.has(c)&&r?.day===day&&r.code===c&&quoteStamp(r.time,now.time)&&r.price>0&&r.prev>0))return;
+         watched.has(c)&&r?.day===day&&r.code===c&&quoteStamp(r.time,now.time)&&
+         Number.isFinite(r.prev)&&r.prev>0&&consistentLimits(null,r.prev,r.up,r.down)&&inBand(r.price,r.down,r.up)))return;
        openDay(day);prior=null
      }
      // The 80-symbol boundary controls transport only. A core in a
@@ -16974,14 +17109,21 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
      if(!s.stamp)s.stamp=fresh?times[index(n.hm)]:'09:30';
      if(!s.yest.length&&(manual||Date.now()-yTry>60000)){
-       yTry=Date.now();const day=s.day;
+       const day=s.day,session=s,attempt=yTry=Date.now();
+       // Returning to history invalidates this refresh. Let the next
+       // live cycle try again once this old request has settled.
+       const valid=()=>{
+         if(s!==session||attempt!==yTry)return false;
+         if(!paused&&epoch===id)return true;
+         yTry=0;return false
+       };
        Feeds.yesterday(day,seed).then(y=>{
-         if(day!==s.day||!y.day||y.day>=day||!y.rows?.length)return;
+         if(!valid()||!y.day||y.day>=day||!y.rows?.length)return;
          s.yest=y.rows;s.prevDay=y.day;s.prevSource=y.source||'上一交易日涨停池';
          enrichYesterday();
          failures=failures.filter(f=>f!=='昨封池待核验');save();schedule();queueMinutes();
          if(!busy&&!paused)refresh(false,true);
-       }).catch(()=>{if(day===s.day){failures.push('昨封池请求失败');tickStatus()}})
+       }).catch(()=>{if(valid()){failures.push('昨封池请求失败');tickStatus()}})
      }
      if(!s.yest.length)errors.push('昨封池待核验');
      else enrichYesterday();
@@ -17090,6 +17232,13 @@ function graphView(goto){
   if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
   const c=canvas.getContext('2d');c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);return c
  }
+ // Set canvas fonts outside the document's layout tree. This avoids
+ // forcing layout of the entire desk half-way through every quote update.
+ let buffer=null;
+ if(typeof OffscreenCanvas==='function'){
+   const surface=new OffscreenCanvas(1,1);
+   if(surface.getContext('2d'))buffer=surface
+ }
  const mono='"Cascadia Mono",Consolas,monospace';
  function draw(data,resize=false){
   if(S&&(S.day!==data.day||S.step!==data.step||S.theme!==data.theme)){
@@ -17102,7 +17251,7 @@ function graphView(goto){
   if(!w||!h)return;
   const small=w<600;
   px=Math.min(window.devicePixelRatio||1,2.5);
-  const g=ctx(plot),n=S.end,{start,span}=S;
+  const g=ctx(buffer||plot),n=S.end,{start,span}=S;
   const caption=$('traceCaption'),showName=!!caption&&w<600&&h>=196;
   if(caption)caption.hidden=!showName;
   left=small?37:50;right=w-(small?48:67);bottom=h-78;zero=h-50;base=showName?38:14;
@@ -17227,7 +17376,7 @@ function graphView(goto){
   }
   for(const e of S.signals){
     if(e.i>n||e.i<start)continue;
-    const j=signalLayer(e),a=S.stats[j].avg[e.i];
+    const j=signalLayer(e),st=S.stats[j],a=(st.curve||st.avg)[e.i];
     if(!S.on[j]||!num(a))continue;
     const x=X(e.i),y=Y(a),up=!signalStyle(e.kind).risk,dy=up?1:-1;
     if(e.type==='relay'&&!e.followers){
@@ -17260,6 +17409,10 @@ function graphView(goto){
   const clock=Model.clock();
   $('noChart').textContent=!historical&&seek==null&&s.day===clock.day&&clock.hm<'09:30'?
     '开盘前 · 等待 09:30 分时行情':'当前时点暂无可画分时，可切换题材、图层或时间';
+  if(buffer){
+    const screen=ctx(plot);
+    screen.setTransform(1,0,0,1,0,0);screen.drawImage(buffer,0,0)
+  }
   inspect(hover,hoverY)
  }
  function inspect(i,y){
@@ -17291,11 +17444,15 @@ function graphView(goto){
     mark(value,tones[j]);html+='<div style="color:'+tones[j]+'"><span>'+(globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j])+' · '+s.n[i]+'</span><b class="num">'+(s.curve&&!num(value)&&s.n[i]?'样本不足':pct(value))+'</b></div>'
   });
   const rank=r=>r.code===S.pin?0:r.compared?1:2;
-  const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>rank(a)-rank(b)||Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y));
+  // Keep a highlighted security in the readout even on a real gap.
+  // Its missing price must not be replaced by a neighbour's quote.
+  const stocks=S.lines.filter(r=>r.code===S.pin||num(r.v[i])).sort((a,b)=>rank(a)-rank(b)||Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y));
   stocks.slice(0,w<550?4:6).forEach((r,k)=>{
-    if(!k||r.compared)mark(r.v[i],r.color);
+    const color=r.code===S.pin&&!r.compared?'#ffe293':r.color;
+    if(!k||r.compared)mark(r.v[i],color);
     const asof=timeline.step<60&&r.quality[i]===3?' · 沿用 '+timeline.hms(r.bucket[i]):'';
-    html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
+    const value=num(r.v[i])?pct(r.v[i]):'缺报价';
+    html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+value+'</b></div>'
   });
   const {a,b,c}=(S.stats[3]||S.stats[0]).same[i];
   if(c)html+='<div class="sep">5 分钟 <span>'+a+' 涨 · '+b+' 跌 / '+c+'</span></div>';
@@ -17334,7 +17491,19 @@ function graphView(goto){
  el.addEventListener('keydown',e=>{
   if(!S||!w)return;
   cancelPointer();
-  if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
+  if(['ArrowRight','ArrowLeft','Home','End','PageUp','PageDown'].includes(e.key)){
+    e.preventDefault();
+    const from=hover<S.start?S.end:hover;
+    let i=from;
+    if(e.key==='Home')i=S.start;
+    else if(e.key==='End')i=S.end;
+    else if(e.key==='PageUp')i=timeline.back(from,5);
+    else if(e.key==='PageDown'){
+      i+=300/timeline.step;
+      if(from<=timeline.mid&&i>timeline.mid)i++
+    }else i+=e.key==='ArrowLeft'?-1:1;
+    inspect(Math.min(S.end,Math.max(S.start,i)),h/2)
+  }
   if(e.key==='Enter'&&hover>=0)locate(hover);
   if(e.key==='Escape'&&hover>=0){e.preventDefault();e.stopPropagation?.();inspect(-1,0)}
  });
@@ -17567,19 +17736,27 @@ function startHistory(){
  async function catalog(){
    const ticket=++listing;
    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
-   const [cloud,local]=await Promise.all([get('index.json',ctrl.signal).catch(()=>null),localArchive.list()]);
+   // Show each source as soon as it is readable. A delayed cloud
+   // catalog must not block local replay, or vice versa.
+   function publish(rows,local){
+     if(ticket!==listing)return;
+     entries=entries.filter(e=>(e.source==='local')!==local).concat(rows);
+     entries.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.source==='local')-Number(b.source==='local'));
+     draw()
+   }
+   localArchive.list().then(local=>publish(local.filter(e=>validDay(e.day))
+     .map(e=>({...e,source:'local'})),true));
+   const cloud=await get('index.json',ctrl.signal).catch(()=>null);
    clearTimeout(timeout);
    if(ticket!==listing)return;
-   entries=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
+   const rows=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
      .map(e=>({...e,source:'cloud'})):[];
-   if(!entries.length){
+   if(!rows.length){
      const total=Object.keys(BUNDLED.lines).length;
-     entries.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
+     rows.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
      if(!loading)status.textContent='云端目录暂不可用，可查看内置档案和本机记录。'
    }else if(!loading&&status.textContent==='读取交易日…')status.textContent='';
-   entries.push(...local.filter(e=>validDay(e.day)).map(e=>({...e,source:'local'})));
-   entries.sort((a,b)=>b.day.localeCompare(a.day));
-   draw()
+   publish(rows,false)
  }
  function cancel(){
    ++request;controller?.abort();loading=false;navigation()
@@ -18549,7 +18726,18 @@ const Observe=(()=>{
 // The larger stock view reads the row at the current cursor. Quotes do
 // not become trades: only a dated full tape may supply a flat interval.
 const Trend=(()=>{
- let active='',kind='line',day='',info,heldSlot=null;
+ let active='',kind='line',day='',info,heldSlot=null,peers=[],anchor=null;
+ // A comparison follows the visible table order at open, even when
+ // live quotes change a price sort. Always read the current row by code.
+ function browse(step){
+   const ids=peerList(),pos=ids.indexOf(active);
+   if(pos<0||ids.length<2)return;
+   active=ids[(pos+step+ids.length)%ids.length];refresh()
+ }
+ function peerList(){
+   const current=new Set(tableRows.map(r=>r.code));
+   return peers.filter(code=>current.has(code))
+ }
  // NaN skips a sub-minute drawing vertex. Null still breaks the line.
  // No derived prices enter the model, signals, cursor or tooltip.
  const visual=new WeakMap();
@@ -18597,16 +18785,22 @@ const Trend=(()=>{
    const morning=stamp<'13:00',span=morning?clock.mid:clock.last;
    return {morning,span,end:Math.min(cursor,span),slots:morning?24:48}
  }
+ const barIndex=sec=>sec>=34200&&sec<=41400?Math.max(0,Math.ceil((sec-34200)/300)-1):
+     sec>=46800&&sec<=54000?24+Math.max(0,Math.ceil((sec-46800)/300)-1):-1;
  function bars(row,end){
    const out=Array(48).fill(null);
-   const slot=sec=>sec>=34200&&sec<=41400?Math.max(0,Math.ceil((sec-34200)/300)-1):
-     sec>=46800&&sec<=54000?24+Math.max(0,Math.ceil((sec-46800)/300)-1):-1;
    const stamp=i=>(i<24?34200:46800)+i%24*300;
-   for(const p of row.raw.filter(p=>p.sec<=end&&p.price>0).sort((a,b)=>a.sec-b.sec)){
-     const i=slot(p.sec);
+   // First/last by exchange time. Equal seconds keep input order just as
+   // in a stable sort. Late ticks need no copy or sort of a full day's tape.
+   const first=new Int32Array(48),lastTime=new Int32Array(48);
+   for(const {sec,price:v} of row.raw){
+     if(sec>end||!Number.isFinite(v)||v<=0)continue;
+     const i=barIndex(sec);
      if(i<0)continue;
-     const v=p.price,r=out[i]??={open:v,low:v,high:v};
-     r.close=v;r.high=Math.max(r.high,v);r.low=Math.min(r.low,v)
+     const r=out[i]??={open:v,low:v,high:v};
+     if(!first[i]||sec<first[i]){first[i]=sec;r.open=v}
+     if(sec>=lastTime[i]){lastTime[i]=sec;r.close=v}
+     r.high=Math.max(r.high,v);r.low=Math.min(r.low,v)
    }
    let last;
    for(let i=0;i<48&&stamp(i)<=end;i++){
@@ -18620,7 +18814,7 @@ const Trend=(()=>{
  function close(){if($('trendDialog').open)$('trendDialog').close()}
  function open(row){
    if(!row)return;
-   stop();active=row.code;day=s.day;kind='line';heldSlot=null;
+   stop();active=row.code;day=s.day;kind='line';heldSlot=anchor=null;peers=tableRows.map(r=>r.code);
    $('trendDialog').showModal();refresh()
  }
  function refresh(){
@@ -18632,6 +18826,9 @@ const Trend=(()=>{
    const {span}=windowRange(timeline,sessionNow,false);
    const slots=morning?span*timeline.step/300:48;
    const price=r.p[cursor],rate=r.v[cursor];
+   const ids=peerList(),idx=ids.indexOf(active);
+   $('trendPeers').hidden=ids.length<2;
+   $('trendIndex').textContent=(idx+1)+' / '+ids.length;
    $('trendName').textContent=r.name+'　'+r.code;
    $('trendReturn').textContent=pct(rate);
    $('trendReturn').className='num '+sign(rate);
@@ -18700,8 +18897,7 @@ const Trend=(()=>{
  function inspect(clientX,slot){
    if(!info)return;
    const {r,a,b,cw,x,y,data,candles,path,span,cursor}=info;
-   const seconds=timeline.toSec(timeLabel(cursor)),afternoon=seconds>=46800;
-   const bar=(afternoon?24:0)+Math.max(0,Math.ceil((seconds-(afternoon?46800:34200))/300)-1);
+   const seconds=timeline.toSec(timeLabel(cursor)),bar=barIndex(seconds);
    const plot=$('trendPlot'),limit=candles?Math.min(47,bar):cursor;
    let i=slot??limit;
    if(clientX!=null){
@@ -18734,6 +18930,7 @@ const Trend=(()=>{
    const html='<div><time>'+stamp+meta+'</time>'+(num(price)?'<span>较昨收 <b class="'+sign(pctValue)+'">'+pct(pctValue)+'</b></span>':'<span>暂无报价</span>')+'</div>'+
      (num(price)?'<div class="trendValues">'+details+'</div>':'');
    set('trendPoint',html);
+   info.stamp=stamp;
    plot.setAttribute('aria-valuemax',limit);plot.setAttribute('aria-valuenow',i);
    plot.setAttribute('aria-valuetext',$('trendPoint').textContent)
  }
@@ -18743,18 +18940,33 @@ const Trend=(()=>{
    const step=e.key==='ArrowLeft'?-1:1;
    let i=e.key==='Home'?0:e.key==='End'?null:info.picked+step;
    while(i!=null&&Number.isNaN(info.path?.[i]))i+=step;
-   inspect(null,i);heldSlot=e.key==='End'?null:info.picked
+   inspect(null,i);hold(e.key==='End')
+ }
+ function hold(latest=false){
+   heldSlot=latest||!info?null:info.picked;
+   anchor=heldSlot==null?null:info.stamp
+ }
+ function change(next){
+   if(!next||kind===next)return;
+   kind=next;
+   heldSlot=anchor==null?null:kind==='k'?barIndex(timeline.toSec(anchor)):timeline.index(anchor);
+   refresh()
  }
  function init(){
    $('closeTrend').onclick=close;
-   $('trendSwitch').onclick=e=>{if(e.target.dataset.chart){kind=e.target.dataset.chart;heldSlot=null;refresh()}};
+   $('trendPrev').onclick=()=>browse(-1);
+   $('trendNext').onclick=()=>browse(1);
+   $('trendDialog').onkeydown=e=>{
+     if(!['PageUp','PageDown'].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
+     e.preventDefault();browse(e.key==='PageUp'?-1:1)
+   };
+   $('trendSwitch').onclick=e=>change(e.target.dataset.chart);
    const plot=$('trendPlot');
    plot.onkeydown=move;
-   plot.onpointermove=plot.onpointerdown=e=>{
-     inspect(e.clientX);heldSlot=e.pointerType==='mouse'?null:info?.picked
-   };
+   plot.onpointermove=e=>{inspect(e.clientX);if(e.pointerType!=='mouse')hold()};
+   plot.onpointerdown=e=>{inspect(e.clientX);hold()};
    plot.onpointerleave=()=>inspect(null,heldSlot);
-   $('trendDialog').onclose=()=>{info=null;active=''};
+   $('trendDialog').onclose=()=>{info=null;active='';peers=[]};
    window.addEventListener('resize',refresh)
  }
  return {init,open,refresh,bars,trace,session,windowRange}
@@ -19375,6 +19587,10 @@ const PositionRisk=(()=>{
  }
  function exposure(plans,membership,config={}){
    const cap=positive(config.cap,30),unknown=[],unlinked=[],byTheme=new Map(),seen=new Set();
+   // A published title may itself contain a slash or enumeration comma.
+   // Recognize it even when this holding is not a basket constituent.
+   const titles=new Set();
+   for(const names of membership.values())for(const name of names||[])if(name)titles.add(name.trim());
    let total=0;
    for(const [key,p] of plans){
      const code=p.code||key;
@@ -19387,7 +19603,8 @@ const PositionRisk=(()=>{
      };
      for(const name of membership.get(code)||[])add(name);
      const specified=p.theme?.trim();
-     if(specified&&!themes.has(specified))specified.split(/[、,，/／;；|｜]+/).forEach(add);
+     if(specified&&titles.has(specified))add(specified);
+     else if(specified)specified.split(/[、,，/／;；|｜]+/).forEach(add);
      if(!themes.size)unlinked.push(code);
      if(value==null){unknown.push(code);continue}
      if(!value)continue;
@@ -21798,18 +22015,22 @@ const Guard=(()=>{
    const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
    const track=Cycle.tracker(row,market,s);
    const board=new Map();
-   for(const e of market.events)if(e.c===code&&e.type==='board'){
+   for(const e of market.events)if(e.c===code&&e.type==='board'&&Cycle.trading(Three.toSec(e.time))){
      if(!board.has(e.i))board.set(e.i,[]);
      board.get(e.i).push(e)
    }
    const end=Three.toSec(market.latest);
    const observations=row.raw.filter(q=>q.price>0&&row.base>0)
-     .map(q=>({at:Three.toSec(q.time),price:q.price,tick:q.source!=='分钟价'&&q.source!=='盘中采样'}))
+     .map(q=>({at:q.sec??Three.toSec(q.time),price:q.price,tick:q.source!=='分钟价'&&q.source!=='盘中采样'}))
+     .filter(q=>Cycle.trading(q.at))
      .sort((a,b)=>a.at-b.at);
    let deep=false,deepAt='',point=0,broken=false,previous=new Map(),lastQuote='';
    for(let i=0;i<=market.end;i++){
      const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
-     const price=row.v[i],quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
+     // An invalid lunch print maps to the 13:00 cell. It cannot establish
+     // an afternoon quote or clear an outstanding warning.
+     const at=row.bucket[i],price=Cycle.trading(at)&&at<=time&&(i<=Three.mid||at>=46800)?row.v[i]:null;
+     const quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
      // Replay all observed seconds, including a dip hidden by the cell's
      // closing price. Minute fills may expose a loss but cannot clear it.
      while(point<observations.length&&observations[point].at<=time){
@@ -21856,12 +22077,13 @@ const Guard=(()=>{
        if(a){
          const missing=a.checks.filter(c=>!c.known).map(c=>c.name);
          if(missing.length)checks.push(area+' · 核心报价待核（'+missing.join('、')+'）');
-         if(time>=Cycle.cutoff&&!a.firsts.length&&!a.ready)checks.push(area+' · 后排首板待核')
+         if(time>=Cycle.cutoff&&!a.firsts.length&&!a.outside?.length&&!a.ready)checks.push(area+' · 后排首板待核')
          if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown,a.retreat.since)
        }
        if(!a?.level)continue;
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
-       add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown,a.riskStart?.time)
+       const start=a.riskStart?.time;
+       add('cycle/'+area+'/'+a.level+'/'+(start||''),a.level===2?5:2,a.rule,a.reason,area,unknown,start)
      }
      if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted,deepAt);
      if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);
@@ -22191,11 +22413,11 @@ const HotRisk=(()=>{
  const num=Number.isFinite,epsilon=1e-9;
  // A carried chart value is usable for at most two live polls. Complete
  // historical change tapes (quality 4) intentionally hold a settled price.
- function stale(row,i,clock,captured=0){
+ function stale(row,i,clock,captured=0,asof=clock.at(i)){
    const quality=row?.quality?.[i];
    if(!quality||quality===4)return false;
    const at=row.bucket?.[i];
-   return at<captured||quality===3&&!(clock.at(i)-at<=6)
+   return at<captured||quality===3&&!(asof-at<=6)
  }
  function compile(market,clock,stocks,asof='',auctionStamp){
   const captured=asof?clock.toSec(asof):0;
@@ -22225,6 +22447,8 @@ const HotRisk=(()=>{
   for(let i=0;i<=market.end;i++){
    // The group cannot have signalled before its constituents were known.
    if(asof&&clock.seconds(stamp(i))<asof)continue;
+   // An open chart cell has not yet reached its closing second.
+   const now=i===market.end&&market.latest?clock.toSec(market.latest):clock.at(i);
    const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],unverified:[],collective:null};
    const at=bySlot.get(i),board=at?new Map():null;
    // Preserve verified seal/open/reseal changes even within one chart bucket.
@@ -22244,7 +22468,7 @@ const HotRisk=(()=>{
    let sum=0,count=0,changeSum=0,changes=0,falling=0,missingDeep=0,missingFloors=0;
    let absentDown=0,absentFall=0,absentLoss=0,absentDelta=0;
    for(const {s,r,m,down} of members){
-    const expired=stale(r,i,clock,captured),v=expired?null:r?.v[i];
+    const expired=stale(r,i,clock,captured,now),v=expired?null:r?.v[i];
     let floor=null;
     if(down&&down.first<=i){
      if(i===market.end&&down.unknown)floor=null;
@@ -22405,10 +22629,10 @@ const Sentiment=(()=>{
      return {title,rows:compiled.groups.get(title)[3],relay,expired}
    });
    const plans=new Map([...PlanMonitor.current].map(([code,p])=>[code,{...p,themes:PlanMonitor.risks.get(code)?.themes||[]}]));
-   const since=Three.toSec(captured);
+   const since=Three.toSec(captured),asof=Three.toSec(stamp);
    const read=code=>{
      const ranked=market.byCode.get(code),row=ranked||compiled.byCode.get(code);
-     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline,ranked?since:0)}
+     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline,ranked?since:0,asof)}
    };
    const view=trace({state,roster,captured,stamp,areas,plans,read});
    if(!view)return clear();
@@ -22569,12 +22793,21 @@ const HotCore=(()=>{
    // state can be sealed both before and after a genuine open / reseal.
    // Before the open, 09:30 is only the chart's placeholder.
    const through=now.time<'09:30:00'?now.time:[market.latest,s.asof||'',continuing&&last.through||''].sort().pop();
-   previous={day:s.day,step:timeline.step,i:max,state:current,through};
+   // Events are ordered by slot. Keep only the open cell's seal keys.
+   const seals=new Set();
+   for(let k=records.events.length-1;k>=0&&records.events[k].i===max;k--){
+     const e=records.events[k];
+     if(e.kind==='跌停'||e.kind==='再跌停')seals.add(e.c+'/'+e.kind+'/'+e.time)
+   }
+   previous={day:s.day,step:timeline.step,i:max,state:current,through,seals};
    if(!continuing)return [];
    return records.events.filter(e=>{
      if(e.i<last.i||e.i<max-1)return false;
      if(e.timedFloor&&e.kind==='再跌停'&&last.through)return e.time>last.through&&e.time<=through;
      if(e.i>last.i)return true;
+     // An intrabucket release removes the seal from the current state,
+     // not from the events already processed (including pool-only hits).
+     if((e.kind==='跌停'||e.kind==='再跌停')&&last.seals?.has(e.c+'/'+e.kind+'/'+e.time))return false;
      if(!e.c)return !last.state.collective;
      return !(e.kind==='深水'?last.state.deep:last.state.floors).includes(e.c)
    }).map(e=>({...e,time:e.time===times[max]?(max===0&&now.time<'09:30:00'?now.time:timeLabel(max)):e.time}))
@@ -22616,8 +22849,9 @@ const HotCore=(()=>{
      state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
    ].filter(Boolean).join(' · ');
    const captured=snapshot?Three.toSec(snapshot.asof):0;
+   const asof=market&&top===market.end?Three.toSec(market.latest):timeline.at(top);
    set('hotStocks',stocks.map(r=>{
-     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline,captured);
+     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline,captured,asof);
      const value=expired?null:series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
      return '<button data-hot-stock="'+r.code+'" aria-pressed="'+(pin===r.code)+'" class="'+(floor?'floor':deep?'deep':'')+'" title="'+esc(r.name)+' '+r.code+' · 点击叠加分时">'+
        '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong><small>'+r.code+'</small>'+
@@ -22938,8 +23172,30 @@ const RiskRail=(()=>{
    if(!historical&&liveDay!==s.day){observed.clear();liveDay=s.day}
  }
  const list=document.getElementById('riskList');
- let scrolled=false;
- list.addEventListener('scroll',()=>{scrolled=list.scrollTop>=3},{passive:true});
+ let scrolled=false,readThrough='';
+ // Keep the user's place while reviewing an older event. Count only
+ // records with a later timestamp, not corrections to the same second.
+ function counter(){
+   const button=$('riskCount'),count=shown.length;
+   let fresh=0;
+   if(scrolled&&readThrough)while(fresh<count&&Model.seconds(shown[fresh].time)>readThrough)fresh++;
+   button.disabled=!scrolled;
+   button.textContent=scrolled?(fresh?'↑ 新 '+fresh:'↑ 最新'):count+' 条';
+   button.title='共 '+count+' 条'+(scrolled?'，回到最新信号':'');
+   button.setAttribute('aria-label',button.title+(fresh?'，新增 '+fresh+' 条':''))
+ }
+ list.addEventListener('scroll',()=>{
+   if(scrolled===(list.scrollTop>=3))return;
+   scrolled=!scrolled;
+   readThrough=scrolled&&shown.length?Model.seconds(shown[0].time):'';
+   counter()
+ },{passive:true});
+ function toTop(){
+   list.scrollTop=0;scrolled=false;readThrough='';counter()
+ }
+ document.getElementById('riskCount').addEventListener('click',()=>{
+   toTop();list.querySelector('[data-record]')?.focus({preventScroll:true})
+ });
  const family=e=>signalStyle(e.kind).risk;
  const order={critical:4,limit:3,drop:2,rush:2,break:1,slide:1};
  const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
@@ -22970,7 +23226,12 @@ const RiskRail=(()=>{
    for(const r of cache.sets.flat())starts.set(r.code,Math.min(r.first,starts.get(r.code)??Infinity));
    function add(e){
      const risk=family(e),kind=group(e);
-     if(!risk||channel!=='all'&&channel!==kind)return;
+     if(!risk)return;
+     if(channel==='held'){
+       // The combined plan view remains intact. Include the held
+       // security even when it is also a top-30 or theme constituent.
+       if(!e.planLabel?.includes('持仓')&&!PlanMonitor.guarded?.get(e.c)?.planLabel)return
+     }else if(channel!=='all'&&channel!==kind)return;
      const id=key(e);
      // A ranked stock can also belong to the selected theme. Its two source
      // tabs retain the record, while the combined view shows one crossing.
@@ -23096,7 +23357,7 @@ const RiskRail=(()=>{
      const k=count-1-i;
      return i?(markup[k]??=item(e,i)):item(e,i)
    });
-   $('riskCount').textContent=count+' 条';
+   counter();
    fold.title=merged?'合并后 '+html.length+' 项，点击恢复逐条显示':'合并同股同类重复信号，跌停与题材纪律始终逐条显示';
    setLog('riskList',html,'<div class="riskEmpty">'+(deskStamp(top).startsWith('待')?'等待同日报价，风险待核':'截至 '+deskStamp(top)+' 暂无负面信号')+'</div>')
  }
@@ -23104,7 +23365,7 @@ const RiskRail=(()=>{
    merged=!merged;
    try{localStorage.setItem(foldKey,merged?'1':'0')}catch{}
    opened.clear();
-   paint();list.scrollTop=0;scrolled=false
+   paint();toTop()
  });
  list.addEventListener('click',event=>{
    const button=event.target.closest('[data-times]');
@@ -23124,11 +23385,12 @@ const RiskRail=(()=>{
  function draw(){
    if(!s||!cache)return;
    trackDay();day=s.day;
-   if(!reviewMode&&channel==='plan')channel='all';
-   RiskWatch.rail(channel);
+   const hasHeld=reviewMode&&[...(PlanMonitor.guarded?.values()||[])].some(p=>p.planLabel);
+   if((!reviewMode&&channel==='plan')||(!hasHeld&&channel==='held'))channel='all';
+   RiskWatch.rail(channel==='held'?'plan':channel);
    const next=[day,theme,reviewMode,historical?.source,channel].join('/');
    for(const btn of $('riskChannels').children){
-     btn.hidden=btn.dataset.channel==='plan'&&!reviewMode;
+     btn.hidden=btn.dataset.channel==='plan'&&!reviewMode||btn.dataset.channel==='held'&&!hasHeld;
      btn.setAttribute('aria-pressed',String(btn.dataset.channel===channel))
    }
    if(next!==view)opened.clear();
@@ -23138,7 +23400,7 @@ const RiskRail=(()=>{
    const reset=scrolled&&(next!==view||count<shown.length);
    shown=count?entries.slice(offset):[];
    paint();
-   if(reset){list.scrollTop=0;scrolled=false}
+   if(reset)toTop()
    lastCount=count;view=next
  }
  function select(d){
@@ -23582,7 +23844,10 @@ const FastRisk=(()=>{
      // A plan's symbol is the recipient, not necessarily the evidence.
      // In a collective retreat the final same-time quote can be the
      // leader's backup, even if the held stock was quoted much earlier.
-     const belongs=c=>e.triggerCode?c===e.triggerCode:e.c&&!e.groupRetreat?c===e.c:
+     // A relay names its leader, but a peer may be the last observation
+     // that completes the spread. Ignore unrelated or later peer quotes.
+     const joining=e.kind==='跟跌扩散'&&new Set(e.followers?.filter(f=>f.time===e.time).map(f=>f.code));
+     const belongs=c=>e.triggerCode?c===e.triggerCode:e.c&&!e.groupRetreat?c===e.c||joining&&joining.has(c):
        members.get(c)?.areas.includes(e.theme)||e.hot&&members.get(c)?.rank;
      const phase=['强回流','回流启动','题材启动','水下修复','核心回落','题材分歧'].includes(e.kind);
      // A later batch can finish a group with an earlier exchange stamp.
@@ -23737,17 +24002,31 @@ function themeCurve(stat,rows){
    return stat.n[i]>=min?value:null
  })
 }
-function spark(v,c,fill,key,accent=false){
+function spark(v,c,fill,key,accent=false,length=v.length){
  // Rendering thousands of SVG vertices per 100px row can block the
  // next poll. Keep both extremes in time order in each column and both
  // ends of each uninterrupted segment. Never bridge a missing sample.
  let min=Infinity,max=-Infinity,count=0;
- for(const value of v)if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
+ for(let i=0;i<length;i++){
+   const value=v[i];
+   if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
+ }
  if(!count)return '';
- const width=fill?240:accent?180:120,end=Math.max(1,v.length-1);
+ const width=fill?240:accent?180:120,end=Math.max(1,length-1);
  let d='',pen=false,lo=-1,hi=-1,column=-1,last=-1;
+ // An isolated print used to leave an invisible SVG move. Draw a dot,
+ // without bridging either gap or extending a price to a later time.
+ let isolated='',first=-1;
+ function finish(){
+   if(first>=0&&first===last){
+     const x=100*last/end,y=max===min?20:37-34*(v[last]-min)/(max-min);
+     isolated+='<circle cx="'+x+'" cy="'+y+'" r="1.65" fill="'+c+'"/>'
+   }
+   first=-1;pen=false
+ }
  function point(i){
    if(i<=last)return;
+   if(!pen)first=i;
    const x=Math.round(10000*i/end)/100,y=max===min?20:Math.round(3700-3400*(v[i]-min)/(max-min))/100;
    d+=(pen?'L':'M')+x+' '+y;pen=true;last=i
  }
@@ -23755,11 +24034,11 @@ function spark(v,c,fill,key,accent=false){
    if(lo<0)return;
    point(Math.min(lo,hi));point(Math.max(lo,hi));point(i);lo=hi=-1
  }
- for(let i=0;i<v.length;i++){
+ for(let i=0;i<length;i++){
    if(Number.isNaN(v[i])){flush(i-1);continue}
-   if(!num(v[i])){flush(i-1);pen=false;continue}
+   if(!num(v[i])){flush(i-1);if(pen)finish();continue}
    if(pen&&i<end&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
-   const col=Math.floor(width*i/v.length);
+   const col=Math.floor(width*i/length);
    if(lo<0||column!==col&&v[i]!==v[i-1]){
      flush(i-1);point(i);lo=hi=i;column=col
    }else{
@@ -23767,14 +24046,14 @@ function spark(v,c,fill,key,accent=false){
      if(v[i]>v[hi])hi=i
    }
  }
- flush(v.length-1);
+ flush(length-1);finish();
  const base=accent&&min<0&&max>0?37-34*(-min)/(max-min):null;
  const guide=base==null?'':'<line x1="0" x2="100" y1="'+base+'" y2="'+base+'" stroke="#688094" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>';
- const endY=max===min?20:37-34*(v[end]-min)/(max-min);
- const marker=accent&&num(v[end])?'<circle cx="100" cy="'+endY+'" r="1.9" fill="'+c+'"/>':'';
+ const endY=length<2||max===min?20:37-34*(v[end]-min)/(max-min);
+ const marker=accent&&length>1&&num(v[end])?'<circle cx="100" cy="'+endY+'" r="1.9" fill="'+c+'"/>':'';
  return '<svg aria-hidden="true" class="'+(fill?'spark':'')+'" viewBox="0 0 100 40" preserveAspectRatio="none">'+guide+
-  (fill&&count===v.length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
-  '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(accent?1.9:fill?1.5:1.15)+'"/>'+marker+'</svg>'
+  (fill&&count===length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
+  '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(accent?1.9:fill?1.5:1.15)+'"/>'+isolated+marker+'</svg>'
 }
 let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort,desc,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
 function resetTableSort(){
@@ -24085,7 +24364,7 @@ function miniature(values,rows,color,fill=false,key=null,accent=false){
  const last=miniatureCache.get(values);
  if(last&&last.at===top&&last.color===color&&last.key===key&&last.accent===accent&&last.fill===fill)return last.svg;
  const path=reviewMode?Trend.trace(values,rows,timeline,top):values;
- const svg=spark(path.slice(0,top+1),color,fill,key,accent);
+ const svg=spark(path,color,fill,key,accent,Math.min(path.length,top+1));
  miniatureCache.set(values,{at:top,color,fill,key,accent,svg});
  return svg
 }
@@ -24202,7 +24481,7 @@ function render(){
  const mark=focus?focus.name+' '+pct(focus.v[top]):'';
  const caption=theme+(mark?'　·　'+mark:'');
  if($('traceCaption').textContent!==caption)$('traceCaption').textContent=caption;
- $('graph').setAttribute('aria-label',caption+'。左右键预览，回车定位回放，Esc 关闭预览');
+ $('graph').setAttribute('aria-label',caption+'。左右键逐格，Page Up 和 Page Down 前后五分钟，Home 和 End 查看窗口两端，回车定位回放，Esc 关闭预览');
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
  const stamp=deskStamp(top);$('track').setAttribute('aria-valuetext',stamp);$('moment').textContent=stamp;
  buttons('granularity','step',timeline.step);
@@ -24280,7 +24559,7 @@ function identityCells(r){
  const role=r.rankLabel||'待标注',level=/龙头|总龙|补涨龙/.test(role)?'leader':/核心|前排|中军/.test(role)?'key':/容量/.test(role)?'volume':'other';
  const rank=reviewMode?'<td class="rankCell" title="'+esc(r.detail||role)+'"><span class="stockRank '+level+'">'+esc(role)+'</span>'+
    (r.planNote&&role!==r.planNote?'<small>'+esc(r.planNote)+'</small>':'')+'</td>':'';
- return '<td><div class="stock-id"><button><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+rank+
+ return '<td><div class="stock-id"><button aria-pressed="'+(pin===r.code)+'" title="高亮 '+esc(r.name)+' 分时"><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+rank+
   '<td class="height-cell">'+badge+'</td><td class="attr-cell"><div class="attr-list">'+labels+'</div></td>'+
   '<td class="status-cell">'+(r.status==='—'?'—':'<span class="badge '+r.badge+'">'+r.status+'</span>')+'</td>'
 }
@@ -24327,6 +24606,10 @@ function compareRows(a,b){
 // seal expiry timer invalidates this snapshot via invalidatePane('tb').
 function paintRows(rows,width){
  const el=$('tb'),prev=painted.get('tb');
+ const active=document.activeElement;
+ const focused=el.contains(active)&&active.closest('tr[data-code]')?.dataset.code;
+ const control=focused&&(active.hasAttribute('data-trend')?'[data-trend]':
+   active.hasAttribute('data-seal')?'[data-seal]':'.stock-id button');
  const markup=r=>'<tr data-code="'+r.code+'" class="'+r.cls+'" title="'+esc(r.title)+'">'+
    r.identity+r.cells.join('')+'</tr>';
  const stable=rows.length&&prev?.el===el&&prev.width===width&&prev.rows.length===rows.length&&
@@ -24343,6 +24626,15 @@ function paintRows(rows,width){
      const offset=width-r.cells.length;
      for(let k=0;k<r.cells.length;k++)if(before.cells[k]!==r.cells[k])row.cells[offset+k].outerHTML=r.cells[k]
    })
+ }
+ // Live re-sorts and replaced cells must not redirect a keyboard press
+ // to a different stock. Never steal focus from a dialog or a new tab.
+ if(focused&&!active.isConnected){
+   const idx=rows.findIndex(row=>row.code===focused);
+   if(idx>=0){
+     const tr=el.rows[idx];
+     (tr.querySelector(control)||tr.querySelector('.stock-id button'))?.focus({preventScroll:true})
+   }
  }
  painted.set('tb',{el,width,rows})
 }
@@ -24686,7 +24978,13 @@ document.addEventListener('click',e=>{
  }
  if(d.tab!=null){tab=+d.tab;pin='';resetTableSort();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
- if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
+ if(d.sort){
+   const focused=document.activeElement===el;
+   desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;
+   document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));
+   if(focused)$('th').querySelector('[data-sort="'+sort+'"]')?.focus({preventScroll:true});
+   return
+ }
  if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)revealTrace();return}
  if(d.event!=null){
    const r=allEvents[allEvents.length-1-Number(d.event)],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');

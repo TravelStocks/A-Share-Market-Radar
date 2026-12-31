@@ -52,18 +52,22 @@ const Guard=(()=>{
    const {code}=plan,row=market.byCode.get(code),states=[],line=s.lines[code]||{};
    const track=Cycle.tracker(row,market,s);
    const board=new Map();
-   for(const e of market.events)if(e.c===code&&e.type==='board'){
+   for(const e of market.events)if(e.c===code&&e.type==='board'&&Cycle.trading(Three.toSec(e.time))){
      if(!board.has(e.i))board.set(e.i,[]);
      board.get(e.i).push(e)
    }
    const end=Three.toSec(market.latest);
    const observations=row.raw.filter(q=>q.price>0&&row.base>0)
-     .map(q=>({at:Three.toSec(q.time),price:q.price,tick:q.source!=='分钟价'&&q.source!=='盘中采样'}))
+     .map(q=>({at:q.sec??Three.toSec(q.time),price:q.price,tick:q.source!=='分钟价'&&q.source!=='盘中采样'}))
+     .filter(q=>Cycle.trading(q.at))
      .sort((a,b)=>a.at-b.at);
    let deep=false,deepAt='',point=0,broken=false,previous=new Map(),lastQuote='';
    for(let i=0;i<=market.end;i++){
      const time=Math.min(Three.at(i),end),stamp=Three.hms(time),floor=track(i,time);
-     const price=row.v[i],quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
+     // An invalid lunch print maps to the 13:00 cell. It cannot establish
+     // an afternoon quote or clear an outstanding warning.
+     const at=row.bucket[i],price=Cycle.trading(at)&&at<=time&&(i<=Three.mid||at>=46800)?row.v[i]:null;
+     const quoted=Three.num(price)&&(row.quality[i]===2||row.history&&row.quality[i]===4);
      // Replay all observed seconds, including a dip hidden by the cell's
      // closing price. Minute fills may expose a loss but cannot clear it.
      while(point<observations.length&&observations[point].at<=time){
@@ -110,12 +114,13 @@ const Guard=(()=>{
        if(a){
          const missing=a.checks.filter(c=>!c.known).map(c=>c.name);
          if(missing.length)checks.push(area+' · 核心报价待核（'+missing.join('、')+'）');
-         if(time>=Cycle.cutoff&&!a.firsts.length&&!a.ready)checks.push(area+' · 后排首板待核')
+         if(time>=Cycle.cutoff&&!a.firsts.length&&!a.outside?.length&&!a.ready)checks.push(area+' · 后排首板待核')
          if(a.retreat)add('retreat/'+area,3,'集体退潮',a.retreat.reason,area,a.retreat.unknown,a.retreat.since)
        }
        if(!a?.level)continue;
        const unknown=a.absent&&!a.ready||a.checks.some(c=>c.risk&&!c.known);
-       add('cycle/'+area+'/'+a.level,a.level===2?5:2,a.rule,a.reason,area,unknown,a.riskStart?.time)
+       const start=a.riskStart?.time;
+       add('cycle/'+area+'/'+a.level+'/'+(start||''),a.level===2?5:2,a.rule,a.reason,area,unknown,start)
      }
      if(deep)add('deep',2,'深水','日内涨跌幅曾达 −5%，秒级报价回升至 −4.5% 以上解除',null,!quoted,deepAt);
      if(broken)add('broken',1,'炸板未回封','触及涨停后开板，等待回封',null,!quoted,breakAt);

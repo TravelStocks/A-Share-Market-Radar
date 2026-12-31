@@ -68,7 +68,10 @@ const Relay=(()=>{
        const cur=sample(row,i,0,now);
        if(!cur||cur.t!==now||row.history&&row.bucket[i]!==now&&
          !row.extra?.get(i)?.points.some(([t])=>t===now))continue;
-       const base=sample(row,i-5,3),prev=sample(row,i-1,3);
+       const base=sample(row,i-5,3);
+       // Use the preceding real second in this cell when available.
+       const before=row.extra?.get(i)?.points.findLast(([t])=>t<now);
+       const prev=before?{t:before[0],p:before[1]}:sample(row,i-1,3);
        if(!cur||!base||!prev||cur.t-base.t<12||cur.t-base.t>18||cur.t-prev.t>6)continue;
        const rate=Three.pct(cur.p,base.p),dir=Math.sign(rate),size=Math.abs(rate);
        if(size<threshold*.6)armed.delete(row.code);
@@ -156,7 +159,14 @@ const Relay=(()=>{
    }
    const slot=i=>i===end?market.end:Three.index(clock.times[i]);
    const state=(title,i)=>groups.get(title)?.states[slot(i)];
-   const quoted=(title,i)=>groups.get(title).cores.filter(r=>sample(r,slot(i),3)).length;
+   // Count the same live evidence used for a spread. The extra slack
+   // allowed when looking up a comparison baseline is not freshness.
+   function quoted(title,i){
+     const k=slot(i),now=i===end?Three.toSec(market.latest):Three.at(k);
+     let n=0;
+     for(const row of groups.get(title).cores)if(Three.observedAt(row,k,now))n++;
+     return n
+   }
    return {groups,events,state,quoted}
  }
  return {compile,scan,isCore,threshold,follow,windowSec,gaveBack,moments,quorum}

@@ -3,11 +3,11 @@ const HotRisk=(()=>{
  const num=Number.isFinite,epsilon=1e-9;
  // A carried chart value is usable for at most two live polls. Complete
  // historical change tapes (quality 4) intentionally hold a settled price.
- function stale(row,i,clock,captured=0){
+ function stale(row,i,clock,captured=0,asof=clock.at(i)){
    const quality=row?.quality?.[i];
    if(!quality||quality===4)return false;
    const at=row.bucket?.[i];
-   return at<captured||quality===3&&!(clock.at(i)-at<=6)
+   return at<captured||quality===3&&!(asof-at<=6)
  }
  function compile(market,clock,stocks,asof='',auctionStamp){
   const captured=asof?clock.toSec(asof):0;
@@ -37,6 +37,8 @@ const HotRisk=(()=>{
   for(let i=0;i<=market.end;i++){
    // The group cannot have signalled before its constituents were known.
    if(asof&&clock.seconds(stamp(i))<asof)continue;
+   // An open chart cell has not yet reached its closing second.
+   const now=i===market.end&&market.latest?clock.toSec(market.latest):clock.at(i);
    const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],unverified:[],collective:null};
    const at=bySlot.get(i),board=at?new Map():null;
    // Preserve verified seal/open/reseal changes even within one chart bucket.
@@ -56,7 +58,7 @@ const HotRisk=(()=>{
    let sum=0,count=0,changeSum=0,changes=0,falling=0,missingDeep=0,missingFloors=0;
    let absentDown=0,absentFall=0,absentLoss=0,absentDelta=0;
    for(const {s,r,m,down} of members){
-    const expired=stale(r,i,clock,captured),v=expired?null:r?.v[i];
+    const expired=stale(r,i,clock,captured,now),v=expired?null:r?.v[i];
     let floor=null;
     if(down&&down.first<=i){
      if(i===market.end&&down.unknown)floor=null;

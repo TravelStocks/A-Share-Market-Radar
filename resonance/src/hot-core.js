@@ -85,12 +85,21 @@ const HotCore=(()=>{
    // state can be sealed both before and after a genuine open / reseal.
    // Before the open, 09:30 is only the chart's placeholder.
    const through=now.time<'09:30:00'?now.time:[market.latest,s.asof||'',continuing&&last.through||''].sort().pop();
-   previous={day:s.day,step:timeline.step,i:max,state:current,through};
+   // Events are ordered by slot. Keep only the open cell's seal keys.
+   const seals=new Set();
+   for(let k=records.events.length-1;k>=0&&records.events[k].i===max;k--){
+     const e=records.events[k];
+     if(e.kind==='跌停'||e.kind==='再跌停')seals.add(e.c+'/'+e.kind+'/'+e.time)
+   }
+   previous={day:s.day,step:timeline.step,i:max,state:current,through,seals};
    if(!continuing)return [];
    return records.events.filter(e=>{
      if(e.i<last.i||e.i<max-1)return false;
      if(e.timedFloor&&e.kind==='再跌停'&&last.through)return e.time>last.through&&e.time<=through;
      if(e.i>last.i)return true;
+     // An intrabucket release removes the seal from the current state,
+     // not from the events already processed (including pool-only hits).
+     if((e.kind==='跌停'||e.kind==='再跌停')&&last.seals?.has(e.c+'/'+e.kind+'/'+e.time))return false;
      if(!e.c)return !last.state.collective;
      return !(e.kind==='深水'?last.state.deep:last.state.floors).includes(e.c)
    }).map(e=>({...e,time:e.time===times[max]?(max===0&&now.time<'09:30:00'?now.time:timeLabel(max)):e.time}))
@@ -132,8 +141,9 @@ const HotCore=(()=>{
      state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
    ].filter(Boolean).join(' · ');
    const captured=snapshot?Three.toSec(snapshot.asof):0;
+   const asof=market&&top===market.end?Three.toSec(market.latest):timeline.at(top);
    set('hotStocks',stocks.map(r=>{
-     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline,captured);
+     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline,captured,asof);
      const value=expired?null:series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
      return '<button data-hot-stock="'+r.code+'" aria-pressed="'+(pin===r.code)+'" class="'+(floor?'floor':deep?'deep':'')+'" title="'+esc(r.name)+' '+r.code+' · 点击叠加分时">'+
        '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong><small>'+r.code+'</small>'+

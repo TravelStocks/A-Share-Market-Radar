@@ -8,7 +8,7 @@ const Velocity=(()=>{
  // Only keep one generation. Verify the entire normalized input prefix
  // (including intra-cell observations) before continuing its two cursors.
  let previous=new Map();
- function scan(row,line,clock,end,latest,first=0,archive,memo){
+ function scan(row,line,clock,end,latest,first=0,archive,memo,listedAt=Infinity){
    let rates=[],events=[],samples=[],cursor={10:0,60:0};
    let lastTime=-Infinity,lastDirection=0,armed=true;
    const cutoff=Ten.toSec(latest);
@@ -47,7 +47,9 @@ const Velocity=(()=>{
      samples.push({t,price,slot});
      const i=grid===clock?slot:Math.min(end,clock.index(Ten.hms(t),true));
      rates[i]={fast,minute,t};
-     if(i<first)return;
+     // Pre-capture quotes can be a reference, but an ineligible event
+     // must not arm the cooldown of a later popularity-list warning.
+     if(i<first&&t<listedAt)return;
      const move=qualifies(fast,short)?fast:qualifies(minute,long)?minute:null;
      if(!move){
        if((fast||minute)&&(!fast||Math.abs(fast.rate)<short*.65)&&(!minute||Math.abs(minute.rate)<long*.65))armed=true;
@@ -107,40 +109,39 @@ const Velocity=(()=>{
      const frames=grid===Three?line.frames3:line.frames,delays=grid===Three?line.delays3:line.delays;
      if(memo&&grid===Three&&clock===grid){
        const old=previous.get(line);
-       if(old&&old.code===row.code&&old.name===row.name&&old.base===row.base&&old.first===first)prior=old
+       if(old&&old.code===row.code&&old.name===row.name&&old.base===row.base&&
+         old.first===first&&old.listedAt===listedAt)prior=old
      }
      const perMinute=60/grid.step;
      // Do not infer an order for conflicting prices in one second.
      const extra=new Map();
-     for(const rows of [line.recentEdges,line.extra3])if(rows)for(const [time,value] of rows){
-       const t=Ten.toSec(time);
-       if(t>cutoff||t<34200||t>41400&&t<46800||t>54000||!(value>0))continue;
-       const slot=grid.index(time,true);
+     function retain(slot,t,value){
        if(!extra.has(slot))extra.set(slot,new Map());
        const cell=extra.get(slot);
        cell.set(t,cell.has(t)&&cell.get(t)!==value?null:value)
      }
+     for(const rows of [line.recentEdges,line.extra3])if(rows)for(const [time,value] of rows){
+       const t=Ten.toSec(time);
+       if(t>cutoff||t<34200||t>41400&&t<46800||t>54000||!(value>0))continue;
+       retain(grid.index(time,true),t,value)
+     }
      // A browser upgrade can leave both kinds of samples in one session.
      // Rebucket the legacy quotes by their true seconds, never by array index.
-     const legacy=[];
      if(grid===Three&&line.frames)line.frames.forEach((price,j)=>{
        if(!(price>0))return;
        const t=Ten.at(j)-(line.delays?.[j]||0);
-       if(t<=cutoff)legacy[Three.index(Ten.hms(t),true)]={t,price}
+       if(t>=34200&&t<=cutoff&&(t<=41400||t>=46800))retain(Three.index(Ten.hms(t),true),t,price)
      });
+     if(tick>=34200&&tick<=cutoff&&(tick<=41400||tick>=46800)&&line.tick.price>0)
+       retain(grid.index(line.tick.time,true),tick,line.tick.price);
      for(let i=0,n=grid.index(latest,true);i<=n;i++){
        const close=grid.at(i),offset=i<=grid.mid?i:i-grid.mid-1;
        let t=close,price=frames?.[i];
        if(price>0)t-=delays?.[i]||0;
-       const old=legacy[i];
-       if(old&&(!price||old.t>t)){t=old.t;price=old.price}
        const cell=extra.get(i);
        if(!price&&!cell&&offset%perMinute===0)price=line.p?.[(i<=grid.mid?0:121)+offset/perMinute];
-       if(tick>close-grid.step&&tick<=close&&tick<=cutoff&&tick>=34200&&(!price||tick>=t)){
-         t=tick;price=line.tick.price
-       }
        if(cell){
-         if(price>0)cell.set(t,cell.has(t)&&cell.get(t)!==price?null:price);
+         if(price>0)retain(i,t,price);
          for(const [at,v] of [...cell].sort(([a],[b])=>a-b))if(v>0)observe(at,v,grid,i)
        }else if(price>0)observe(t,price,grid,i)
      }
@@ -150,7 +151,7 @@ const Velocity=(()=>{
      if(cutoff>=54000&&line.p?.[241]>0&&samples[samples.length-1]?.t!==54000)
        observe(54000,line.p[241],grid,grid.last);
      if(memo&&grid===Three&&clock===grid&&samples.length)
-       memo.set(line,{code:row.code,name:row.name,base:row.base,first,samples,rates,events,cursor,armed,lastTime,lastDirection})
+       memo.set(line,{code:row.code,name:row.name,base:row.base,first,listedAt,samples,rates,events,cursor,armed,lastTime,lastDirection})
    }
    return {rates,events}
  }
@@ -178,7 +179,9 @@ const Velocity=(()=>{
        if(tape[0][0]>34200&&(line.open||line.p?.[0]))tape.unshift([34200,line.open||line.p[0]]);
        if(line.p?.[241]>0&&tape.at(-1)[0]<54000)tape.push([54000,line.p[241]])
      }
-     const result=scan(row,line,clock,market.end,latest,meta.hot||meta.planLabel?0:first,tape,memo);
+     const listedAt=meta.hot?(captured?clock.toSec(captured):0):Infinity;
+     const start=meta.planLabel?0:first??(meta.hot?Infinity:0);
+     const result=scan(row,line,clock,market.end,latest,start,tape,memo,listedAt);
      rates.set(code,result.rates);
      for(const e of result.events){
        const inTheme=first!=null&&e.i>=first;

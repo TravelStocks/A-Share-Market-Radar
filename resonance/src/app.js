@@ -97,17 +97,31 @@ function themeCurve(stat,rows){
    return stat.n[i]>=min?value:null
  })
 }
-function spark(v,c,fill,key,accent=false){
+function spark(v,c,fill,key,accent=false,length=v.length){
  // Rendering thousands of SVG vertices per 100px row can block the
  // next poll. Keep both extremes in time order in each column and both
  // ends of each uninterrupted segment. Never bridge a missing sample.
  let min=Infinity,max=-Infinity,count=0;
- for(const value of v)if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
+ for(let i=0;i<length;i++){
+   const value=v[i];
+   if(num(value)){min=Math.min(min,value);max=Math.max(max,value);count++}
+ }
  if(!count)return '';
- const width=fill?240:accent?180:120,end=Math.max(1,v.length-1);
+ const width=fill?240:accent?180:120,end=Math.max(1,length-1);
  let d='',pen=false,lo=-1,hi=-1,column=-1,last=-1;
+ // An isolated print used to leave an invisible SVG move. Draw a dot,
+ // without bridging either gap or extending a price to a later time.
+ let isolated='',first=-1;
+ function finish(){
+   if(first>=0&&first===last){
+     const x=100*last/end,y=max===min?20:37-34*(v[last]-min)/(max-min);
+     isolated+='<circle cx="'+x+'" cy="'+y+'" r="1.65" fill="'+c+'"/>'
+   }
+   first=-1;pen=false
+ }
  function point(i){
    if(i<=last)return;
+   if(!pen)first=i;
    const x=Math.round(10000*i/end)/100,y=max===min?20:Math.round(3700-3400*(v[i]-min)/(max-min))/100;
    d+=(pen?'L':'M')+x+' '+y;pen=true;last=i
  }
@@ -115,11 +129,11 @@ function spark(v,c,fill,key,accent=false){
    if(lo<0)return;
    point(Math.min(lo,hi));point(Math.max(lo,hi));point(i);lo=hi=-1
  }
- for(let i=0;i<v.length;i++){
+ for(let i=0;i<length;i++){
    if(Number.isNaN(v[i])){flush(i-1);continue}
-   if(!num(v[i])){flush(i-1);pen=false;continue}
+   if(!num(v[i])){flush(i-1);if(pen)finish();continue}
    if(pen&&i<end&&v[i]===v[i-1]&&v[i]===v[i+1])continue;
-   const col=Math.floor(width*i/v.length);
+   const col=Math.floor(width*i/length);
    if(lo<0||column!==col&&v[i]!==v[i-1]){
      flush(i-1);point(i);lo=hi=i;column=col
    }else{
@@ -127,14 +141,14 @@ function spark(v,c,fill,key,accent=false){
      if(v[i]>v[hi])hi=i
    }
  }
- flush(v.length-1);
+ flush(length-1);finish();
  const base=accent&&min<0&&max>0?37-34*(-min)/(max-min):null;
  const guide=base==null?'':'<line x1="0" x2="100" y1="'+base+'" y2="'+base+'" stroke="#688094" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>';
- const endY=max===min?20:37-34*(v[end]-min)/(max-min);
- const marker=accent&&num(v[end])?'<circle cx="100" cy="'+endY+'" r="1.9" fill="'+c+'"/>':'';
+ const endY=length<2||max===min?20:37-34*(v[end]-min)/(max-min);
+ const marker=accent&&length>1&&num(v[end])?'<circle cx="100" cy="'+endY+'" r="1.9" fill="'+c+'"/>':'';
  return '<svg aria-hidden="true" class="'+(fill?'spark':'')+'" viewBox="0 0 100 40" preserveAspectRatio="none">'+guide+
-  (fill&&count===v.length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
-  '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(accent?1.9:fill?1.5:1.15)+'"/>'+marker+'</svg>'
+  (fill&&count===length&&count>1?'<defs><linearGradient id="s'+key+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".23"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L100 40 L0 40Z" fill="url(#s'+key+')"/>':'')+
+  '<path d="'+d+'" fill="none" stroke="'+c+'" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-width="'+(accent?1.9:fill?1.5:1.15)+'"/>'+isolated+marker+'</svg>'
 }
 let s,compiled,lastDay='',info={},max=timeline.last,seek=null,top=timeline.last,theme='机器人',order=0,mode=1,tab=ALL,scope=3,st=false,primary=false,on=[true,true,true],pin='',query='',sort,desc,auto=0,speed=5,cache,tableRows=[],allEvents=[],noticeId;
 function resetTableSort(){
@@ -445,7 +459,7 @@ function miniature(values,rows,color,fill=false,key=null,accent=false){
  const last=miniatureCache.get(values);
  if(last&&last.at===top&&last.color===color&&last.key===key&&last.accent===accent&&last.fill===fill)return last.svg;
  const path=reviewMode?Trend.trace(values,rows,timeline,top):values;
- const svg=spark(path.slice(0,top+1),color,fill,key,accent);
+ const svg=spark(path,color,fill,key,accent,Math.min(path.length,top+1));
  miniatureCache.set(values,{at:top,color,fill,key,accent,svg});
  return svg
 }
@@ -562,7 +576,7 @@ function render(){
  const mark=focus?focus.name+' '+pct(focus.v[top]):'';
  const caption=theme+(mark?'　·　'+mark:'');
  if($('traceCaption').textContent!==caption)$('traceCaption').textContent=caption;
- $('graph').setAttribute('aria-label',caption+'。左右键预览，回车定位回放，Esc 关闭预览');
+ $('graph').setAttribute('aria-label',caption+'。左右键逐格，Page Up 和 Page Down 前后五分钟，Home 和 End 查看窗口两端，回车定位回放，Esc 关闭预览');
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
  const stamp=deskStamp(top);$('track').setAttribute('aria-valuetext',stamp);$('moment').textContent=stamp;
  buttons('granularity','step',timeline.step);
@@ -640,7 +654,7 @@ function identityCells(r){
  const role=r.rankLabel||'待标注',level=/龙头|总龙|补涨龙/.test(role)?'leader':/核心|前排|中军/.test(role)?'key':/容量/.test(role)?'volume':'other';
  const rank=reviewMode?'<td class="rankCell" title="'+esc(r.detail||role)+'"><span class="stockRank '+level+'">'+esc(role)+'</span>'+
    (r.planNote&&role!==r.planNote?'<small>'+esc(r.planNote)+'</small>':'')+'</td>':'';
- return '<td><div class="stock-id"><button><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+rank+
+ return '<td><div class="stock-id"><button aria-pressed="'+(pin===r.code)+'" title="高亮 '+esc(r.name)+' 分时"><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+'</button><small>'+r.code+'</small></div></td>'+rank+
   '<td class="height-cell">'+badge+'</td><td class="attr-cell"><div class="attr-list">'+labels+'</div></td>'+
   '<td class="status-cell">'+(r.status==='—'?'—':'<span class="badge '+r.badge+'">'+r.status+'</span>')+'</td>'
 }
@@ -687,6 +701,10 @@ function compareRows(a,b){
 // seal expiry timer invalidates this snapshot via invalidatePane('tb').
 function paintRows(rows,width){
  const el=$('tb'),prev=painted.get('tb');
+ const active=document.activeElement;
+ const focused=el.contains(active)&&active.closest('tr[data-code]')?.dataset.code;
+ const control=focused&&(active.hasAttribute('data-trend')?'[data-trend]':
+   active.hasAttribute('data-seal')?'[data-seal]':'.stock-id button');
  const markup=r=>'<tr data-code="'+r.code+'" class="'+r.cls+'" title="'+esc(r.title)+'">'+
    r.identity+r.cells.join('')+'</tr>';
  const stable=rows.length&&prev?.el===el&&prev.width===width&&prev.rows.length===rows.length&&
@@ -703,6 +721,15 @@ function paintRows(rows,width){
      const offset=width-r.cells.length;
      for(let k=0;k<r.cells.length;k++)if(before.cells[k]!==r.cells[k])row.cells[offset+k].outerHTML=r.cells[k]
    })
+ }
+ // Live re-sorts and replaced cells must not redirect a keyboard press
+ // to a different stock. Never steal focus from a dialog or a new tab.
+ if(focused&&!active.isConnected){
+   const idx=rows.findIndex(row=>row.code===focused);
+   if(idx>=0){
+     const tr=el.rows[idx];
+     (tr.querySelector(control)||tr.querySelector('.stock-id button'))?.focus({preventScroll:true})
+   }
  }
  painted.set('tb',{el,width,rows})
 }
@@ -1046,7 +1073,13 @@ document.addEventListener('click',e=>{
  }
  if(d.tab!=null){tab=+d.tab;pin='';resetTableSort();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
- if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
+ if(d.sort){
+   const focused=document.activeElement===el;
+   desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;
+   document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));
+   if(focused)$('th').querySelector('[data-sort="'+sort+'"]')?.focus({preventScroll:true});
+   return
+ }
  if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)revealTrace();return}
  if(d.event!=null){
    const r=allEvents[allEvents.length-1-Number(d.event)],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');

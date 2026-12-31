@@ -106,19 +106,27 @@ function startHistory(){
  async function catalog(){
    const ticket=++listing;
    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
-   const [cloud,local]=await Promise.all([get('index.json',ctrl.signal).catch(()=>null),localArchive.list()]);
+   // Show each source as soon as it is readable. A delayed cloud
+   // catalog must not block local replay, or vice versa.
+   function publish(rows,local){
+     if(ticket!==listing)return;
+     entries=entries.filter(e=>(e.source==='local')!==local).concat(rows);
+     entries.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.source==='local')-Number(b.source==='local'));
+     draw()
+   }
+   localArchive.list().then(local=>publish(local.filter(e=>validDay(e.day))
+     .map(e=>({...e,source:'local'})),true));
+   const cloud=await get('index.json',ctrl.signal).catch(()=>null);
    clearTimeout(timeout);
    if(ticket!==listing)return;
-   entries=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
+   const rows=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
      .map(e=>({...e,source:'cloud'})):[];
-   if(!entries.length){
+   if(!rows.length){
      const total=Object.keys(BUNDLED.lines).length;
-     entries.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
+     rows.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
      if(!loading)status.textContent='云端目录暂不可用，可查看内置档案和本机记录。'
    }else if(!loading&&status.textContent==='读取交易日…')status.textContent='';
-   entries.push(...local.filter(e=>validDay(e.day)).map(e=>({...e,source:'local'})));
-   entries.sort((a,b)=>b.day.localeCompare(a.day));
-   draw()
+   publish(rows,false)
  }
  function cancel(){
    ++request;controller?.abort();loading=false;navigation()

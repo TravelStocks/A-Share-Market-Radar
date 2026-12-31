@@ -30,6 +30,9 @@ const open=Trend.bars(trade,Three.toSec('09:36:02'));
 assert.deepEqual(open[0],{open:10,high:11,low:9,close:9,end:34500});
 assert.deepEqual(open[1],{open:10.5,high:10.5,low:10.5,close:10.5,end:34562});
 assert(!open[2]);
+const scrambled=row([['09:35',9],['09:30',10],['09:32',13],['09:35',8],['09:30',11],
+  ['09:35:01',500],['09:34',Infinity],['09:30',0]]);
+assert.deepEqual(Trend.bars(scrambled,34500)[0],{open:10,high:13,low:8,close:8,end:34500});
 const full=Trend.bars(trade,54000);
 assert.equal(full.length,48);assert(!full[2]);assert.equal(full[1].high,12);
 assert.equal(full[23].close,10.2);assert.equal(full[24].open,9.9);assert.equal(full[47].close,11);

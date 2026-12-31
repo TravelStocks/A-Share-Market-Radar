@@ -7,6 +7,13 @@ function graphView(goto){
   if(canvas.width!==a||canvas.height!==b){canvas.width=a;canvas.height=b}
   const c=canvas.getContext('2d');c.setTransform(px,0,0,px,0,0);c.clearRect(0,0,w,h);return c
  }
+ // Set canvas fonts outside the document's layout tree. This avoids
+ // forcing layout of the entire desk half-way through every quote update.
+ let buffer=null;
+ if(typeof OffscreenCanvas==='function'){
+   const surface=new OffscreenCanvas(1,1);
+   if(surface.getContext('2d'))buffer=surface
+ }
  const mono='"Cascadia Mono",Consolas,monospace';
  function draw(data,resize=false){
   if(S&&(S.day!==data.day||S.step!==data.step||S.theme!==data.theme)){
@@ -19,7 +26,7 @@ function graphView(goto){
   if(!w||!h)return;
   const small=w<600;
   px=Math.min(window.devicePixelRatio||1,2.5);
-  const g=ctx(plot),n=S.end,{start,span}=S;
+  const g=ctx(buffer||plot),n=S.end,{start,span}=S;
   const caption=$('traceCaption'),showName=!!caption&&w<600&&h>=196;
   if(caption)caption.hidden=!showName;
   left=small?37:50;right=w-(small?48:67);bottom=h-78;zero=h-50;base=showName?38:14;
@@ -144,7 +151,7 @@ function graphView(goto){
   }
   for(const e of S.signals){
     if(e.i>n||e.i<start)continue;
-    const j=signalLayer(e),a=S.stats[j].avg[e.i];
+    const j=signalLayer(e),st=S.stats[j],a=(st.curve||st.avg)[e.i];
     if(!S.on[j]||!num(a))continue;
     const x=X(e.i),y=Y(a),up=!signalStyle(e.kind).risk,dy=up?1:-1;
     if(e.type==='relay'&&!e.followers){
@@ -177,6 +184,10 @@ function graphView(goto){
   const clock=Model.clock();
   $('noChart').textContent=!historical&&seek==null&&s.day===clock.day&&clock.hm<'09:30'?
     '开盘前 · 等待 09:30 分时行情':'当前时点暂无可画分时，可切换题材、图层或时间';
+  if(buffer){
+    const screen=ctx(plot);
+    screen.setTransform(1,0,0,1,0,0);screen.drawImage(buffer,0,0)
+  }
   inspect(hover,hoverY)
  }
  function inspect(i,y){
@@ -208,11 +219,15 @@ function graphView(goto){
     mark(value,tones[j]);html+='<div style="color:'+tones[j]+'"><span>'+(globalPool(j)?(j===1?'全市昨封':'全市跌停'):names[j])+' · '+s.n[i]+'</span><b class="num">'+(s.curve&&!num(value)&&s.n[i]?'样本不足':pct(value))+'</b></div>'
   });
   const rank=r=>r.code===S.pin?0:r.compared?1:2;
-  const stocks=S.lines.filter(r=>num(r.v[i])).sort((a,b)=>rank(a)-rank(b)||Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y));
+  // Keep a highlighted security in the readout even on a real gap.
+  // Its missing price must not be replaced by a neighbour's quote.
+  const stocks=S.lines.filter(r=>r.code===S.pin||num(r.v[i])).sort((a,b)=>rank(a)-rank(b)||Math.abs(Y(a.v[i])-y)-Math.abs(Y(b.v[i])-y));
   stocks.slice(0,w<550?4:6).forEach((r,k)=>{
-    if(!k||r.compared)mark(r.v[i],r.color);
+    const color=r.code===S.pin&&!r.compared?'#ffe293':r.color;
+    if(!k||r.compared)mark(r.v[i],color);
     const asof=timeline.step<60&&r.quality[i]===3?' · 沿用 '+timeline.hms(r.bucket[i]):'';
-    html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+r.color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+pct(r.v[i])+'</b></div>'
+    const value=num(r.v[i])?pct(r.v[i]):'缺报价';
+    html+='<div class="'+(!k?'sep':'')+'"><span><i class="dot" style="--tone:'+color+'"></i>'+esc(r.name)+asof+'</span><b class="num '+sign(r.v[i])+'">'+value+'</b></div>'
   });
   const {a,b,c}=(S.stats[3]||S.stats[0]).same[i];
   if(c)html+='<div class="sep">5 分钟 <span>'+a+' 涨 · '+b+' 跌 / '+c+'</span></div>';
@@ -251,7 +266,19 @@ function graphView(goto){
  el.addEventListener('keydown',e=>{
   if(!S||!w)return;
   cancelPointer();
-  if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
+  if(['ArrowRight','ArrowLeft','Home','End','PageUp','PageDown'].includes(e.key)){
+    e.preventDefault();
+    const from=hover<S.start?S.end:hover;
+    let i=from;
+    if(e.key==='Home')i=S.start;
+    else if(e.key==='End')i=S.end;
+    else if(e.key==='PageUp')i=timeline.back(from,5);
+    else if(e.key==='PageDown'){
+      i+=300/timeline.step;
+      if(from<=timeline.mid&&i>timeline.mid)i++
+    }else i+=e.key==='ArrowLeft'?-1:1;
+    inspect(Math.min(S.end,Math.max(S.start,i)),h/2)
+  }
   if(e.key==='Enter'&&hover>=0)locate(hover);
   if(e.key==='Escape'&&hover>=0){e.preventDefault();e.stopPropagation?.();inspect(-1,0)}
  });

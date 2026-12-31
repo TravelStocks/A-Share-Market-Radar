@@ -80,6 +80,32 @@ const BoardScope=(()=>{
    const core=new Set(checks.filter(c=>c.known&&c.sealed).map(c=>c.code));
    if(!core.size)return null;
    const sealed=rows.filter(r=>Three.recent(r,i,t)&&limits.get(r.code)>0&&Three.eq(r.p[i],limits.get(r.code)));
+   return describeSpread(sealed,core,i,t)
+ }
+ // Only inspect stocks that could form a pair. The model keeps all raw
+ // sources, including conflicting prices hidden by the cell's last print.
+ const disputedSeconds=new WeakMap();
+ function agreed(r,i,t){
+   if(!r.raw?.length)return true;
+   let disputed=disputedSeconds.get(r.raw);
+   if(!disputed){
+     disputed=new Set();
+     const seen=new Map();
+     for(const q of r.raw){
+       if(q.source==='分钟价'||q.source==='盘中采样')continue;
+       const at=q.sec??Three.toSec(q.time);
+       if(seen.has(at)&&!Three.eq(seen.get(at),q.price))disputed.add(at);
+       seen.set(at,q.price)
+     }
+     disputedSeconds.set(r.raw,disputed)
+   }
+   if(!disputed.size)return true;
+   const at=r.bucket[i]<=t?r.bucket[i]:r.extra?.get(i)?.points.findLast(([sec])=>sec<=t)?.[0]??r.bucket[i-1];
+   return !disputed.has(at)
+ }
+ function describeSpread(sealed,core,i,t){
+   if(sealed.length<2)return null;
+   sealed=sealed.filter(r=>agreed(r,i,t));
    if(sealed.length<2||!sealed.some(r=>core.has(r.code)))return null;
    const leaders=sealed.filter(r=>core.has(r.code));
    const others=sealed.filter(r=>!core.has(r.code));
@@ -87,7 +113,7 @@ const BoardScope=(()=>{
      others:others.map(r=>r.name),reason:'核心 '+leaders.map(r=>r.name).join('、')+' 跌停'+
        (others.length?' · 同跌停 '+others.map(r=>r.name).join('、'):' · 多核心同时封死')}
  }
- return {match,external,spread,resolve,search,combined}
+ return {match,external,spread,describeSpread,resolve,search,combined}
 })();
 // The 3-second clock remains the
 // source when the visible chart is coarser. No closing-board counts are used.
@@ -107,6 +133,7 @@ const Cycle=(()=>{
    const instant=q=>q.sec??seconds(q.time);
    const points=row.raw.slice().sort((a,b)=>instant(a)-instant(b));
    let h=0,p=0,since=null,last=null,touched=false,risk=false,repaired=false,prior=0,price=null;
+   let disputed=false,failedAt=null;
    function hit(){risk=touched=true;repaired=false;since=null}
    const outside=v=>limit>0&&row.base>0&&(v-limit)*100>=row.base-1e-7;
    return (i,t)=>{
@@ -123,6 +150,7 @@ const Cycle=(()=>{
        const q=points[p++],at=instant(q);
        if(!trading(at)||at<34200&&t>=34200&&q.price!==limit)continue;
        if(Three.eq(q.price,limit))hit();
+       if(!outside(q.price))failedAt=at;
        // Minute closes can invalidate a hold, but never fill a missed
        // second-level quote or establish 60 seconds of continuous repair.
        if(!row.history&&q.source==='分钟价'){
@@ -132,15 +160,18 @@ const Cycle=(()=>{
        // Never credit qualifying time before the last hit in this bucket.
        const start=hits[h-1]??(seenAt<=t?seenAt:0);
        if(!row.history&&last!=null&&at-last>5)since=null;
+       // Two sources can disagree within a second. Their insertion order
+       // cannot establish the last price or start a fresh recovery.
+       disputed=at===last&&(disputed||!Three.eq(q.price,price));
        last=at;price=q.price;
-       if(!risk||at<start||!outside(price))since=null;
+       if(!risk||at<start||disputed||failedAt===at)since=null;
        else since??=at
      }
      if(!row.history&&last!=null&&t-last>5)since=null;
      const observed=row.history?t:last;
      const elapsed=since==null?0:observed-since;
      if(risk&&elapsed>=hold){risk=false;repaired=true;since=null}
-     const known=price>0&&limit>0&&(row.history||last!=null&&t-last<=5);
+     const known=!disputed&&price>0&&limit>0&&(row.history||last!=null&&t-last<=5);
      return {name:row.name,code:row.code,risk,touched,repaired,known,above:known&&outside(price),
        sealed:known&&Three.eq(price,limit),elapsed:Math.max(0,elapsed),holding:since!=null}
    }
@@ -200,7 +231,7 @@ const Cycle=(()=>{
  }
  // A floor and three deep stocks must be observable at the same time.
  // Look between cell closes as well, without combining independent lows.
- function insideRetreat(rows,limits,i,t){
+ function insideRisks(rows,limits,floorPrices,i,t){
    const start=Three.at(i)-2;
    let instants;
    for(const r of rows){
@@ -209,12 +240,15 @@ const Cycle=(()=>{
      for(const [at] of r.extra?.get(i)?.points||[])if(at<t)(instants??=new Set()).add(at)
    }
    if(!instants)return;
+   let spread,retreat;
    for(const at of [...instants].sort((a,b)=>a-b)){
      let valid=0,red=0,lead;
-     const deep=[];
+     const deep=[],sealed=[];
      for(const r of rows){
        const q=Three.observedAt(r,i,at);
-       if(!q||!(r.base>0))continue;
+       if(!q)continue;
+       if(Three.eq(q.price,floorPrices.get(r.code)))sealed.push(r);
+       if(!(r.base>0))continue;
        valid++;
        if(q.price<r.base)red++;
        if(q.price<=.95*r.base+1e-8){
@@ -222,9 +256,17 @@ const Cycle=(()=>{
          if(Three.eq(q.price,limits.get(r.code)))lead??=r
        }
      }
-     if(lead&&deep.length>=3&&valid*3>=rows.length*2&&red*2>valid)
-       return {at,lead,deep,count:valid}
+     // A brief simultaneous seal is a historical event even when both
+     // stocks reopen before the cell ends. The panel still uses the close.
+     if(!spread&&sealed.length>=2){
+       const hit=BoardScope.describeSpread(sealed,limits,i,at);
+       if(hit)spread={at,hit}
+     }
+     if(!retreat&&lead&&deep.length>=3&&valid*3>=rows.length*2&&red*2>valid)
+       retreat={at,lead,deep,count:valid};
+     if(retreat&&spread)break
    }
+   return {retreat,spread}
  }
  function scan(title,rows,cores,market,s,options){
    const ids=new Set(cores.map(r=>r.code)),states=[],events=[];
@@ -260,6 +302,8 @@ const Cycle=(()=>{
      }
    }
    let outsideSeen=[],absent=false,firsts=[],lastKey='',wasRisk=false,wasReturn=false,wasRelay=false;
+   const coreStarts=new Map();
+   let absentStart=null;
    const end=seconds(market.latest);
    for(let i=0;i<=market.end;i++){
      const t=Math.min(end,Three.at(i)),checks=track.map(fn=>fn(i,t));
@@ -294,12 +338,23 @@ const Cycle=(()=>{
      const indirect=c=>indirectTouches.has(i+'/'+c.code)||s.lines[c.code]?.downSeenAt&&!firstTouch.has(i+'/'+c.code)&&
        seconds(s.lines[c.code].downSeenAt)<=t&&(!i||seconds(s.lines[c.code].downSeenAt)>Three.at(i-1))&&!c.sealed;
      const touchAt=c=>firstTouch.get(i+'/'+c.code)||(indirect(c)?s.lines[c.code].downSeenAt:stamp(t));
+     // Track each condition through a joint restriction. Releasing either
+     // one must not move the surviving warning to the release time.
+     if(!absent)absentStart=null;
+     else absentStart??={time:stamp(t)};
+     let floorStart=null;
+     for(const c of checks){
+       if(!c.risk){coreStarts.delete(c.code);continue}
+       if(!coreStarts.has(c.code))coreStarts.set(c.code,{time:touchAt(c),code:c.code,observedOnly:!!indirect(c)});
+       const start=coreStarts.get(c.code);
+       if(!floorStart||start.time<floorStart.time)floorStart=start
+     }
      if(!lock&&prior&&seconds(prior.time)<=t)lock=prior;
-     // A detail reply can precede the observation by one second within the
-     // same cell. Refine the evidence without relaxing the saved day lock.
-     if(lock===prior&&prior&&prior.observedOnly){
+     // A late detail can date a saved observation to an earlier cell.
+     // Keep the original stage even if the user has since changed it.
+     if((!lock||lock===prior)&&prior?.observedOnly){
        const at=firstTouch.get(i+'/'+prior.code);
-       if(at&&at<=prior.time&&!indirectTouches.has(i+'/'+prior.code)){
+       if(at&&seconds(at)<=t&&at<=prior.time&&!indirectTouches.has(i+'/'+prior.code)){
          lock={...prior,time:at,observedOnly:false};
          options?.remember?.(title,lock)
        }
@@ -315,8 +370,9 @@ const Cycle=(()=>{
      }
      const level=lock?2:Number(active.length>0)+Number(absent);
      const previousRetreat=retreat;
+     const earlier=active.length&&rows.length>=2?insideRisks(rows,limits,floorPrices,i,t):null;
      if(active.length||retreat){
-       const inside=active.length&&rows.length>=3&&insideRetreat(rows,limits,i,t);
+       const inside=earlier?.retreat;
        if(inside){
          const {lead,deep,count,at}=inside;
          const reason=lead.name+'跌停 · '+deep.length+'/'+count+' 只深水（'+deep.map(r=>r.name).join('、')+'）';
@@ -366,12 +422,14 @@ const Cycle=(()=>{
      const state={level,label,reason,rule,checks,absent,firsts,outside:outsideSeen,spread,quality,relay,returning,ready,covered,allKnown,lock,retreat,deepWatch};
      // Keep the trigger of a restriction separate from the chart cell.
      // Adding an affected stock later must not redate the restriction.
-     if(level)state.riskStart=lock||(level===states[i-1]?.level?states[i-1].riskStart:null);
+     if(level)state.riskStart=lock||(level===1?absentStart||floorStart:
+       level===states[i-1]?.level?states[i-1].riskStart:null);
      states.push(state);
      const note=(kind,why,focus,time=t,extra)=>events.push({type:'cycle',slot:i,kind,time:stamp(time),theme:title,name:title,
        j:3,focus,level,reason:why,rule,source:title+' · '+why+(rule?' · '+rule:''),...extra});
-     if(spread&&!states[i-1]?.spread)
-       note('跌停扩散',spread.reason,spread.focus,t,{severity:4,affected:spread.codes});
+     const spreadHit=earlier?.spread?.hit||spread;
+     if(spreadHit&&!states[i-1]?.spread)
+       note('跌停扩散',spreadHit.reason,spreadHit.focus,earlier?.spread?.at??t,{severity:4,affected:spreadHit.codes});
      if(quality.warning&&!states[i-1]?.quality.warning)
        note('首板集体炸板',quality.reason,quality.broken[0].code,seconds(quality.since),{severity:3});
      if(retreat&&!previousRetreat)note('集体退潮',retreat.reason,retreat.focus,seconds(retreat.since),{severity:4});
@@ -408,5 +466,5 @@ const Cycle=(()=>{
    const state=(title,i)=>groups.get(title)?.states[i===end?market.end:Three.index(clock.times[i])];
    return {groups,events,state,latest:market.latest,native:{groups,state:(title,i)=>groups.get(title)?.states[i]}}
  }
- return {compile,scan,tracker,cutoff}
+ return {compile,scan,tracker,cutoff,trading}
 })();

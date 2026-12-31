@@ -9,11 +9,24 @@ const url=pathToFileURL(path.resolve(__dirname,"../index.html")).href+'?view=mar
  const errors=[];p.on("pageerror",e=>errors.push(String(e)));p.on("console",m=>{if(m.type()==="error")console.log("error",m.text().slice(0,130))});
  // Inspect the actual canvas ticks without depending on chart internals.
  await p.addInitScript(()=>{
-   const c=CanvasRenderingContext2D.prototype,fill=c.fillText,clear=c.clearRect;
-   c.clearRect=function(...args){if(this.canvas.id==='plot')window.ticks=[];return clear.apply(this,args)};
-   c.fillText=function(t,x,...args){
-     if(this.canvas.id==='plot'&&/^\d\d:/.test(t))window.ticks.push([t,x]);
-     return fill.call(this,t,x,...args)
+   // Count offscreen labels only once the matching frame reaches #plot.
+   const frames=new WeakMap(),screen=CanvasRenderingContext2D.prototype,copy=screen.drawImage;
+   for(const c of [screen,window.OffscreenCanvasRenderingContext2D?.prototype].filter(Boolean)){
+     const fill=c.fillText,clear=c.clearRect;
+     c.clearRect=function(...args){
+       frames.set(this.canvas,[]);
+       if(this.canvas.id==='plot')window.ticks=frames.get(this.canvas);
+       return clear.apply(this,args)
+     };
+     c.fillText=function(t,x,...args){
+       if(/^\d\d:/.test(t))frames.get(this.canvas)?.push([t,x]);
+       return fill.call(this,t,x,...args)
+     }
+   }
+   screen.drawImage=function(surface,...args){
+     const ret=copy.call(this,surface,...args);
+     if(this.canvas.id==='plot'&&frames.has(surface))window.ticks=frames.get(surface);
+     return ret
    }
  });
  const ticks=()=>p.evaluate(()=>window.ticks);

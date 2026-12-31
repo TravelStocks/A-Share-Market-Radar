@@ -361,11 +361,12 @@
       : origin+' · 行业及最新概念';
     return {day:prev,rows:[...rows.values()],source};
   }
-  function plateStamp(plate,day) {
+  function plateStamp(plate,day,until) {
     if (!plate || plate.date!==day) return '';
+    const cut=until.slice(0,5).replace(':','');
     let latest='';
     for (const s of Object.values(plate.series||{})) for (const [t,v] of Object.entries(s?.value||{}))
-      if (/^\d\d[0-5]\d$/.test(t) && t>latest && num(v)!==null &&
+      if (/^\d\d[0-5]\d$/.test(t) && t<=cut && t>latest && num(v)!==null &&
           ((t>='0915' && t<='1130') || (t>='1300' && t<='1500'))) latest=t;
     return latest?latest.slice(0,2)+':'+latest.slice(2):'';
   }
@@ -474,7 +475,7 @@
     const [[zt,zb,dt,tags,pm,bid],plate]=await Promise.all([
       early&&start===day&&current===start?early:supplements(day,current,onSeals),plates]);
     if(!ok&&!dt&&!zt&&!zb)throw Error('无法取得同日股池');
-    const stamp=plateStamp(plate,day),until=exchangeTime(day);
+    const until=exchangeTime(day),stamp=plateStamp(plate,day,until);
     const counts=marketCounts(pm,day,until),auctionDown=openingLimits(bid,day,until);
     const opening=new Map((auctionDown||[]).map(r=>[r.code,r]));
     const marketLimits=counts||auctionDown?{

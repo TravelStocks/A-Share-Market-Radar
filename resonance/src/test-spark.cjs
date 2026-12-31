@@ -40,3 +40,12 @@ for(const fill of [false,true])for(const reversed of [true,false]){
  assert.deepEqual(starts,[0,106,108].map(i=>Math.round(i*10000/4801)/100))
 }
 console.log('Full-day mini charts preserve intrabucket swings, endpoints and gaps.');
+
+// Reading a shorter prefix in-place must be identical to rendering a
+// standalone array. There can be no marker or axis range from the future.
+for(const sample of [[1,19],[null,3,null,4,null],[-1,0,0,3,1],[0,NaN,NaN,2,null,4],[null,1,null,NaN,-12]]){
+ for(let n=1;n<sample.length;n++)for(const fill of [true,false])
+   assert.equal(spark(sample,'#abc',fill,'x',true,n),spark(sample.slice(0,n),'#abc',fill,'x',true))
+}
+assert.match(spark([3],'#fff',false,'a'),/<circle cx="0" cy="20"/);
+assert.equal((spark([1,null,2,null,3],'#fff',false,'a').match(/<circle/g)||[]).length,3);

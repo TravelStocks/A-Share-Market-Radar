@@ -24,10 +24,25 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
        minute:async code=>({day,code,prev:10,points:[['09:30',10],['09:45',price(code)]]})};
      Object.defineProperty(window,'Feeds',{get:()=>f,set:()=>{}});
      window.drawn=new Set();
-     const c=CanvasRenderingContext2D.prototype,stroke=c.stroke;
-     c.stroke=function(...args){
-       if(this.canvas.id==='plot'&&Math.abs(this.lineWidth-2.2)<0.001)drawn.add(this.strokeStyle.toLowerCase());
-       return stroke.apply(this,args)
+     const frames=new WeakMap(),screen=CanvasRenderingContext2D.prototype,copy=screen.drawImage;
+     for(const c of [screen,window.OffscreenCanvasRenderingContext2D?.prototype].filter(Boolean)){
+       const stroke=c.stroke,clear=c.clearRect;
+       c.clearRect=function(...args){
+         frames.set(this.canvas,new Set());
+         return clear.apply(this,args)
+       };
+       c.stroke=function(...args){
+         if(Math.abs(this.lineWidth-2.2)<0.001){
+           const colors=this.canvas.id==='plot'?drawn:frames.get(this.canvas);
+           colors?.add(this.strokeStyle.toLowerCase())
+         }
+         return stroke.apply(this,args)
+       }
+     }
+     screen.drawImage=function(surface,...args){
+       const ret=copy.call(this,surface,...args);
+       if(this.canvas.id==='plot')for(const color of frames.get(surface)||[])drawn.add(color);
+       return ret
      }
    },review);
    const $=s=>p.locator(s),txt=q=>$(q).innerText(),click=q=>$(q).click();

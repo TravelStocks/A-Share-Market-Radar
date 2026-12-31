@@ -7,7 +7,7 @@ const stocks=20,signals=Array.from({length:240},(_,i)=>({
  time:new Date((34200+3*i)*1000).toISOString().slice(11,19)
 }));
 const records=html=>Array.from(html.matchAll(/data-record="(\d+)"/g),m=>+m[1]);
-function rig(data){
+function rig(data,guarded=new Map()){
  const elements={},empty={events:[]};
  const $=id=>elements[id]??={handlers:{},setAttribute(){},querySelector(){return null},
    addEventListener(k,fn){this.handlers[k]=fn},children:[],scrollTop:0};
@@ -16,7 +16,7 @@ function rig(data){
    Model:{seconds:t=>t},theme:'测试组',reviewMode:true,historical:{source:'本地'},s:{day:'2026-12-25'},
    cache:{sets:[[]],signals:data,velocity:empty},compiled:{...empty,groups:new Map()},
    FastRisk:empty,HotCore:empty,RiskWatch:{...empty,rail(){},linkedCycles:[]},
-   PlanMonitor:empty,cycle:empty,flows:empty,signalStyle:k=>({risk:k==='跌停'?'limit':'drop'}),
+   PlanMonitor:{...empty,guarded},cycle:empty,flows:empty,signalStyle:k=>({risk:k==='跌停'?'limit':'drop'}),
    signalValue:e=>{formatted++;return e.change+'%'},sign:()=>'',esc:s=>s,icon:()=>'',deskStamp:()=>'',
    setLog(id,rows){assert.equal(id,'riskList');html=Array.from(rows)},top:data.at(-1).i,
    ALL:3,on:[],jump(i){jumped=i},presentAlerts([e]){selected=e},revealTrace(){}};
@@ -32,7 +32,7 @@ function rig(data){
    rail.select({record:String(id)});
    assert.equal(jumped,expected.i);assert.equal(selected,expected);assert.equal(env.pin,expected.c)
  }
- return {toggle,choose,fold:()=>$('riskFold').handlers.click(),channel:channel=>rail.select({channel}),
+ return {toggle,choose,$,fold:()=>$('riskFold').handlers.click(),channel:channel=>rail.select({channel}),
    move(i){env.top=i;rail.draw()},replace(signals){env.cache={...env.cache,signals};rail.draw()},
    get rows(){return html},get formatted(){return formatted}}
 }
@@ -104,3 +104,25 @@ function rewind(open){
 const folded=rewind(false),expanded=rewind(true);
 console.log('240 risk records / 120 backward steps, formatted rows',{folded,expanded});
 assert(folded<=120&&expanded<=120,'only the newly exposed group head should need formatting');
+
+{
+ const held={...signals[0],planLabel:'持仓及交易计划'},other={...signals[1],planLabel:'交易计划'};
+ const linked={...signals[2],c:'',planLabel:'关联持仓',kind:'集体退潮'};
+ const hot={...signals[3],hot:true};
+ const guards=new Map([[held.c,held],[hot.c,{planLabel:'持仓处理计划'}]]);
+ const rail=rig([held,other,linked,hot],guards);
+ rail.channel('held');
+ assert.equal(rail.rows.length,3);
+ rail.choose(0,held);rail.choose(2,hot);
+ rail.channel('plan');assert.equal(rail.rows.length,3);
+ rail.channel('held');guards.clear();rail.move(3);assert.equal(rail.rows.length,4);
+}
+{
+ const rail=rig(signals.slice(0,12)),list=rail.$('riskList'),counter=rail.$('riskCount');
+ rail.move(6);assert(counter.disabled);
+ list.scrollTop=64;list.handlers.scroll();assert.equal(counter.textContent,'↑ 最新');
+ rail.move(10);assert.equal(counter.textContent,'↑ 新 4');
+ assert.equal(list.scrollTop,64);
+ counter.handlers.click();assert.equal(list.scrollTop,0);assert(counter.disabled);
+ assert.equal(counter.textContent,'11 条');
+}

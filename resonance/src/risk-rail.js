@@ -9,8 +9,30 @@ const RiskRail=(()=>{
    if(!historical&&liveDay!==s.day){observed.clear();liveDay=s.day}
  }
  const list=document.getElementById('riskList');
- let scrolled=false;
- list.addEventListener('scroll',()=>{scrolled=list.scrollTop>=3},{passive:true});
+ let scrolled=false,readThrough='';
+ // Keep the user's place while reviewing an older event. Count only
+ // records with a later timestamp, not corrections to the same second.
+ function counter(){
+   const button=$('riskCount'),count=shown.length;
+   let fresh=0;
+   if(scrolled&&readThrough)while(fresh<count&&Model.seconds(shown[fresh].time)>readThrough)fresh++;
+   button.disabled=!scrolled;
+   button.textContent=scrolled?(fresh?'↑ 新 '+fresh:'↑ 最新'):count+' 条';
+   button.title='共 '+count+' 条'+(scrolled?'，回到最新信号':'');
+   button.setAttribute('aria-label',button.title+(fresh?'，新增 '+fresh+' 条':''))
+ }
+ list.addEventListener('scroll',()=>{
+   if(scrolled===(list.scrollTop>=3))return;
+   scrolled=!scrolled;
+   readThrough=scrolled&&shown.length?Model.seconds(shown[0].time):'';
+   counter()
+ },{passive:true});
+ function toTop(){
+   list.scrollTop=0;scrolled=false;readThrough='';counter()
+ }
+ document.getElementById('riskCount').addEventListener('click',()=>{
+   toTop();list.querySelector('[data-record]')?.focus({preventScroll:true})
+ });
  const family=e=>signalStyle(e.kind).risk;
  const order={critical:4,limit:3,drop:2,rush:2,break:1,slide:1};
  const group=e=>e.planLabel||e.kind==='退潮预警'?'plan':e.hot?'hot':'theme';
@@ -41,7 +63,12 @@ const RiskRail=(()=>{
    for(const r of cache.sets.flat())starts.set(r.code,Math.min(r.first,starts.get(r.code)??Infinity));
    function add(e){
      const risk=family(e),kind=group(e);
-     if(!risk||channel!=='all'&&channel!==kind)return;
+     if(!risk)return;
+     if(channel==='held'){
+       // The combined plan view remains intact. Include the held
+       // security even when it is also a top-30 or theme constituent.
+       if(!e.planLabel?.includes('持仓')&&!PlanMonitor.guarded?.get(e.c)?.planLabel)return
+     }else if(channel!=='all'&&channel!==kind)return;
      const id=key(e);
      // A ranked stock can also belong to the selected theme. Its two source
      // tabs retain the record, while the combined view shows one crossing.
@@ -167,7 +194,7 @@ const RiskRail=(()=>{
      const k=count-1-i;
      return i?(markup[k]??=item(e,i)):item(e,i)
    });
-   $('riskCount').textContent=count+' 条';
+   counter();
    fold.title=merged?'合并后 '+html.length+' 项，点击恢复逐条显示':'合并同股同类重复信号，跌停与题材纪律始终逐条显示';
    setLog('riskList',html,'<div class="riskEmpty">'+(deskStamp(top).startsWith('待')?'等待同日报价，风险待核':'截至 '+deskStamp(top)+' 暂无负面信号')+'</div>')
  }
@@ -175,7 +202,7 @@ const RiskRail=(()=>{
    merged=!merged;
    try{localStorage.setItem(foldKey,merged?'1':'0')}catch{}
    opened.clear();
-   paint();list.scrollTop=0;scrolled=false
+   paint();toTop()
  });
  list.addEventListener('click',event=>{
    const button=event.target.closest('[data-times]');
@@ -195,11 +222,12 @@ const RiskRail=(()=>{
  function draw(){
    if(!s||!cache)return;
    trackDay();day=s.day;
-   if(!reviewMode&&channel==='plan')channel='all';
-   RiskWatch.rail(channel);
+   const hasHeld=reviewMode&&[...(PlanMonitor.guarded?.values()||[])].some(p=>p.planLabel);
+   if((!reviewMode&&channel==='plan')||(!hasHeld&&channel==='held'))channel='all';
+   RiskWatch.rail(channel==='held'?'plan':channel);
    const next=[day,theme,reviewMode,historical?.source,channel].join('/');
    for(const btn of $('riskChannels').children){
-     btn.hidden=btn.dataset.channel==='plan'&&!reviewMode;
+     btn.hidden=btn.dataset.channel==='plan'&&!reviewMode||btn.dataset.channel==='held'&&!hasHeld;
      btn.setAttribute('aria-pressed',String(btn.dataset.channel===channel))
    }
    if(next!==view)opened.clear();
@@ -209,7 +237,7 @@ const RiskRail=(()=>{
    const reset=scrolled&&(next!==view||count<shown.length);
    shown=count?entries.slice(offset):[];
    paint();
-   if(reset){list.scrollTop=0;scrolled=false}
+   if(reset)toTop()
    lastCount=count;view=next
  }
  function select(d){

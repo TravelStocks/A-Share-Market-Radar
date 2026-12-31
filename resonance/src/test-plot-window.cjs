@@ -70,12 +70,21 @@ function verify(width,clock){
  const missing=t.times.map((_,i)=>i===start-1||i===stop+1?1:null);
  const row={v:missing,code:'600001',first:0,color:'#abcdef',quality:[]};
  state.stats[0].curve=missing;
- render({lines:[row]});assert.equal(empty.hidden,false,'no visible stock or mean');
+ row.name='已选标的';
+ render({lines:[row],pin:row.code});assert.equal(empty.hidden,false,'no visible stock or mean');
+ key('Home');assert(tip.innerHTML.includes(row.name)&&tip.innerHTML.includes('缺报价'));
+ key('Enter');key('PageDown');key('Enter');key('End');key('Enter');key('PageUp');key('Enter');
+ assert.deepEqual(calls.slice(-4),[start,start+300/t.step,stop,stop-300/t.step]);
+ key('Escape');
  render({lines:[]});assert.equal(empty.hidden,false,'outside mean alone is not visible');
  row.v=missing.slice();row.v[start]=1;
  render({lines:[row]});assert.equal(empty.hidden,true,'the first visible stock point counts');
  state.stats[0].curve=missing.slice();state.stats[0].curve[stop-1]=1;
  render({lines:[]});assert.equal(empty.hidden,true,'a mean inside the window counts');
+ render({start:0,end:t.last,span:t.last,zoom:false});key('End');
+ for(let j=0;j<25;j++)key('PageUp');
+ key('Enter');key('PageDown');key('Enter');
+ assert.deepEqual(calls.slice(-2),[t.mid-300/t.step,t.mid]);
 }
 for(const width of [1017,320])for(const clock of ['Three','Ten','Model'])verify(width,clock);
 console.log('Chart click, keyboard, replay edges and empty windows passed at 2 widths × 3 clocks');

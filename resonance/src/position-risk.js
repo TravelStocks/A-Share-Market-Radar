@@ -68,6 +68,10 @@ const PositionRisk=(()=>{
  }
  function exposure(plans,membership,config={}){
    const cap=positive(config.cap,30),unknown=[],unlinked=[],byTheme=new Map(),seen=new Set();
+   // A published title may itself contain a slash or enumeration comma.
+   // Recognize it even when this holding is not a basket constituent.
+   const titles=new Set();
+   for(const names of membership.values())for(const name of names||[])if(name)titles.add(name.trim());
    let total=0;
    for(const [key,p] of plans){
      const code=p.code||key;
@@ -80,7 +84,8 @@ const PositionRisk=(()=>{
      };
      for(const name of membership.get(code)||[])add(name);
      const specified=p.theme?.trim();
-     if(specified&&!themes.has(specified))specified.split(/[、,，/／;；|｜]+/).forEach(add);
+     if(specified&&titles.has(specified))add(specified);
+     else if(specified)specified.split(/[、,，/／;；|｜]+/).forEach(add);
      if(!themes.size)unlinked.push(code);
      if(value==null){unknown.push(code);continue}
      if(!value)continue;

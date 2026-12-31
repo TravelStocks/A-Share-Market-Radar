@@ -3,8 +3,11 @@
 // alone cannot populate it. Null = missing book, -1 = observed off limit.
 function recordSeal(line,q){
  const t=q.time;
- if(q.backup||!q.up||t<'09:30:00'||t>'11:30:00'&&t<'13:00:00')return;
+ if(!q.up||t<'09:30:00'||t>'11:30:00'&&t<'13:00:00')return;
  const sealed=Model.eq(q.price,q.up),last=line.sealBook?.at(-1);
+ // A verified lower-limit quote has no depth. It does prove the
+ // previous upper-limit queue stopped before the next reseal.
+ if(q.backup&&(sealed||!Model.eq(q.price,q.down)))return;
  if(!sealed&&(!last||last[1]===-1))return;
  const valid=Model.eq(q.bid,q.up)&&Number.isSafeInteger(q.bidLots)&&q.bidLots>0&&
    q.ask===0&&q.askLots===0&&(t<'14:57:00'||t>='15:00:00');
@@ -131,11 +134,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // event feeds. Do not block the first paint or apply today's concepts to older dates.
  let nextConceptCheck=0;
  function enrichYesterday(){
-   if(!Feeds.labels||s.day!==clock().day||!s.yest.length||Date.now()<nextConceptCheck)return;
-   const current=s;
+   if(paused||!Feeds.labels||s.day!==clock().day||!s.yest.length||Date.now()<nextConceptCheck)return;
+   const current=s,id=epoch;
    nextConceptCheck=Date.now()+1800000;
    Feeds.labels(s.yest.map(r=>r.code),s.day).then(tags=>{
      if(current!==s)return;
+     if(paused||epoch!==id){nextConceptCheck=0;return}
      let changed=false;
      for(const row of current.yest){
        const names=tags.get(row.code)||[];
@@ -144,7 +148,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        if(all.length!==prior.length){row.concepts=all;changed=true}
      }
      if(changed){save();schedule()}
-   }).catch(()=>{if(current===s)nextConceptCheck=Date.now()+180000})
+   }).catch(()=>{if(current===s)nextConceptCheck=paused||epoch!==id?0:Date.now()+180000})
  }
  function stateChange(row,j,hit,at,was,price){
    if(typeof hit!=='boolean')return;
@@ -234,9 +238,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      const turn=ticks.some(([,v])=>v<Math.min(impulse.prev,impulse.next)||v>Math.max(impulse.prev,impulse.next));
      if(!adverse&&!turn&&!(impulse.wave&&ticks.some(([,v])=>!eq(v,impulse.prev))))return false
    }else if(near&&!ticks.some(([,v])=>(v-l.down)*100<l.base-1e-7))return false;
-   const edges=new Map(l.recentEdges||[]),filled=[];
+   const edges=new Map(l.recentEdges||[]),extra=l.extra3&&new Map(l.extra3),filled=[];
    let hit;
    for(const [t,v] of ticks){
+     if(extra?.has(t))continue;
      const i=Three.index(t,true);
      const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
      if(stored||edges.has(t)){
@@ -1475,13 +1480,16 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
            trades.day!==day||day!==clock().day)continue;
          if(!trades.points?.length)continue;
          updated=true;
-         const edgeMap=new Map(l.recentEdges||[]),received=Date.now(),fresh=[];
+         const edgeMap=new Map(l.recentEdges||[]),extra=l.extra3&&new Map(l.extra3),received=Date.now(),fresh=[];
          const until=clock().time,source=l.tick,observed=Three.observedTick(l),from=observed?.time;
          let previous,hit,latest;
          for(const [t,price] of prints(l,trades.points,'09:30:00',until,true)){
            const i=Three.index(t,true);
            const stored=l.frames3?.[i]>0&&Three.at(i)-(l.delays3?.[i]||0)===Three.toSec(t);
-           if(stored&&!eq(price,l.frames3[i]))continue;
+           // A displaced snapshot is still authoritative for its own
+           // second. A conflicting trade would hide both prices in replay.
+           if(stored&&!eq(price,l.frames3[i])||extra?.has(t)&&!eq(extra.get(t),price)||
+              edgeMap.has(t)&&!eq(edgeMap.get(t),price))continue;
            // The history worker can win the race with the priority lookup.
            // Time only a new, unambiguous print. It cannot prove a hold.
            if(!stored&&!edgeMap.has(t)&&t>from&&Three.toSec(until)-Three.toSec(t)<=20&&
@@ -1573,6 +1581,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    return (!up||up>prev&&(!line?.up||eq(up,line.up)))&&
      (!down||down>0&&down<prev&&(!line?.down||eq(down,line.down)))
  }
+ const inBand=(price,down,up)=>Number.isFinite(price)&&price>0&&
+   (!(down>0)||price>=down-1e-6)&&(!(up>0)||price<=up+1e-6);
  // The polling clock starts before the afternoon open and runs past
  // 11:30. A lunch stamp would round up into the first afternoon cell.
  // Keep actual 11:30 closes, 13:00 opens and delayed closing quotes.
@@ -1589,12 +1599,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // not modify the original row used to verify provider timing.
      const q=(!packet.down&&existing?.down||!packet.up&&existing?.up)?
        {...packet,down:packet.down||existing.down,up:packet.up||existing.up}:packet;
-     if(!Number.isFinite(q.price)||q.price<=0||!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
+     if(!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
        !quoteStamp(q.time,s.day===now.day?now.time:'23:59:59'))continue;
      // Ignore inconsistent packets before updating the freshness clock.
      // No stated limits is a valid case and cannot imply a nominal 10% band.
      const {down:lower,up:upper}=q;
-     if(lower>0&&q.price<lower-1e-6||upper>0&&q.price>upper+1e-6)continue;
+     if(!inBand(q.price,lower,upper))continue;
      const l=s.lines[c]??={base:q.prev,p:Array(242).fill(null)};
      const known=Three.observedTick(l);
      if(l.time&&l.time>q.time||known?.time>q.time||!eq(l.base,q.prev)||
@@ -1750,12 +1760,14 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        let latest=-1;
        const now=clock();
        for(const [t,p] of m.points){
-         const i=idx.get(t);if(i==null||!Number.isFinite(p)||p<=0||s.day===now.day&&t>now.hm)continue;
+         const i=idx.get(t);if(i==null||!inBand(p,l.down,l.up)||s.day===now.day&&t>now.hm)continue;
          if(l.p[i]!==p)changed=true;
          l.p[i]=p;
          latest=Math.max(latest,i)
        }
-       if(latest>=0){
+       // A delayed partial chart may fill holes without moving the
+       // last known minute backwards or undoing a complete close.
+       if(latest>=0&&latest>=(l.filled??0)){
          if(l.filled!==latest||times[latest]>s.stamp)changed=true;
          l.filled=latest;l.complete=latest===241;if(times[latest]>s.stamp)s.stamp=times[latest]
        }
@@ -1964,7 +1976,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        // before the public pool arrives. Never roll over on a timer alone.
        const now=clock();
        if(!fast||day!==now.day||!now.active||!Object.entries(q).some(([c,r])=>
-         watched.has(c)&&r?.day===day&&r.code===c&&quoteStamp(r.time,now.time)&&r.price>0&&r.prev>0))return;
+         watched.has(c)&&r?.day===day&&r.code===c&&quoteStamp(r.time,now.time)&&
+         Number.isFinite(r.prev)&&r.prev>0&&consistentLimits(null,r.prev,r.up,r.down)&&inBand(r.price,r.down,r.up)))return;
        openDay(day);prior=null
      }
      // The 80-symbol boundary controls transport only. A core in a
@@ -2200,14 +2213,21 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      }
      if(!s.stamp)s.stamp=fresh?times[index(n.hm)]:'09:30';
      if(!s.yest.length&&(manual||Date.now()-yTry>60000)){
-       yTry=Date.now();const day=s.day;
+       const day=s.day,session=s,attempt=yTry=Date.now();
+       // Returning to history invalidates this refresh. Let the next
+       // live cycle try again once this old request has settled.
+       const valid=()=>{
+         if(s!==session||attempt!==yTry)return false;
+         if(!paused&&epoch===id)return true;
+         yTry=0;return false
+       };
        Feeds.yesterday(day,seed).then(y=>{
-         if(day!==s.day||!y.day||y.day>=day||!y.rows?.length)return;
+         if(!valid()||!y.day||y.day>=day||!y.rows?.length)return;
          s.yest=y.rows;s.prevDay=y.day;s.prevSource=y.source||'上一交易日涨停池';
          enrichYesterday();
          failures=failures.filter(f=>f!=='昨封池待核验');save();schedule();queueMinutes();
          if(!busy&&!paused)refresh(false,true);
-       }).catch(()=>{if(day===s.day){failures.push('昨封池请求失败');tickStatus()}})
+       }).catch(()=>{if(valid()){failures.push('昨封池请求失败');tickStatus()}})
      }
      if(!s.yest.length)errors.push('昨封池待核验');
      else enrichYesterday();

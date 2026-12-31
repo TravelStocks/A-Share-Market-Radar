@@ -1,7 +1,18 @@
 // The larger stock view reads the row at the current cursor. Quotes do
 // not become trades: only a dated full tape may supply a flat interval.
 const Trend=(()=>{
- let active='',kind='line',day='',info,heldSlot=null;
+ let active='',kind='line',day='',info,heldSlot=null,peers=[],anchor=null;
+ // A comparison follows the visible table order at open, even when
+ // live quotes change a price sort. Always read the current row by code.
+ function browse(step){
+   const ids=peerList(),pos=ids.indexOf(active);
+   if(pos<0||ids.length<2)return;
+   active=ids[(pos+step+ids.length)%ids.length];refresh()
+ }
+ function peerList(){
+   const current=new Set(tableRows.map(r=>r.code));
+   return peers.filter(code=>current.has(code))
+ }
  // NaN skips a sub-minute drawing vertex. Null still breaks the line.
  // No derived prices enter the model, signals, cursor or tooltip.
  const visual=new WeakMap();
@@ -49,16 +60,22 @@ const Trend=(()=>{
    const morning=stamp<'13:00',span=morning?clock.mid:clock.last;
    return {morning,span,end:Math.min(cursor,span),slots:morning?24:48}
  }
+ const barIndex=sec=>sec>=34200&&sec<=41400?Math.max(0,Math.ceil((sec-34200)/300)-1):
+     sec>=46800&&sec<=54000?24+Math.max(0,Math.ceil((sec-46800)/300)-1):-1;
  function bars(row,end){
    const out=Array(48).fill(null);
-   const slot=sec=>sec>=34200&&sec<=41400?Math.max(0,Math.ceil((sec-34200)/300)-1):
-     sec>=46800&&sec<=54000?24+Math.max(0,Math.ceil((sec-46800)/300)-1):-1;
    const stamp=i=>(i<24?34200:46800)+i%24*300;
-   for(const p of row.raw.filter(p=>p.sec<=end&&p.price>0).sort((a,b)=>a.sec-b.sec)){
-     const i=slot(p.sec);
+   // First/last by exchange time. Equal seconds keep input order just as
+   // in a stable sort. Late ticks need no copy or sort of a full day's tape.
+   const first=new Int32Array(48),lastTime=new Int32Array(48);
+   for(const {sec,price:v} of row.raw){
+     if(sec>end||!Number.isFinite(v)||v<=0)continue;
+     const i=barIndex(sec);
      if(i<0)continue;
-     const v=p.price,r=out[i]??={open:v,low:v,high:v};
-     r.close=v;r.high=Math.max(r.high,v);r.low=Math.min(r.low,v)
+     const r=out[i]??={open:v,low:v,high:v};
+     if(!first[i]||sec<first[i]){first[i]=sec;r.open=v}
+     if(sec>=lastTime[i]){lastTime[i]=sec;r.close=v}
+     r.high=Math.max(r.high,v);r.low=Math.min(r.low,v)
    }
    let last;
    for(let i=0;i<48&&stamp(i)<=end;i++){
@@ -72,7 +89,7 @@ const Trend=(()=>{
  function close(){if($('trendDialog').open)$('trendDialog').close()}
  function open(row){
    if(!row)return;
-   stop();active=row.code;day=s.day;kind='line';heldSlot=null;
+   stop();active=row.code;day=s.day;kind='line';heldSlot=anchor=null;peers=tableRows.map(r=>r.code);
    $('trendDialog').showModal();refresh()
  }
  function refresh(){
@@ -84,6 +101,9 @@ const Trend=(()=>{
    const {span}=windowRange(timeline,sessionNow,false);
    const slots=morning?span*timeline.step/300:48;
    const price=r.p[cursor],rate=r.v[cursor];
+   const ids=peerList(),idx=ids.indexOf(active);
+   $('trendPeers').hidden=ids.length<2;
+   $('trendIndex').textContent=(idx+1)+' / '+ids.length;
    $('trendName').textContent=r.name+'　'+r.code;
    $('trendReturn').textContent=pct(rate);
    $('trendReturn').className='num '+sign(rate);
@@ -152,8 +172,7 @@ const Trend=(()=>{
  function inspect(clientX,slot){
    if(!info)return;
    const {r,a,b,cw,x,y,data,candles,path,span,cursor}=info;
-   const seconds=timeline.toSec(timeLabel(cursor)),afternoon=seconds>=46800;
-   const bar=(afternoon?24:0)+Math.max(0,Math.ceil((seconds-(afternoon?46800:34200))/300)-1);
+   const seconds=timeline.toSec(timeLabel(cursor)),bar=barIndex(seconds);
    const plot=$('trendPlot'),limit=candles?Math.min(47,bar):cursor;
    let i=slot??limit;
    if(clientX!=null){
@@ -186,6 +205,7 @@ const Trend=(()=>{
    const html='<div><time>'+stamp+meta+'</time>'+(num(price)?'<span>较昨收 <b class="'+sign(pctValue)+'">'+pct(pctValue)+'</b></span>':'<span>暂无报价</span>')+'</div>'+
      (num(price)?'<div class="trendValues">'+details+'</div>':'');
    set('trendPoint',html);
+   info.stamp=stamp;
    plot.setAttribute('aria-valuemax',limit);plot.setAttribute('aria-valuenow',i);
    plot.setAttribute('aria-valuetext',$('trendPoint').textContent)
  }
@@ -195,18 +215,33 @@ const Trend=(()=>{
    const step=e.key==='ArrowLeft'?-1:1;
    let i=e.key==='Home'?0:e.key==='End'?null:info.picked+step;
    while(i!=null&&Number.isNaN(info.path?.[i]))i+=step;
-   inspect(null,i);heldSlot=e.key==='End'?null:info.picked
+   inspect(null,i);hold(e.key==='End')
+ }
+ function hold(latest=false){
+   heldSlot=latest||!info?null:info.picked;
+   anchor=heldSlot==null?null:info.stamp
+ }
+ function change(next){
+   if(!next||kind===next)return;
+   kind=next;
+   heldSlot=anchor==null?null:kind==='k'?barIndex(timeline.toSec(anchor)):timeline.index(anchor);
+   refresh()
  }
  function init(){
    $('closeTrend').onclick=close;
-   $('trendSwitch').onclick=e=>{if(e.target.dataset.chart){kind=e.target.dataset.chart;heldSlot=null;refresh()}};
+   $('trendPrev').onclick=()=>browse(-1);
+   $('trendNext').onclick=()=>browse(1);
+   $('trendDialog').onkeydown=e=>{
+     if(!['PageUp','PageDown'].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
+     e.preventDefault();browse(e.key==='PageUp'?-1:1)
+   };
+   $('trendSwitch').onclick=e=>change(e.target.dataset.chart);
    const plot=$('trendPlot');
    plot.onkeydown=move;
-   plot.onpointermove=plot.onpointerdown=e=>{
-     inspect(e.clientX);heldSlot=e.pointerType==='mouse'?null:info?.picked
-   };
+   plot.onpointermove=e=>{inspect(e.clientX);if(e.pointerType!=='mouse')hold()};
+   plot.onpointerdown=e=>{inspect(e.clientX);hold()};
    plot.onpointerleave=()=>inspect(null,heldSlot);
-   $('trendDialog').onclose=()=>{info=null;active=''};
+   $('trendDialog').onclose=()=>{info=null;active='';peers=[]};
    window.addEventListener('resize',refresh)
  }
  return {init,open,refresh,bars,trace,session,windowRange}
