@@ -30,15 +30,18 @@ const FastRisk=(()=>{
      members.set(r.code,item)
    }
    for(const [c,p] of planMap)if(!members.has(c))members.set(c,{name:p.name,areas:[p.theme],core:false});
-   for(const {code,name,rank} of hot){
+   for(const {code,name,rank,captured,rankDay} of hot){
      if(!members.has(code))members.set(code,{name,areas:[],core:false});
-     members.get(code).rank=rank
+     Object.assign(members.get(code),{rank,captured,rankDay})
    }
    for(const c of quotes.keys())if(!members.has(c))quotes.delete(c);
    const codes=[...members.keys()];
    return [...new Set([...plans.filter(p=>p.planLabel).map(p=>p.code),...planMap.keys(),
      ...codes.filter(c=>members.get(c).core),...hot.map(r=>r.code),...codes])]
  }
+ // Late polls and recovered prints use the exchange time, never the
+ // arrival time. The other monitoring roles are independent of the list.
+ const rankAt=(m,time)=>m.rankDay&&m.rankDay!==day||m.captured&&time<m.captured?undefined:m.rank;
  function detect(prior,q){
    if(!q||!(q.prev>0&&q.price>0)||!q.time)return;
    if(!prior)return Three.eq(q.price,q.down)?{kind:'已在跌停',rank:4,observedOnly:true}:undefined;
@@ -270,6 +273,9 @@ const FastRisk=(()=>{
    const received=tradeAt??Date.now(),now=Model.clock();
    if(session.day!==now.day||!now.active)return;
    if(day!==session.day)reset(session.day);
+   const member=members.get(c);
+   if(member.rank&&!rankAt(member,q.time)&&!member.core&&!member.areas.includes(theme)&&
+      !PlanMonitor.guarded.get(c))return;
    const prev=quotes.get(c);
    if(prev&&prev.time>q.time)return;
    const first=prev?.time===q.time&&prev.price===q.price?prev.received:received;
@@ -335,7 +341,7 @@ const FastRisk=(()=>{
    if(best)return display(session,c,best.q,{...best.signal,later:latest,verified:true},received)
  }
  function display(session,c,q,signal,received){
-   const {name,core,areas,rank}=members.get(c);
+   const member=members.get(c),{name,core,areas}=member,rank=rankAt(member,q.time);
    const plan=PlanMonitor.guarded.get(c);
    if(!plan&&!core&&!areas.includes(theme)&&(!rank||signal.rank===1))return;
    const eventTime=Three.toSec(q.time),id=c+'/'+signal.kind;

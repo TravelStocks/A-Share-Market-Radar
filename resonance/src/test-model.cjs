@@ -30,7 +30,11 @@ for(const [c,history] of Object.entries(tape.stocks)){
  let k=0,price=data.lines[c].open;
  for(let i=0;i<1441;i++){
    const t=i<=720?34200+i*10:46800+(i-721)*10;
-   while(k<history.length&&history[k][0]<=t)price=history[k++][1];
+   if(i===721)price=null;
+   while(k<history.length&&history[k][0]<=t){
+     const [sec,value]=history[k++];
+     if(sec<=41400||sec>=46800)price=value
+   }
    assert.equal(line.p[i],price,c+' '+T.times[i]);
  }
 }

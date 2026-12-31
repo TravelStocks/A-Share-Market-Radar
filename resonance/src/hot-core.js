@@ -5,7 +5,8 @@ const HotCore=(()=>{
  const title='市场情绪核心标的';
  const auctionTimes=new Map();
  let auctionDay='';
- const watch=()=>!historical&&snapshot?snapshot.stocks:[];
+ const ranked=()=>snapshot.stocks.map(r=>({...r,captured:snapshot.asof,rankDay:snapshot.day}));
+ const watch=()=>!historical&&snapshot?ranked():[];
  function requestedDay(){
    const now=Model.clock();
    return historical||now.hm<'09:15'?s.day:now.day
@@ -60,6 +61,10 @@ const HotCore=(()=>{
    if(!snapshot||snapshot.day!==s.day)return;
    if(!historical)s.hot=snapshot;
    market=timeline.compile(s,false,false,historical?historical.tape:TRADE_TAPE,[{title,stocks:snapshot.stocks}]);
+   // The live minute chart can already include a timed quote from
+   // inside this minute. Its roster is valid only from capture onward.
+   if(!historical&&timeline.step===60&&s.asof>market.latest&&s.asof.slice(0,5)===timeline.times[market.end])
+     market.latest=s.asof;
    const now=Model.clock(),today=!historical&&s.day===now.day;
    if(today&&auctionDay!==s.day){auctionDay=s.day;auctionTimes.clear()}
    const auctionStamp=(code,kind)=>{
@@ -91,7 +96,8 @@ const HotCore=(()=>{
    }).map(e=>({...e,time:e.time===times[max]?(max===0&&now.time<'09:30:00'?now.time:timeLabel(max)):e.time}))
  }
  function draw(){
-   const later=!!(snapshot&&(historical||seek!=null)&&snapshot.asof>Three.seconds(timeLabel(top)));
+   const later=!!(snapshot&&(historical||seek!=null?snapshot.asof>Three.seconds(timeLabel(top)):
+     market&&snapshot.asof<='15:00:00'&&snapshot.asof>market.latest));
    const state=later?null:records?.states[top],stocks=later?[]:snapshot?.stocks||[];
    const now=Model.clock(),before=!historical&&s.day===now.day&&now.hm<'09:15'&&!snapshot;
    const stamp=before?'09:15 采集':snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+(snapshot.asof>='09:16:00'?' 补采榜':' 采集'):
@@ -108,7 +114,7 @@ const HotCore=(()=>{
    const opening=!!state&&!state.n&&!historical&&seek==null&&s.day===now.day&&now.hm<'09:25';
    wait.hidden=!!state&&!opening;
    if(opening)wait.textContent='人气榜已就绪，等待同日报价后判断情绪传导。';
-   if(!state)wait.textContent=before?'开盘前自动读取同花顺人气榜前 30 名。':later?'榜单采集晚于当前回放时刻，暂不计算情绪传导。':
+   if(!state)wait.textContent=before?'开盘前自动读取同花顺人气榜前 30 名。':later?'榜单采集晚于当前行情时刻，暂不计算情绪传导。':
      postClose?'仅供查看名单，盘后榜不参与当天的情绪传导和预警。':
      snapshot?'有同日行情后显示涨跌分布和传导关系。':historical?'该交易日没有可用榜单，暂不计算情绪传导。':
      loading?'正在读取同日人气榜。':'暂未收到同日榜单，可点击上方重试。';
@@ -122,11 +128,12 @@ const HotCore=(()=>{
      chip('深水',state.deep.length,'deepCount')+chip('其中跌停',state.floors.length,'floorCount')+
      '<small class="'+(state.n<30?'missing':'')+'">'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
    if($('hotDetails').hidden)return;
-   $('hotInfo').textContent=later?'本次榜单采集晚于回放时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':postClose?'收盘后采集 · 名次不代表盘中排名':[
+   $('hotInfo').textContent=later?'本次榜单采集晚于行情时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':postClose?'收盘后采集 · 名次不代表盘中排名':[
      state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
    ].filter(Boolean).join(' · ');
+   const captured=snapshot?Three.toSec(snapshot.asof):0;
    set('hotStocks',stocks.map(r=>{
-     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline);
+     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline,captured);
      const value=expired?null:series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
      return '<button data-hot-stock="'+r.code+'" aria-pressed="'+(pin===r.code)+'" class="'+(floor?'floor':deep?'deep':'')+'" title="'+esc(r.name)+' '+r.code+' · 点击叠加分时">'+
        '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong><small>'+r.code+'</small>'+
@@ -134,6 +141,9 @@ const HotCore=(()=>{
    }).join(''));
    const log=(later?[]:records?.events||[]).map((e,i)=>({...e,id:i})).filter(e=>e.i<=top).reverse();
    set('hotLog',log.length?'<b>预警回放</b>'+log.map(e=>'<button data-hot-event="'+e.id+'" title="'+esc(e.reason)+'">'+esc(e.time)+'　'+esc(e.name)+' · '+e.kind+'</button>').join(''):'')
+ }
+ function refreshSentiment(){
+   if(!historical&&seek==null&&records&&Sentiment.needsRefresh())draw()
  }
  function select(d){
    const e=d.hotEvent!=null?records?.events[+d.hotEvent]:null;
@@ -146,7 +156,7 @@ const HotCore=(()=>{
    if(!$('hotDetails').hidden)$('hotToggle').click();
    rail(false);revealTrace()
  }
- return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
-   get ranked(){return market?snapshot.stocks.map(r=>({...r,captured:snapshot.asof})):[]},
+ return {init,sync,watch,compile,draw,live,select,refreshSentiment,reset(){previous=null},get events(){return records?.events||[]},
+   get ranked(){return market?ranked():[]},
    focus:code=>market?.memberships.get(code)?.[3],at:i=>records?.events.filter(e=>e.i===i)||[]}
 })();

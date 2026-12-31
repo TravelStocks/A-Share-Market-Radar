@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const source=name=>fs.readFileSync(__dirname+'/'+name+'.js','utf8');
-const {Sentiment,HotRisk,Model}=new Function(['model','hot-risk','sentiment'].map(source).join('\n')+';return {Sentiment,HotRisk,Model}')();
+const {Sentiment,HotRisk,Model}=new Function(['model','relay','hot-risk','sentiment'].map(source).join('\n')+';return {Sentiment,HotRisk,Model}')();
 const roster=Array.from({length:30},(_,i)=>({rank:i+1,code:String(600101+i),name:'股'+i}));
 const [a,b,c,d,e,f]=roster;
 const relay={spread:false,lead:{c:a.code,dir:-1,time:'10:00:10',kind:'核心急跌'},followers:[{code:b.code,time:'10:00:16'}]};
@@ -24,11 +24,30 @@ assert.equal(x.links.find(p=>p.code===e.code).planned,false);
 assert.equal(x.stocks.length,3);assert.equal(x.stocks[0].kind,'跌停');
 const pending=path({stamp:'10:00:12'});
 assert.equal(pending.paths.find(p=>p.title==='甲').targets[0].label,'同题材');
+assert.equal(pending.paths.find(p=>p.title==='甲').relay.followers.length,0,'the route itself must not reveal a later follower');
 assert.equal(pending.route,undefined,'direct risk in an ungrouped holding precedes a theme-only link');
 assert.equal(path({state:empty,areas:[{...areas[0],relay:{...relay,lead:{...relay.lead,dir:1,kind:'核心急涨'}}}]}).route.targets[0].label,'已跟涨');
 // A different stock leading an upside move cannot clear an unverified
 // holding, even when the two names share the very same theme.
 const rise={...relay,lead:{...relay.lead,dir:1,kind:'核心急涨'},followers:[]};
+{
+ const f=(member,time)=>({...member,time:'10:00:'+time});
+ const full={...relay,age:9,spread:true,firstAge:9,followers:[f(b,16),f(c,19)]};
+ const at=(time,move=full)=>path({state:empty,stamp:'10:00:'+time,areas:[{...areas[0],relay:move}]}).route;
+ const before=at(16);
+ assert.deepEqual(before.relay.followers.map(f=>f.code),[b.code]);
+ assert.equal(before.targets[0].label,'已跟跌');
+ assert(!before.relay.spread);assert.equal(before.relay.firstAge,undefined);
+ assert.equal(before.relay.age,6);
+ assert(at(19).relay.spread);
+ assert.equal(full.followers.length,2,'rewinding cannot alter a shared detection');
+ const repeated=at(19,{...full,followers:[f(a,18),f(b,10),f(c,19),f(c,19),f(d,19)]});
+ assert.deepEqual(repeated.relay.followers.map(f=>f.code),[c.code]);
+ assert(!repeated.relay.spread);assert.equal(repeated.targets[0].label,'同题材');
+ const expired=relay=>path({state:empty,areas:[{...areas[0],relay,expired:true}]});
+ assert.equal(expired(rise).links.length,0,'a stalled core must not retain a positive path');
+ assert.equal(expired(full).route.targets[0].label,'已跟跌','a stall must not erase a verified risk');
+}
 const check=path({state:{...empty,unverified:[b.code]},areas:[{...areas[0],relay:rise}]});
 assert.equal(check.route.relay.lead.c,a.code);
 assert.equal(check.route.targets[0].code,b.code);

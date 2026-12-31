@@ -51,6 +51,37 @@ async function reviewHistory(wait){
  assert(visible[0]<=550,'review history painted independently of slow market batches');
  return visible[0]
 }
+// The review roster may list every plan before the only holding. Re-read
+// the dated guard at dispatch even if the plan became a holding mid-queue.
+async function holdingQueue(mode){
+ const focus=rows.slice(0,13),held=focus.at(-1).code,requests=[],paints=[];
+ const pair=mode==='pair'?focus.slice(-2):[];
+ const x=rig({rows:focus.concat(pair),wait:15000,delay:()=>200,
+   onPaint(s,stream,at){if(s.lines[held]?.p[0])paints.push(at)}});
+ const guard=active=>x.stream.guard(mode==='expired'?priorDay:day,new Map([
+   ...focus.map(r=>[r.code,r]),
+   ...(pair.length?pair:active?focus.slice(-1):[]).map(r=>[r.code,{...r,planLabel:'持仓及交易计划'}])
+ ]));
+ x.stream.prefer(focus.slice(0,4),true);
+ guard(mode!=='edit'&&mode!=='undo');
+ let active=0,peak=0;
+ x.feeds.minute=async(code,day)=>{
+   requests.push([code,x.now]);peak=Math.max(peak,++active);
+   await x.sleep(2000);active--;
+   return {code,day,prev:10,points:[['09:30',10.1]]}
+ };
+ await x.until(900);
+ if(mode==='edit')guard(true);
+ if(mode==='undo'){guard(true);x.stream.prefer(focus.slice(-2),true);guard(false)}
+ await x.until(10000);x.stream.stop();
+ assert.deepEqual(x.exceptions,[]);
+ assert.deepEqual(x.collisions,[]);
+ assert.equal(peak,4);
+ assert.deepEqual(requests.map(([code])=>code).sort(),focus.map(r=>r.code));
+ if(pair.length)assert.deepEqual(requests.slice(0,2),pair.map(r=>[r.code,200]));
+ assert.deepEqual(x.calls.filter(r=>r.codes.includes(held)).map(r=>r.at),[0,3000,6000,9000]);
+ return [requests.find(([code])=>code===held)[1],paints[0]]
+}
 async function minuteLatency(){
  const calls=[];
  const reply=(sym,date='20261225')=>({ok:true,json:async()=>({code:0,data:{
@@ -120,6 +151,10 @@ async function firstChart(mode,offset=0){
  x.feeds.minute=x.fetchMinute;
  await x.until(4000);
  const line=x.stream.session.lines[code];
+ if(mode==='switch'){
+   x.stream.prefer([],false);
+   await x.until(8400);x.stream.prefer(focus,true)
+ }
  if(mode==='unguarded')x.stream.guard(day,new Map());
  if(mode==='filled')line.p[0]=10.3;
  await x.until(12000);
@@ -128,7 +163,7 @@ async function firstChart(mode,offset=0){
  await x.until(62000);x.stream.stop();
  assert.deepEqual(x.exceptions,[]);
  assert.deepEqual(x.collisions,[]);
- if(['network','timeout','gateway'].includes(mode)){
+ if(['network','timeout','gateway','switch'].includes(mode)){
    assert.deepEqual(calls,[60,mode==='timeout'?4360:60,10060]);
    assert.equal(paint[0],10220);
    assert.equal(line.filled,offset<0?0:30,'ignore future minutes');
@@ -150,6 +185,12 @@ async function firstChart(mode,offset=0){
  assert.deepEqual(minute.order,['day','minute','day','day','day'],'isolate prior dates, reject wrong dates, expire preference and stop on denial');
  const poolDelays=[60,340,4400];
  console.log('First complete review history (ms) by pool delay',await Promise.all(poolDelays.map(reviewHistory)));
+ const timings=await Promise.all(['active','edit','expired'].map(holdingQueue));
+ console.log('Holding minute request / paint (ms), active, edited and prior-day guard',timings);
+ assert.deepEqual(timings,[[200,2360],[2295,4455],[6485,8645]]);
+ assert.deepEqual(await holdingQueue('pair'),[200,2360]);
+ assert.deepEqual(await holdingQueue('undo'),[6485,8645]);
+ await firstChart('switch');
  await lateSubscription();
  console.log('First plan chart (ms) after two network errors, timeouts or 503s',
    await Promise.all([firstChart('network'),firstChart('timeout'),firstChart('gateway',-1800000)]));

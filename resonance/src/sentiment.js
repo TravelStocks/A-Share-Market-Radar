@@ -1,6 +1,20 @@
 // Read only the selected time. Membership describes exposure, only Relay
 // can establish that a second price move followed the first one.
 const Sentiment=(()=>{
+ // A partially filled minute may carry a newer 3s observation. Bound
+ // the summary, details and personal badges to the same evidence.
+ function visibleRelay(relay,codes,stamp){
+   const start=Three.toSec(relay.lead.time),elapsed=Three.toSec(stamp)-start;
+   const seen=new Set([relay.lead.c]);
+   const followers=relay.followers.filter(f=>{
+     if(!codes.has(f.code)||seen.has(f.code)||f.time<=relay.lead.time||f.time>stamp||
+       Three.toSec(f.time)-start>Relay.windowSec)return false;
+     seen.add(f.code);return true
+   });
+   const firstAge=relay.firstAge<=elapsed?relay.firstAge:undefined;
+   const spread=relay.spread&&firstAge!=null&&followers.length>=Relay.quorum(codes.size);
+   return {...relay,followers,age:Math.min(relay.age??elapsed,elapsed),firstAge,spread}
+ }
  function trace({state,roster,captured,stamp,read,areas,plans}){
    if(!state||stamp<captured)return null;
    const byCode=new Map(roster.map(r=>[r.code,r]));
@@ -16,13 +30,13 @@ const Sentiment=(()=>{
    for(const code of atRisk)add(code,state.floors.includes(code)?'跌停':'深水',state.floors.includes(code)?5:3);
    for(const code of state.unverified||[])if(!atRisk.has(code))add(code,'待核',1);
    const order=(a,b)=>b.weight-a.weight||Number(b.held)-Number(a.held)||Number(b.planned)-Number(a.planned)||a.rank-b.rank;
-   for(const {title,rows,relay} of areas){
+   for(const {title,rows,relay,expired} of areas){
      const codes=new Set(rows.map(r=>r.code));
      const lead=relay?.lead;
      // Do not combine an upside relay with an active downside chain.
-     const eligible=lead&&(lead.dir<0||!atRisk.size&&!state.collective&&!state.pending)&&
+     const eligible=lead&&(lead.dir<0||!expired&&!atRisk.size&&!state.collective&&!state.pending)&&
        codes.has(lead.c)&&byCode.has(lead.c)&&lead.time>=captured&&lead.time<=stamp;
-     const active=eligible?relay:null;
+     const active=eligible?visibleRelay(relay,codes,stamp):null;
      if(active)add(lead.c,lead.kind,lead.dir<0?4:2);
      const sources=[...codes].filter(c=>atRisk.has(c)||active&&c===lead.c);
      if(!sources.length)continue;
@@ -32,7 +46,7 @@ const Sentiment=(()=>{
    for(const p of plans.values()){
      const own=direct.get(p.code),matched=paths.filter(path=>p.themes.includes(path.title));
      if(!own&&!matched.length)continue;
-     const hits=matched.filter(path=>path.relay?.followers.some(f=>f.code===p.code&&f.time<=stamp));
+     const hits=matched.filter(path=>path.relay?.followers.some(f=>f.code===p.code));
      const q=read(p.code);
      links.push({...p,...q,own,matched,hits,held:!!p.planLabel,planned:!p.heldOnly})
    }
@@ -59,7 +73,10 @@ const Sentiment=(()=>{
  const feedback=r=>direction(r)+' '+r.followers.length+' 只'+(r.spread?' · 已扩散':'');
  const level=r=>r.own?r.own.kind:r.hits.length?'已'+direction(r.hits[0].relay):'同题材';
  const mark=r=>'<span class="pathKind" data-weight="'+r.weight+'">'+r.kind+'</span>';
+ let liveRises=[];
+ const needsRefresh=()=>liveRises.some(title=>RiskReport.expired(title).length);
  function draw(state,roster,captured,market){
+   liveRises=[];
    const root=$('pathStrip'),side=$('hotLeaders'),detail=$('pathPanel');
    function clear(){
      root.hidden=side.hidden=detail.hidden=true;
@@ -67,17 +84,23 @@ const Sentiment=(()=>{
      root.setAttribute('aria-expanded','false')
    }
    if(!state||!reviewMode||!compiled||!flows)return clear();
-   const stamp=timeline.seconds(timeLabel(top));
-   const areas=watchGroups.filter(g=>!g.special&&compiled.groups.has(g.title)).map(({title})=>
-     ({title,rows:compiled.groups.get(title)[3],relay:flows.state(title,top)}));
+   const live=!historical&&seek==null;
+   const stamp=live?market.latest:timeline.seconds(timeLabel(top));
+   const areas=watchGroups.filter(g=>!g.special&&compiled.groups.has(g.title)).map(({title})=>{
+     const relay=flows.state(title,top);
+     const expired=live&&relay?.lead.dir>0&&RiskReport.expired(title).length>0;
+     return {title,rows:compiled.groups.get(title)[3],relay,expired}
+   });
    const plans=new Map([...PlanMonitor.current].map(([code,p])=>[code,{...p,themes:PlanMonitor.risks.get(code)?.themes||[]}]));
+   const since=Three.toSec(captured);
    const read=code=>{
-     const row=market.byCode.get(code)||compiled.byCode.get(code);
-     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline)}
+     const ranked=market.byCode.get(code),row=ranked||compiled.byCode.get(code);
+     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline,ranked?since:0)}
    };
    const view=trace({state,roster,captured,stamp,areas,plans,read});
    if(!view)return clear();
    const {stocks,paths,links,route}=view;
+   if(live)liveRises=paths.filter(p=>p.relay?.lead.dir>0).map(p=>p.title);
    const worries=stocks.filter(r=>r.weight!==2);
    side.hidden=!worries.length;
    set('hotLeaders',worries.length?'<div class="leaderHead"><b>'+icon('pulse',15)+'人气榜风险</b><small>显示 '+Math.min(4,worries.length)+' / '+worries.length+' 只</small></div>'+
@@ -143,5 +166,5 @@ const Sentiment=(()=>{
      if(!data.pathStock)revealTrace()
    }
  }
- return {init,draw,trace}
+ return {init,draw,trace,needsRefresh}
 })();

@@ -126,4 +126,47 @@ const run=m=>HotRisk.compile(m,Model,stocks);
  assert.equal(x.events.length,2);
  assert.equal(HotRisk.stale({quality:{[Three.mid+1]:3},bucket:{[Three.mid+1]:41400}},Three.mid+1,Three),true);
 }
+{
+ // A partial right-closed cell must not admit a list captured one second
+ // after the latest quote, or date an existing alert at the future close.
+ const day='2026-12-30',rows=stocks.slice(0,6);
+ for(const clock of [Three,Ten]){
+   const s={day,stamp:'09:30',asof:'09:30:01',up:[],down:[],yest:[],lines:{}};
+   for(const r of rows)s.lines[r.code]={base:10,p:[10],tick:{time:s.asof,price:9.4}};
+   const m=clock.compile(s,false,false,null,[{title:'盘中补采',stocks:rows}]);
+   const later=HotRisk.compile(m,clock,rows,'09:30:02');
+   assert.equal(later.events.length,0,'a future roster cannot trigger a partial cell');
+   assert.equal(later.states[m.end],undefined);
+   const now=HotRisk.compile(m,clock,rows,s.asof);
+   assert.equal(now.events.length,7);
+   assert(now.events.every(e=>e.time===s.asof));
+   // Another symbol advancing the watermark cannot relabel a stale
+   // pre-list quote as a fresh trade on this symbol.
+   s.asof='09:30:05';
+   const late=clock.compile(s,false,false,null,[{title:'盘中补采',stocks:rows}]);
+   const delayed=HotRisk.compile(late,clock,rows,'09:30:02');
+   assert.equal(delayed.events.length,0,'an old trade in the same cell predates this roster');
+   assert.equal(delayed.states[late.end].n,0);
+ }
+}
+{
+ // A complete change tape may keep a price within the session, but
+ // waiting for the first afternoon trade must never confirm a cluster.
+ const day='2026-12-30',rows=stocks;
+ const s={day,stamp:'13:00',asof:'13:00:03',up:[],down:[],yest:[],lines:{}};
+ const tape={day,stocks:{}};
+ for(const [j,r] of rows.entries()){
+   s.lines[r.code]={base:10};
+   const price=j<6?9.4:10;
+   tape.stocks[r.code]=[[41397,price],[j?46800:46803,price]]
+ }
+ const m=Three.compile(s,false,false,tape,[{title:'午休',stocks:rows}]);
+ const {states,events}=HotRisk.compile(m,Three,rows,'09:15:00');
+ assert.equal(states[Three.mid].n,30);
+ const wait=states[Three.mid+1];
+ assert.equal(wait.n,29);assert.equal(wait.deep.length,5);assert.equal(wait.collective,null);assert(wait.pending);
+ assert.deepEqual(Array.from(wait.unverified),[rows[0].code]);
+ assert(states[Three.mid+2].collective);
+ assert.equal(events.filter(e=>e.kind==='集体负反馈').length,1);
+}
 console.log('HotRisk thresholds, recovery, real limits, intrabucket reseals, collective breadth and no lookahead passed.');

@@ -37,6 +37,11 @@ assert(!full.some(x=>x?.high===77));
 const tape=Trend.bars({...trade,history:true},34562);
 assert.equal(tape[1].high,10.5);assert(!tape[2]);
 assert.equal(Trend.bars({...trade,history:true},54000)[3].close,12);
+const late={...row([['11:30',10],['13:05:03',10]]),history:true};
+assert(!Trend.bars(late,46800)[24],'morning close does not open the afternoon');
+assert(!Trend.bars(late,47103)[24],'no afternoon candle before a trade');
+assert.equal(Trend.bars(late,47103)[25].open,10);
+assert(!Trend.bars(late,47400)[26],'no new empty candle at a closing boundary');
 for(const clock of [Three,Ten]){
  const k=60/clock.step,values=Array(4*k+1).fill(null),quality=new Uint8Array(values.length);
  for(const i of [0,k,2*k,4*k]){values[i]=i/k;quality[i]=1}
@@ -59,3 +64,25 @@ for(const clock of [Three,Ten]){
  assert.equal(m[clock.mid+1],9);assert(Number.isNaN(m[clock.mid+2]));
 }
 console.log('Minute trace continuity, real gaps, fast moves, morning/afternoon sessions and 5-minute OHLC cursor bounds passed.');
+
+// A last live 1-minute cell can contain a timed :32 quote. The header,
+// K close and plotted marker must agree on its price and trading second.
+{
+ const code='600000',s={day:'2026-12-30',stamp:'09:31',asof:'09:31:32',yest:[],up:[],down:[],lines:{
+   [code]:{base:10,p:[10,10],tick:{i:1,time:'09:31:32',price:10.8}}
+ }};
+ const stock={code,name:'样本'},m=Model.compile(s,false,false,null,[{title:'题材',stocks:[stock]}]),row=m.byCode.get(code);
+ const time=text.slice(text.indexOf('function timeLabel('),text.indexOf('const esc='));
+ const nodes={},$=id=>nodes[id]??={children:[],attrs:{},clientWidth:620,showModal(){this.open=true},
+   setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}};
+ const viewer=new Function('Model','compiled','s','tableRows','$',time+
+   'const top=compiled.end,max=top,timeline=Model,times=Model.times,reviewMode=true,historical=false,window={addEventListener(){}},'+
+   'stop=()=>{},sign=()=>"",esc=String,fmtPrice=x=>x.toFixed(2),pct=String,num=Number.isFinite,set=(id,html)=>$(id).textContent=html;'+
+   src('trend')+';return Trend;')(Model,m,s,[row],$);
+ viewer.init();viewer.open(row);
+ assert.match($('trendPoint').textContent,/09:31:32/);
+ assert.match($('trendPoint').textContent,/10\.80/);
+ assert(+$('trendMark').attrs.cy>=14&&+$('trendMark').attrs.cy<=246);
+ $('trendSwitch').onclick({target:{dataset:{chart:'k'}}});
+ assert.match($('trendPoint').textContent,/09:31:32.*形成中.*收 <b>10\.80/);
+}

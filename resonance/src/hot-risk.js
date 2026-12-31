@@ -3,8 +3,14 @@ const HotRisk=(()=>{
  const num=Number.isFinite,epsilon=1e-9;
  // A carried chart value is usable for at most two live polls. Complete
  // historical change tapes (quality 4) intentionally hold a settled price.
- const stale=(row,i,clock)=>row?.quality?.[i]===3&&!(clock.at(i)-row.bucket?.[i]<=6);
+ function stale(row,i,clock,captured=0){
+   const quality=row?.quality?.[i];
+   if(!quality||quality===4)return false;
+   const at=row.bucket?.[i];
+   return at<captured||quality===3&&!(clock.at(i)-at<=6)
+ }
  function compile(market,clock,stocks,asof='',auctionStamp){
+  const captured=asof?clock.toSec(asof):0;
   const roster=[...new Map(stocks.map(s=>[s.code,s])).values()];
   const events=[],states=[],memory=new Map(roster.map(s=>[s.code,{deep:false,floor:false,seen:false}]));
   const members=roster.map(s=>({s,r:market.byCode.get(s.code),m:memory.get(s.code),down:market.memberships.get(s.code)?.[2]}));
@@ -15,6 +21,10 @@ const HotRisk=(()=>{
    if(!bySlot.has(e.i))bySlot.set(e.i,[]);
    bySlot.get(e.i).push(e)
   }
+  // The latest quote can precede a 3s / 10s close or be inside the
+  // last live minute. Use the actual cutoff for both capture and alerts.
+  const stamp=i=>i===market.end&&market.latest&&market.latest!==clock.seconds(clock.times[i])?
+    market.latest:clock.times[i];
   let collectiveOn=false,broadHeld=false,rollingHeld=false;
   const note=(s,i,kind,change,reason,time)=>{
    // 09:30 is a chart coordinate. Only events lacking a vendor timestamp
@@ -22,11 +32,11 @@ const HotRisk=(()=>{
    const seen=!i&&!time&&auctionStamp?.(s?.code||'',kind);
    if(seen)reason+=' · 竞价首次观测';
    return {hot:true,c:s?.code||'',name:s?.name||'',rank:s?.rank??null,i,
-     time:time||seen||clock.times[i],kind,change,reason,source:'同花顺人气前30 · '+reason}
+     time:time||seen||stamp(i),kind,change,reason,source:'同花顺人气前30 · '+reason}
   };
   for(let i=0;i<=market.end;i++){
    // The group cannot have signalled before its constituents were known.
-   if(asof&&clock.seconds(clock.times[i])<asof)continue;
+   if(asof&&clock.seconds(stamp(i))<asof)continue;
    const snapshot={n:0,up:0,down:0,avg:null,deep:[],floors:[],unverified:[],collective:null};
    const at=bySlot.get(i),board=at?new Map():null;
    // Preserve verified seal/open/reseal changes even within one chart bucket.
@@ -46,7 +56,7 @@ const HotRisk=(()=>{
    let sum=0,count=0,changeSum=0,changes=0,falling=0,missingDeep=0,missingFloors=0;
    let absentDown=0,absentFall=0,absentLoss=0,absentDelta=0;
    for(const {s,r,m,down} of members){
-    const expired=stale(r,i,clock),v=expired?null:r?.v[i];
+    const expired=stale(r,i,clock,captured),v=expired?null:r?.v[i];
     let floor=null;
     if(down&&down.first<=i){
      if(i===market.end&&down.unknown)floor=null;

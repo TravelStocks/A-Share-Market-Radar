@@ -1573,6 +1573,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    return (!up||up>prev&&(!line?.up||eq(up,line.up)))&&
      (!down||down>0&&down<prev&&(!line?.down||eq(down,line.down)))
  }
+ // The polling clock starts before the afternoon open and runs past
+ // 11:30. A lunch stamp would round up into the first afternoon cell.
+ // Keep actual 11:30 closes, 13:00 opens and delayed closing quotes.
+ const quoteStamp=(time,until)=>time>='09:25:00'&&time<=until&&(time<='11:30:00'||time>='13:00:00');
  function putQuotes(map,prior,repair){
    let maxTime='';
    const now=clock(),live=now.active&&s.day===now.day;
@@ -1585,8 +1589,8 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // not modify the original row used to verify provider timing.
      const q=(!packet.down&&existing?.down||!packet.up&&existing?.up)?
        {...packet,down:packet.down||existing.down,up:packet.up||existing.up}:packet;
-     if(!q?.time||!Number.isFinite(q.price)||q.price<=0||!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
-       q.time<'09:25:00'||q.time>(s.day===now.day?now.time:'23:59:59'))continue;
+     if(!Number.isFinite(q.price)||q.price<=0||!Number.isFinite(q.prev)||q.prev<=0||q.day&&q.day!==s.day||q.code&&q.code!==c||
+       !quoteStamp(q.time,s.day===now.day?now.time:'23:59:59'))continue;
      // Ignore inconsistent packets before updating the freshness clock.
      // No stated limits is a valid case and cannot imply a nominal 10% band.
      const {down:lower,up:upper}=q;
@@ -1714,18 +1718,21 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  async function loadMinutes(){
     while(!paused&&minutes.size){
       const day=s.day;
-      let c,priority=-1;
-      for(const code of minutes){
+      // The subscription list can put plans ahead of holdings. Follow
+      // the current guard's holding-first order on every free slot.
+      const guarded=day===protectedDay&&protectedCodes.find(code=>minutes.has(code)&&!pending.has(day+code));
+      let c=guarded,priority=-1;
+      if(!guarded)for(const code of minutes){
         if(pending.has(day+code))continue;
-        const rank=day===protectedDay&&protectedCodes.includes(code)?4:preferred.has(code)?3:urgent.has(code)?2:watched.has(code)?1:0;
-        if(rank>priority){c=code;priority=rank;if(rank===4)break}
+        const rank=preferred.has(code)?3:urgent.has(code)?2:watched.has(code)?1:0;
+        if(rank>priority){c=code;priority=rank;if(rank===3)break}
       }
       if(!c)return;
       minutes.delete(c);
       if(!wanted(c)||pending.has(day+c)||floorChecks.has(c)||floorChecks.has('minute:'+c)||
          !minuteDue(c,Date.now()))continue;
       const prior=lastFetch.get(day+c),request={at:Date.now()};
-      const first=priority===4&&!prior&&needsFirstChart(c);
+      const first=guarded&&!prior&&needsFirstChart(c);
       const retry=prior&&request.at-prior.at<65000;
       const id=epoch,current=s,line=s.lines[c];
       pending.add(day+c);lastFetch.set(day+c,request);
@@ -1957,7 +1964,7 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
        // before the public pool arrives. Never roll over on a timer alone.
        const now=clock();
        if(!fast||day!==now.day||!now.active||!Object.entries(q).some(([c,r])=>
-         watched.has(c)&&r?.day===day&&r.code===c&&r.time>='09:25:00'&&r.time<=now.time&&r.price>0&&r.prev>0))return;
+         watched.has(c)&&r?.day===day&&r.code===c&&quoteStamp(r.time,now.time)&&r.price>0&&r.prev>0))return;
        openDay(day);prior=null
      }
      // The 80-symbol boundary controls transport only. A core in a

@@ -27,7 +27,7 @@ function chart(width,clock){
  const state={start:0,end:t.mid/20,span:t.mid,stats,sets:[[]],lines:[],on:[true],signals:[],live:true};
  function render(changes={}){
    Object.assign(state,changes);
-   ticks.length=0;draw(state);
+   ticks.length=0;draw({...state});
    assert(ticks.length>=2,'a labelled trading window');
    return i=>ticks[0]+(ticks.at(-1)-ticks[0])*(i-state.start)/state.span
  }
@@ -37,10 +37,10 @@ function chart(width,clock){
    for(const [id,fn] of frames){frames.delete(id);fn()}
  };
  const click=(x,y)=>handlers.click(point(x,y)),key=key=>handlers.keydown({key,preventDefault(){}});
- return {render,click,key,move,calls,state,t,tip:elements.tip,empty:elements.noChart}
+ return {render,click,key,move,calls,state,t,tip:elements.tip,empty:elements.noChart,handlers}
 }
 function verify(width,clock){
- const {render,click,key,move,calls,state,t,tip,empty}=chart(width,clock);
+ const {render,click,key,move,calls,state,t,tip,empty,handlers}=chart(width,clock);
  const x=render(),end=state.end,earlier=end/2;
  // At 09:36 only 5% of the morning axis contains prices. Neither the
  // remaining 95% nor the value badges and left scale should enter replay.
@@ -56,6 +56,12 @@ function verify(width,clock){
  assert.deepEqual(calls,[end-1,earlier],'earlier samples remain selectable, Escape clears focus');
  // Counterexample to suppressing every last point: an archive can select
  // its own end. A zoomed left edge is relative to start, never day zero.
+ key('ArrowLeft');assert(!tip.hidden);handlers.blur();assert(tip.hidden);
+ let stopped=false;
+ key('ArrowLeft');handlers.keydown({key:'Escape',preventDefault(){},stopPropagation(){stopped=true}});
+ assert(stopped&&tip.hidden,'Esc on a crosshair must not reset the replay');
+ move(x(earlier));render({theme:'changed'});assert(tip.hidden,'no carry between themes');
+ key('ArrowLeft');render({step:60});assert(tip.hidden,'clear the old slot on a different clock');
  const start=900/t.step,stop=2*start;
  const zoom=render({start,end:stop,span:stop-start,zoom:true,live:false});
  click(zoom(start));click(zoom(stop));

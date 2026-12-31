@@ -97,6 +97,22 @@ const stock={code:'600003',name:'持仓',theme:'组一',heldOnly:true,planLabel:
  }
 }
 {
+ // A full change tape can lack the first afternoon print. The open
+ // warning survives, but the last verified time stays in the morning.
+ const code=stock.code,asof='13:00:03';
+ const s={day,asof,stamp:'13:00',up:[],down:[],yest:[],lines:{[code]:{base:10,down:9}}};
+ const tape={day,stocks:{[code]:[[41397,9.4],[46803,9.6]]}};
+ const plans=new Map([[code,stock]]),m=Three.compile(s,false,false,tape,[{title:'组一',stocks:[stock]}],[stock]);
+ const cycle=Cycle.compile(m,s,Relay.compile(m,Three,plans),Three,m.end);
+ const book=Guard.compile(m,s,plans,cycle,PlanRisk.compile(m,Three,[stock],cycle));
+ const at=i=>Guard.at(book,Three.mid+i,null,s.lines)[0];
+ assert.equal(at(0).causes.find(c=>c.id==='deep').since,'11:29:57');
+ assert(at(1).quoteMissing&&at(1).causes.find(c=>c.id==='deep')?.unknown,'waiting for first afternoon trade');
+ assert.equal(at(1).lastQuote,'11:30:00');
+ assert(!at(2).quoteMissing&&!at(2).causes.some(c=>c.id==='deep'));
+ assert.equal(at(2).lastQuote,'13:00:03')
+}
+{
  // No seconds observed from 09:30:06 through 09:31:00. A minute-only
  // recovery must not rewrite the clock or silently clear a holding risk.
  for(const [initial,loss,minute,id] of [[10,9.4,9.6,'deep'],[11,10.8,11,'broken']]){

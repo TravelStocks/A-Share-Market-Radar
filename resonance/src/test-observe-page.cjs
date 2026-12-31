@@ -71,7 +71,7 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    assert.doesNotMatch(await txt('#riskList'),/平安银行/);
    await click('#tb [data-trend="002439"]');assert(await $('#trendDialog').isVisible());
    const times=()=>$('#trendPlot text').allTextContents().then(ts=>ts.filter(t=>t.includes(':')||t==='午休'));
-   const am=['09:30','10:00','10:30','11:00','11:30'];
+   const am=['09:30','09:40','09:50','10:00']; // 09:46 opens the half-hour window
    assert.deepEqual(await times(),am);
    await click('#trendSwitch [data-chart="k"]');assert.match(await txt('#trendSource'),/采样 K 线/);
    assert.deepEqual(await times(),am);

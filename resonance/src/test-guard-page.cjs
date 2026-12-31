@@ -60,7 +60,23 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   assert.equal(await $('[data-guard-row="002583"]').count(),1);
   assert.match(await read('[data-guard-row="002583"]'),/持仓＋计划[\s\S]*示例预案/);
   assert.match(await read(row),/<img src=x>/);assert.equal(await $('#guard img').count(),0);
+  // Stay in a stock chart while another holding drops. The live guard
+  // must remain readable and never start a second alarm behind the dialog.
+  await $('#tb [data-trend]').first().click();
   await move({'600519':9,'002583':10.2});
+  const liveBadge=$('#trendDialog .dialogGuard');
+  assert(await liveBadge.isVisible(),'intraday risk must remain visible inside a stock chart');
+  assert.match(await liveBadge.innerText(),/贵州茅台.*跌停/);
+  assert.equal((await liveBadge.innerText()).split('贵州茅台').length,2);
+  await p.setViewportSize({width:320,height:488});
+  await $('#trendDialog').evaluate(el=>el.scrollTop=el.scrollHeight);
+  await tick(250);
+  assert(await liveBadge.evaluate(el=>{
+   const d=el.closest('dialog').getBoundingClientRect(),r=el.getBoundingClientRect();
+   return r.top>=d.top&&r.bottom<=d.bottom&&el.scrollWidth<=el.clientWidth+1
+  }));
+  await snap('#trendDialog','risk-in-chart');
+  await click('#closeTrend');await p.setViewportSize({width:1610,height:1000});
   assert.match(await read(pin),/自身跌停/);
   assert.equal(await $('#tb [data-code="600519"]').count(),0);
   await click('#largeAlerts');await click('[data-channel="hot"]');

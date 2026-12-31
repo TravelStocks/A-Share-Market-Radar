@@ -12,13 +12,13 @@ const PositionRisk=(()=>{
    // sources in batches; sort a copy, never reorder the shared tape.
    const points=(row.raw||[]).filter(q=>q.source!=='分钟价'&&q.source!=='盘中采样')
      .map(q=>({t:Three.toSec(q.time),price:q.price})).sort((a,b)=>a.t-b.t);
-   let peak=0,highAt=null,last=null,price=null,since=null,k=0;
+   let peak=0,highAt=null,last=null,price=null,since=null,k=0,conflict=false;
    const depth=()=>100*(peak-price)/peak;
    const reason=()=>'日内观测高点 '+peak.toFixed(2)+' → '+price.toFixed(2)+'，回撤 '+depth().toFixed(2)+'%';
    function observe(t,value,i){
      if(!(value>0)||!Number.isFinite(value)||t<34200||t>54000||t>41400&&t<46800)return;
      if(!row.history&&last!=null&&t-last>6)highAt=null;
-     last=t;price=value;
+     conflict=false;last=t;price=value;
      if(price>=peak){peak=price;highAt=t}
      const drop=depth();
      if(since&&drop<=limit/2+epsilon)since=null;
@@ -32,12 +32,20 @@ const PositionRisk=(()=>{
      // and any open alarm until the next real quote proves a recovery.
      if(i===Three.mid+1){highAt=last=null}
      while(k<points.length&&points[k].t<=now){
-       const q=points[k++];observe(q.t,q.price,i)
+       // Sources are appended in batches, so their order cannot settle a
+       // disputed second. Hold the last verified price and alarm instead.
+       const q=points[k++];
+       let disputed=false;
+       while(k<points.length&&points[k].t===q.t){
+         if(points[k++].price!==q.price)disputed=true
+       }
+       if(disputed)conflict=true;
+       else observe(q.t,q.price,i)
      }
      // The complete archived tape stores changes only. A live carried
      // price (quality 3) never acts as a fresh high or a recovery.
-     if(row.history&&row.bucket[i]>=(i>Three.mid?46800:34200)&&now!==last)observe(now,row.p[i],i);
-     if(since)states[i]={since,reason:reason(),unknown:last==null||now-last>6,drop:depth(),peak,price}
+     if(row.history&&!conflict&&row.bucket[i]>=(i>Three.mid?46800:34200)&&now!==last)observe(now,row.p[i],i);
+     if(since)states[i]={since,reason:reason(),unknown:conflict||last==null||now-last>6,drop:depth(),peak,price}
    }
    return {states,events}
  }

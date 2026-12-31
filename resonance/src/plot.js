@@ -9,6 +9,9 @@ function graphView(goto){
  }
  const mono='"Cascadia Mono",Consolas,monospace';
  function draw(data,resize=false){
+  if(S&&(S.day!==data.day||S.step!==data.step||S.theme!==data.theme)){
+    cancelPointer();hover=-1;hoverY=-1
+  }
   S=data;
   // ResizeObserver delivers layout changes before paint. Do not force
   // a full layout between updating the overview and drawing the table.
@@ -17,7 +20,9 @@ function graphView(goto){
   const small=w<600;
   px=Math.min(window.devicePixelRatio||1,2.5);
   const g=ctx(plot),n=S.end,{start,span}=S;
-  left=small?37:50;right=w-(small?48:67);bottom=h-78;zero=h-50;base=14;
+  const caption=$('traceCaption'),showName=!!caption&&w<600&&h>=196;
+  if(caption)caption.hidden=!showName;
+  left=small?37:50;right=w-(small?48:67);bottom=h-78;zero=h-50;base=showName?38:14;
   const wide=right-left;
   X=i=>left+wide*(i-start)/span;
   let min=0,max=0,visible=false;
@@ -238,13 +243,17 @@ function graphView(goto){
    cursorFrame=0;inspect(...point(lastPointer));lastPointer=null
   })
  },{passive:true});
- el.addEventListener('pointerleave',()=>{cancelPointer();inspect(-1,0)});
+ function clearPreview(){cancelPointer();inspect(-1,0)}
+ el.addEventListener('pointerleave',clearPreview);
+ el.addEventListener('blur',clearPreview);
+ el.addEventListener('pointercancel',clearPreview);
  el.addEventListener('click',e=>{cancelPointer();if(S&&w){locate(point(e)[0]);inspect(-1,0)}});
  el.addEventListener('keydown',e=>{
   if(!S||!w)return;
   cancelPointer();
   if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
-  if(e.key==='Enter'&&hover>=0)locate(hover);if(e.key==='Escape')inspect(-1,0)
+  if(e.key==='Enter'&&hover>=0)locate(hover);
+  if(e.key==='Escape'&&hover>=0){e.preventDefault();e.stopPropagation?.();inspect(-1,0)}
  });
  new ResizeObserver(()=>{if(S)draw(S,true)}).observe(el);
  return draw

@@ -2,6 +2,7 @@
 // that watch's baseline count. All views consume the same 3-second scan.
 const Relay=(()=>{
  const windowSec=60,threshold=.8,follow=.4,epsilon=1e-9;
+ const quorum=count=>Math.max(2,Math.ceil((count-1)/3));
  function gaveBack(price,base,peak){
    const gain=peak-base;
    return base>0&&gain>=.03-epsilon&&Three.pct(peak,base)>=threshold-epsilon&&price-base+epsilon<gain*.5
@@ -53,7 +54,7 @@ const Relay=(()=>{
  }
  function scan(title,rows,plans,end,latest){
    const cores=rows.filter(r=>isCore(r,plans)),events=[],states=[];
-   const needed=Math.max(2,Math.ceil((rows.length-1)/3)),cutoff=Three.toSec(latest);
+   const needed=quorum(rows.length),cutoff=Three.toSec(latest);
    const last=new Map(),armed=new Map();
    const follows=(value,from,dir)=>dir*Three.pct(value,from)>=follow-epsilon&&Math.abs(value-from)>=.02-epsilon;
    let watch=null;
@@ -158,5 +159,5 @@ const Relay=(()=>{
    const quoted=(title,i)=>groups.get(title).cores.filter(r=>sample(r,slot(i),3)).length;
    return {groups,events,state,quoted}
  }
- return {compile,scan,isCore,threshold,follow,windowSec,gaveBack,moments}
+ return {compile,scan,isCore,threshold,follow,windowSec,gaveBack,moments,quorum}
 })();

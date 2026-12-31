@@ -18,6 +18,49 @@ function run(prices,{end=70,begin=base,stocks=roster,yest=yesterday,known=true,d
 }
 const plain=()=>10;
 {
+ // A cursor inside lunch still maps to the 13:00 grid cell. Neither
+ // that clock nor an out-of-session print can finish a morning repair.
+ const core=roster[0],code=core.code;
+ function status(asof,stage,values,line={}){
+   const s={day,prevDay,stamp:asof.slice(0,5),asof,up:[],down:[],yest:[],
+     lines:{[code]:{base:10,down:9,...line}}};
+   const tape=values&&{day,stocks:{[code]:values}};
+   const m=Three.compile(s,false,false,tape,[{title,stocks:[core]}]);
+   const rows=m.groups.get(title)[3];
+   return Cycle.scan(title,rows,rows,m,s,{read:()=>({stage})}).states.at(-1)
+ }
+ const morning=[[41370,9],[41373,9.10]];
+ assert.equal(status('11:30:00','rise',morning).checks[0].elapsed,27);
+ const complete=[[41337,9],[41340,9.10]];
+ for(const at of ['11:30:00','11:32:00','13:00:00']){
+   const state=status(at,'rise',complete);
+   assert(state.checks[0].repaired&&state.level===0,'completed by lunch at '+at)
+ }
+ for(const at of ['11:32:00','13:00:00']){
+   const c=status(at,'rise',morning.concat([[41460,9.10]])).checks[0];
+   assert(c.risk&&!c.repaired&&!c.known&&!c.holding,'no repair during lunch at '+at)
+ }
+ const stale=status('13:00:00','rise',null,{alertSamples:[['11:29:57',9],['12:59:59',9.10]]});
+ assert(stale.checks[0].risk&&!stale.checks[0].known&&!stale.checks[0].holding);
+ const afternoon=morning.concat([[46800,9.10]]);
+ for(const stage of ['rise','shock','range','fall']){
+   const late=stage==='range'||stage==='fall';
+   const before=status('13:00:59',stage,afternoon),after=status('13:01:00',stage,afternoon);
+   assert.equal(before.checks[0].elapsed,59);
+   assert.equal(before.level,late?2:1);
+   assert(after.checks[0].repaired);
+   assert.equal(after.level,late?2:0);
+   assert.equal(after.lock?.time,late?'11:29:30':undefined)
+ }
+ // A minute backfill can show a touch, never a fresh quote in a gap.
+ for(const close of [9,9.03,9.10]){
+   const c=status('09:31:00','rise',null,{frames3:[9,9.10],p:[9,close]}).checks[0];
+   assert(c.risk&&!c.known&&!c.holding&&!c.sealed,'stale core at minute close '+close)
+ }
+ const bar=status('09:31:00','fall',null,{p:[10,9]});
+ assert(bar.checks[0].risk&&!bar.checks[0].known&&bar.lock?.observedOnly&&bar.level===2);
+}
+{
  const x=run(plain);
  assert.equal(x.state(19).level,0);
  assert.equal(x.state(20).level,1);

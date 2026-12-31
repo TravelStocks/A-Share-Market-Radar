@@ -95,11 +95,13 @@ const Cycle=(()=>{
  const cutoff=9*3600+45*60,hold=60;
  const seconds=t=>t?Three.toSec(t):Infinity;
  const stamp=t=>Three.hms(t);
+ const trading=t=>t>=33900&&t<=41400||t>=46800&&t<=54000;
  function tracker(row,market,s){
    const line=s.lines[row.code]||{},down=market.memberships.get(row.code)?.[2];
-   const limit=line.down||down?.limit,seenAt=seconds(line.downSeenAt);
+   const limit=line.down||down?.limit,seen=seconds(line.downSeenAt);
+   const seenAt=trading(seen)?seen:Infinity;
    const hits=(market.events||[]).filter(e=>e.c===row.code&&['跌停','再跌停'].includes(e.kind))
-     .map(e=>seconds(e.time)).sort((a,b)=>a-b);
+     .map(e=>seconds(e.time)).filter(trading).sort((a,b)=>a-b);
    // Tape entries are changes. A dip between two grid closes also restarts
    // the timer. Live/minute quotes instead need repeated real observations.
    const instant=q=>q.sec??seconds(q.time);
@@ -108,7 +110,9 @@ const Cycle=(()=>{
    function hit(){risk=touched=true;repaired=false;since=null}
    const outside=v=>limit>0&&row.base>0&&(v-limit)*100>=row.base-1e-7;
    return (i,t)=>{
-     if(prior<=41400&&t>=46800){since=last=null;price=null}
+     // A partial first afternoon cell can have a cutoff inside lunch.
+     // A change-only archive must not carry the morning timer through it.
+     if(prior<=41400&&t>41400){since=last=null;price=null}
      const prev=prior;prior=t;
      while(h<hits.length&&hits[h]<=t){
        if(hits[h]>prev)hit();
@@ -117,11 +121,14 @@ const Cycle=(()=>{
      if(!touched&&seenAt<=t)hit();
      while(p<points.length&&instant(points[p])<=t){
        const q=points[p++],at=instant(q);
-       if(at<34200&&t>=34200&&q.price!==limit)continue;
+       if(!trading(at)||at<34200&&t>=34200&&q.price!==limit)continue;
        if(Three.eq(q.price,limit))hit();
        // Minute closes can invalidate a hold, but never fill a missed
        // second-level quote or establish 60 seconds of continuous repair.
-       if(!row.history&&q.source==='分钟价'&&risk&&outside(q.price))continue;
+       if(!row.history&&q.source==='分钟价'){
+         if(!outside(q.price))since=null;
+         continue
+       }
        // Never credit qualifying time before the last hit in this bucket.
        const start=hits[h-1]??(seenAt<=t?seenAt:0);
        if(!row.history&&last!=null&&at-last>5)since=null;
@@ -245,6 +252,7 @@ const Cycle=(()=>{
    let lock=null,retreat=null,clearAt=null;
    const firstTouch=new Map(),indirectTouches=new Set();
    for(const e of market.events)if(e.kind==='跌停'||e.kind==='再跌停'){
+     if(!trading(seconds(e.time)))continue;
      const id=e.i+'/'+e.c;
      if(!firstTouch.has(id)||e.time<firstTouch.get(id)){
        firstTouch.set(id,e.time);

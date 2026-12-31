@@ -3,7 +3,7 @@
 const RiskRail=(()=>{
  let channel='all',source,entries=[],shown=[],day='',view='',lastCount=-1;
  const observed=new Map(),opened=new Set(),foldKey='theme-radar.merge-risk.v1';
- let markup=[],merged=false,liveDay='';
+ let markup=[],folded=[],merged=false,liveDay='';
  try{merged=localStorage.getItem(foldKey)==='1'}catch{}
  function trackDay(){
    if(!historical&&liveDay!==s.day){observed.clear();liveDay=s.day}
@@ -94,7 +94,7 @@ const RiskRail=(()=>{
    }
    entries=[...rows.values()].sort((a,b)=>b.i-a.i||Model.seconds(b.time).localeCompare(Model.seconds(a.time))||
      order[family(b)]-order[family(a)]);
-   source=cache;lastCount=-1;markup=[]
+   source=cache;lastCount=-1;markup=[];folded=[]
  }
  function item(e,id,standalone=false,detail=false){
    const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
@@ -127,10 +127,16 @@ const RiskRail=(()=>{
    return JSON.stringify([group(e),e.c,e.kind,e.theme,e.planLabel,e.type,e.hot,e.rank,e.market,e.span,
      e.kind==='退潮预警'?[e.reason,e.planRank,e.source]:null])
  }
+ // The oldest entry has a stable replay index even when the cursor moves.
+ // Never share markup across a corrected data set, channel or theme.
+ function grouped(i){
+   const k=shown.length-1-i;
+   return folded[k]??={key:bucket(shown[i])}
+ }
  function groupedRows(){
    const batches=[],byKey=new Map();
    shown.forEach((e,i)=>{
-     const k=bucket(e),batch=k&&byKey.get(k);
+     const k=grouped(i).key,batch=k&&byKey.get(k);
      if(batch)batch.push(i);
      else{
        const ids=[i];
@@ -139,15 +145,16 @@ const RiskRail=(()=>{
      }
    });
    return batches.map(ids=>{
-     const i=ids[0],e=shown[i],record=item(e,i,true);
+     const i=ids[0],e=shown[i],row=grouped(i);
+     const record=row.head??=item(e,i,true);
      if(ids.length===1)return record;
-     const expanded=opened.has(bucket(e));
+     const expanded=opened.has(row.key);
      const text=expanded?'收起':ids.length+' 次';
      const title=e.name+' · '+e.kind+' · '+ids.length+' 次，'+(expanded?'收起':'逐条查看');
      return '<div class="riskBatch"><div class="riskUnit">'+record+'<button class="riskTimes" data-times="'+
        (shown.length-1-i)+'" aria-expanded="'+expanded+'" aria-label="'+esc(title)+'" title="'+esc(title)+'">'+
        text+icon('chev',12)+'</button></div>'+
-       (expanded?ids.slice(1).map(j=>item(shown[j],j,true,true)).join(''):'')+'</div>'
+       (expanded?ids.slice(1).map(j=>grouped(j).detail??=item(shown[j],j,true,true)).join(''):'')+'</div>'
    })
  }
  function paint(){

@@ -1,7 +1,16 @@
 'use strict';
 const $=id=>document.getElementById(id),{num,eq,mean}=Model;
 let timeline=Three,{times,back,index,atLimit}=timeline,zoomTime=false;
-const timeLabel=i=>timeline.step<60&&i===max&&compiled?.latest<times[i]&&compiled.latest>='09:30:00'?compiled.latest:times[i];
+function timeLabel(i){
+ if(i===max){
+   if(timeline.step<60&&compiled?.latest<times[i]&&compiled.latest>='09:30:00')return compiled.latest;
+   // A live minute can contain an actual tick after :00. Show its cutoff
+   // without extending completed bars, archives or the lunch boundary.
+   if(!historical&&timeline.step===60&&s.asof?.slice(0,5)===times[i]&&s.asof>times[i]+':00'&&
+      i!==timeline.mid&&i!==timeline.last)return s.asof
+ }
+ return times[i]
+}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d=2)=>num(v)?(v>0.00001?'+':'')+(Math.abs(v)<.00001?0:v).toFixed(d):'—';
 const fmtPrice=v=>num(v)?v.toFixed(2):'—';
@@ -394,7 +403,8 @@ function rebuild(data,at){
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
- if(at)seek=Math.min(max,index(at,true));
+ // A time in a shared link is an upper bound, including minute-only days.
+ if(at)seek=Math.min(max,index(at));
  cache=null;render();spotlight.prune(RiskWatch.discard);announce(native)
 }
 function visible(r){return timeline.visible(r,top,max)}
@@ -548,7 +558,11 @@ function render(){
  buttons('mode','mode',mode);
  const axis=Trend.session(timeline,top,timeLabel(top));
  const {start,span}=Trend.windowRange(timeline,axis,zoomTime);
- plot({end:axis.end,start,span,zoom:zoomTime,live:!historical&&seek==null,stats,sets,lines,on,pin,signals:cache.signals});
+ plot({end:axis.end,start,span,zoom:zoomTime,live:!historical&&seek==null,day:s.day,step:timeline.step,theme,stats,sets,lines,on,pin,signals:cache.signals});
+ const mark=focus?focus.name+' '+pct(focus.v[top]):'';
+ const caption=theme+(mark?'　·　'+mark:'');
+ if($('traceCaption').textContent!==caption)$('traceCaption').textContent=caption;
+ $('graph').setAttribute('aria-label',caption+'。左右键预览，回车定位回放，Esc 关闭预览');
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
  const stamp=deskStamp(top);$('track').setAttribute('aria-valuetext',stamp);$('moment').textContent=stamp;
  buttons('granularity','step',timeline.step);
@@ -738,7 +752,35 @@ function renderTable(groups){
  paintRows(rows,cols.length);
  SealBook.refresh(bookTime);quoteCoverage()
 }
-let eventSource,eventScope;
+// A replay step changes the cutoff but usually leaves the event universe
+// unchanged. Keep one ordered list for this exact set of memberships.
+let eventView;
+function orderedEvents(starts,riskOnly){
+ const prior=eventView,plans=PlanMonitor.events,watch=RiskWatch.events;
+ if(prior&&prior.cache===cache&&prior.scope===scope&&prior.plans===plans&&prior.watch===watch&&
+    starts.size===prior.starts.size&&[...starts].every(([code,first])=>prior.starts.get(code)===first))return prior;
+ const events=scope===2||scope===3||riskOnly?cache.signals.filter(e=>(!riskOnly||signalStyle(e.kind).risk)):[];
+ if(scope===6||scope===3||riskOnly){
+   for(const e of cache.velocity.events)if((scope===6||e.inTheme)&&(!riskOnly||e.rate<0))events.push(e)
+ }
+ if(reviewMode&&(scope===2||scope===3||riskOnly)){
+   events.push(...PlanMonitor.events.filter(e=>e.theme===theme))
+   events.push(...RiskWatch.events.filter(e=>(!riskOnly||signalStyle(e.kind).risk)&&(e.theme===theme||e.c&&starts.has(e.c))))
+ }
+ if(scope!==2&&scope!==6)for(const e of compiled.events){
+   if(scope===1){
+     if(e.j!==2||e.type!=='board')continue;
+   }else{
+     if(!starts.has(e.c)||e.i<starts.get(e.c))continue;
+     if(scope===0&&e.type!=='board'||scope===4&&e.type!=='move')continue;
+     if(riskOnly&&!signalStyle(e.kind).risk)continue;
+   }
+   events.push(e)
+ }
+ const priority=e=>e.kind==='退潮预警'?3:e.type==='board'?2:e.type==='move'?0:1;
+ events.sort((a,b)=>Model.seconds(b.time).localeCompare(Model.seconds(a.time))||priority(b)-priority(a));
+ return eventView={cache,scope,plans,watch,starts,events,html:[]}
+}
 function renderEvents(groups){
  buttons('scope','scope',scope);
  const market=reviewMode?groups[2]:compiled.groups.get('全市场')[2].filter(visible),[n,m]=boardCounts(market);
@@ -752,33 +794,14 @@ function renderEvents(groups){
  }
  set('moveCounts','<span class="pos">涨超5% <b>'+zones[2]+'</b></span><span class="neg '+(zones[0]?'hasDrops':'')+'">跌超5% <b>'+zones[0]+'</b></span>');
  const riskOnly=scope===5;
- const events=scope===2||scope===3||riskOnly?cache.signals.filter(e=>e.i<=top&&(!riskOnly||signalStyle(e.kind).risk)):[];
- if(scope===6||scope===3||riskOnly){
-   for(const e of cache.velocity.events)if(e.i<=top&&(scope===6||e.inTheme)&&(!riskOnly||e.rate<0))events.push(e)
- }
- if(reviewMode&&(scope===2||scope===3||riskOnly)){
-   events.push(...PlanMonitor.events.filter(e=>e.i<=top&&e.theme===theme))
-   events.push(...RiskWatch.events.filter(e=>e.i<=top&&(!riskOnly||signalStyle(e.kind).risk)&&(e.theme===theme||e.c&&starts.has(e.c))))
- }
- const breaks=new Map();
- if(scope!==2&&scope!==6)for(const e of compiled.events){
-   if(e.i>top)continue;
-   if(scope===1){
-     if(e.j!==2||e.type!=='board')continue;
-   }else{
-     if(!starts.has(e.c)||e.i<starts.get(e.c))continue;
-     if(scope===0&&e.type!=='board'||scope===4&&e.type!=='move')continue;
-     if(riskOnly&&!signalStyle(e.kind).risk)continue;
-   }
-   if(e.kind==='炸板')breaks.set(e.c,(breaks.get(e.c)||0)+1);
-   events.push(e)
- }
- const priority=e=>e.kind==='退潮预警'?3:e.type==='board'?2:e.type==='move'?0:1;
- const previous=allEvents;
- allEvents=events.sort((a,b)=>Model.seconds(b.time).localeCompare(Model.seconds(a.time))||priority(b)-priority(a));
+ const previous=allEvents,lastView=eventView;
+ const view=orderedEvents(starts,riskOnly);
+ allEvents=view.events.filter(e=>e.i<=top);
  // Aggregate counts may exceed what minute prices and live samples can timestamp.
  const gaps=[];
  if((scope===0||scope===3||riskOnly)&&top===max&&(top===timeline.last||seek==null)){
+   const breaks=new Map();
+   for(const e of allEvents)if(e.kind==='炸板')breaks.set(e.c,(breaks.get(e.c)||0)+1);
    for(const c of starts.keys()){
      const up=compiled.memberships.get(c)[0],miss=(up?.count||0)-(breaks.get(c)||0);
      if(miss>0&&visible(up))gaps.push({name:up.name,miss})
@@ -792,12 +815,18 @@ function renderEvents(groups){
  set('ticker','<div class="tickerline"><span>'+(reviewMode?'本组曾跌停':'全市曾跌停')+' <b>'+market.length+'</b></span><span class="'+(n?'atFloor':'')+'">仍在板 <b>'+n+'</b></span><span>已撬开 <b>'+m+'</b></span></div>');
  // The cursor can advance without adding a single alert. A same-size
  // replacement or correction must still redraw and preserve click indices.
- const unchanged=cache===eventSource&&scope===eventScope&&previous.length===allEvents.length&&
+ const unchanged=lastView===view&&previous.length===allEvents.length&&
    allEvents.length&&allEvents.every((e,i)=>previous[i]===e);
- eventSource=cache;eventScope=scope;
  if(unchanged)return;
  setLog('events',allEvents.map((e,position)=>{
-   const i=allEvents.length-1-position;
+   const i=allEvents.length-1-position,prior=view.html[i];
+   if(prior?.event===e)return prior.html;
+   const html=eventRow(e,i);
+   view.html[i]={event:e,html};
+   return html
+ }),'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
+}
+function eventRow(e,i){
    const {tone:cls,rank,risk}=signalStyle(e.kind);
    const marker=risk?icon(risk==='break'||risk==='critical'?'warning':risk,15):'';
    const change=e.type==='watch'?signalValue(e):e.type==='cycle'?e.rule:num(e.change)?pct(e.change,Math.abs(Math.abs(e.change)-5)<.005?4:2):num(e.d)?fmt(e.d):'';
@@ -820,7 +849,6 @@ function renderEvents(groups){
      'class="evt '+(e.type||'signal')+' tone-'+cls+(rank===3?' major':'')+'" title="'+esc(title)+'">'+
      '<time>'+esc(e.time)+'</time><span class="badge '+cls+'">'+marker+esc(e.kind)+'</span><span class="ename">'+esc(e.name)+'</span>'+
      '<span class="num '+sign(e.change??e.d)+'">'+change+'</span><i>'+icon('right',14)+'</i></button>'
- }),'<div class="empty">截至 '+times[top]+(riskOnly?' 暂无风险异动':' 暂无可核验异动')+'</div>')
 }
 function choose(k){
  // putQuotes writes the live session before the scheduled rebuild. Keep

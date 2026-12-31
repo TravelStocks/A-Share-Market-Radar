@@ -809,3 +809,33 @@ dialog .tool:hover{background:var(--selected)}
 @container chartPane (max-width:650px){
  #mainchart #cards .card .detail{font-size:11px}
 }
+
+/* The live guard remains above the scrolling contents of stock details. */
+dialog[open] .head:has(>.dialogGuard:not([hidden])){
+ flex-wrap:wrap;height:auto;row-gap:4px;padding-block:7px
+}
+dialog .dialogGuard{
+ flex:0 0 100%;min-width:0;max-height:3.9em;overflow:auto;overflow-wrap:anywhere;
+ border-left:3px solid #ffaf68;background:#38261f;padding:5px 8px;
+ color:#ffd3aa;font-size:13px;line-height:1.5;font-weight:650
+}
+
+#trendDialog #trendPlot:focus-visible{outline:2px solid var(--selection);outline-offset:3px}
+#trendDialog #trendPoint{display:flex;justify-content:space-between;align-items:center;gap:7px 18px;flex-wrap:wrap}
+#trendPoint>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px}
+#trendPoint time{font-weight:600;color:#b6d9ff}
+#trendPoint span{display:inline-flex;gap:4px;white-space:nowrap;color:var(--hint);font-size:12px}
+#trendPoint b{font-size:14px;font-variant-numeric:tabular-nums}
+#trendPoint b:not(.pos,.neg){color:var(--ink)}
+@media(max-width:560px){
+ #trendDialog #trendPoint{padding:5px 11px 10px;gap:6px;font-size:13px}
+ #trendPoint>div{width:100%;justify-content:space-between;gap:4px 8px}
+ #trendPoint .trendValues:has(span:nth-child(4)){display:grid;grid-template-columns:1fr 1fr}
+ #trendPoint .trendValues span:last-child,#trendPoint .trendValues span:nth-child(2){justify-self:end}
+}
+
+/* A jumped-to narrow chart may be several screens below its original title. */
+#graph #traceCaption{
+ position:absolute;top:3px;left:8px;right:8px;white-space:nowrap;text-overflow:ellipsis;
+ overflow:hidden;color:#d6e9ff;line-height:22px;font-size:13px;font-weight:650;pointer-events:none
+}

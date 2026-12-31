@@ -182,7 +182,7 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
      if(history[0]?.[0]!==34200)sample('09:30:00',L.open||L.p?.[0],4,'开盘价');
      for(const [t,price] of history){
        if(t>cutoff)break;
-       if(t>=34200)sample(hms(t),price,4,'腾讯成交明细',false,t)
+       if(t>=34200&&(t<=41400||t>=46800)&&t<=54000)sample(hms(t),price,4,'腾讯成交明细',false,t)
      }
      sample('15:00:00',L.p?.[241],4,'收盘价');
    }else{
@@ -237,7 +237,9 @@ function compile(s,allowST=false,primary=false,archive=null,watch=null,plans=[])
        if(p[i]!=null){prev=i;continue}
        // A verified full tape is stored as price changes. With a partial feed,
        // carry only a known prior price for up to 50s, never interpolate a future trade.
-       if(prev>=0&&(history||at(i)-bucket[prev]<=50&&!(prev<=mid&&i>mid))){
+       // Archived price-change tapes keep the first afternoon trade even
+       // at an unchanged price. No morning print can open the new session.
+       if(prev>=0&&!(prev<=mid&&i>mid)&&(history||at(i)-bucket[prev]<=50)){
          p[i]=p[prev];quality[i]=history?4:3;bucket[i]=bucket[prev]
        }
      }

@@ -318,7 +318,37 @@ async function peerTiming(review,lag){
  assert.deepEqual(x.exceptions,[]);assert.deepEqual(x.collisions,[]);
  assert.deepEqual(x.calls.map(r=>r.at),review&&lag?[0,3000,5400,8400]:[0,3000,6000,9000])
 }
+// Polling stays on through the edges of lunch. Midday exchange stamps
+// must never create a new session, a floor alert or a 13:00 minute sample.
+async function lunchQuotes(){
+ const rows=watched.slice(0,1),wait=90000,delay=()=>180;
+ const morning=rig({rows,wait,delay,offset:5400000,stamp:t=>t?1000:0,price:t=>t?9:10});
+ await morning.until(3500);morning.stream.stop();
+ const am=morning.stream.session.lines[leader];
+ const summary={am:morning.observed.map(r=>r.time),pmSample:am.samples[121],floor:am.downSeenAt};
+ for(const session of [priorDay,day]){
+   const x=rig({rows,wait,delay,session,offset:10797000,
+     stamp:t=>t<3000?0:t<6000?2000:t-3000,price:t=>t<6000?9:10});
+   await x.until(3500);
+   if(session===priorDay)summary.before=x.stream.session.day;
+   await x.until(6500);x.stream.stop();
+   const pm=x.stream.session.lines[leader];
+   assert.equal(x.stream.session.day,day);
+   assert.equal(pm.tick.time,'13:00:00');
+   assert.equal(pm.samples[121],10);
+   assert.equal(pm.frames3[x.Three.mid+1],10);
+   assert.deepEqual(x.calls.map(call=>call.at),[0,3000,6000]);
+   assert.deepEqual(x.exceptions,[]);
+   summary[session]=[x.observed.map(r=>r.time),pm.downSeenAt]
+ }
+ assert.deepEqual(summary,{am:['11:30:00'],pmSample:undefined,floor:undefined,before:priorDay,
+   [priorDay]:[['13:00:00'],undefined],[day]:[['13:00:00'],undefined]});
+ assert.equal(am.time,'11:30:00');
+ assert.equal(am.frames3[morning.Three.mid],10);
+ assert.equal(am.samples[120],10)
+}
 async function main(){
+ await lunchQuotes();
  {
    const x=rig({delay:()=>60});
    let active=0,peak=0;

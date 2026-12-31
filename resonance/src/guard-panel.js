@@ -96,7 +96,7 @@ const GuardPanel=(()=>{
      $('guardMode').textContent=historical||paused?mode:today&&now.active?'题材监测中':'未开始监测';
      set('guardPins','<span>'+esc(notice?'复盘 '+Watch.day+' · 尚未确认当日持仓与计划':next.length?next.join('、'):s.day+' 暂无对应持仓或交易计划')+'</span>');
      set('guardRows','');
-     return
+     syncDialog();return
    }
    const slot=historical&&top<max?Three.index(times[top]):book.end;
    items=Guard.at(book,slot,today?now:null,s.lines,RiskWatch.extra,health);
@@ -110,8 +110,47 @@ const GuardPanel=(()=>{
    const common=sources.size===1&&pins.length>1?[...sources][0]:'';
    set('guardPins',(common?'<span class="guardCommon" aria-hidden="true">'+common+'</span>':'')+pins.map(chip).join('')||'<span>'+(paused?'行情待核':'未见持续风险信号')+'</span>');
    if(open)set('guardRows',items.map(detail).join(''));
+   syncDialog()
+ }
+ // Native modal dialogs make the dashboard inert. Mirror the live risk
+ // inventory in the dialog header without firing any sound or moving focus.
+ let dialogs=[];
+ function syncDialog(){
+   const shown=dialogs.filter(d=>d.open);
+   if(!shown.length)return;
+   const now=Model.clock(),today=s&&!historical&&s.day===now.day;
+   const live=today&&now.active;
+   const risks=live&&book?items.filter(x=>x.rank||x.stale):[];
+   const summary=risks.slice(0,2).map(x=>x.plan.name+' '+(x.causes[0]?.label||'停更待核'));
+   if(risks.length>2)summary.push('另 '+(risks.length-2)+' 只');
+   const fast=$('fastLine');
+   if(live&&!fast.hidden){
+     for(const flash of fast.children){
+       const same=risks.slice(0,2).findIndex(x=>x.plan.code===flash.dataset.stock);
+       if(same<0)summary.push(flash.textContent.trim());
+       else if(flash.dataset.kind&&!summary[same].includes(flash.dataset.kind))summary[same]+=' · '+flash.dataset.kind
+     }
+   }
+   const text=summary.length?'实时风控　'+summary.join(' · '):'';
+   for(const d of shown){
+     const badge=d.querySelector('.dialogGuard');
+     if(badge.textContent!==text){badge.textContent=text;badge.title=text}
+     badge.hidden=!text
+   }
+ }
+ function initDialogs(){
+   dialogs=[...document.querySelectorAll('dialog')].filter(d=>d.querySelector('.head'));
+   const observer=new MutationObserver(syncDialog);
+   for(const d of dialogs){
+     const badge=document.createElement('div');
+     badge.hidden=true;badge.className='dialogGuard';badge.setAttribute('role','alert');
+     d.querySelector('.head').append(badge);
+     observer.observe(d,{attributeFilter:['open']})
+   }
+   observer.observe($('fastLine'),{childList:true,attributeFilter:['hidden']})
  }
  function init(){
+   initDialogs();
    $('guardToggle').onclick=()=>{open=!open;draw()};
    $('guardLatest').onclick=()=>$(historical?'backLive':'latest').click();
    $('guard').addEventListener('click',event=>{
@@ -136,7 +175,7 @@ const GuardPanel=(()=>{
    function heartbeat(){
      if(historical||!s||!compiled||!book&&!reviewMode)return;
      draw();
-     if(reviewMode&&seek==null){CyclePanel.draw();drawRelay();themes();quoteCoverage()}
+     if(reviewMode&&seek==null){CyclePanel.draw();drawRelay();HotCore.refreshSentiment?.();themes();quoteCoverage()}
      spotlight.prune(RiskWatch.discard)
    }
    // Quote timestamps have second precision. Check at the exchange clock

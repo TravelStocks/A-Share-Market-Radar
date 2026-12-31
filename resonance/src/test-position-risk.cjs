@@ -44,6 +44,30 @@ function scan(line,end,config={},tape=null){
  assert.equal(active.events.length,1);assert(active.states.at(-1));
 }
 {
+ // Snapshot and trade-detail batches can disagree on one second. The
+ // iteration order must not clear, re-arm or redate an existing drawdown.
+ for(const [a,b] of [[9.65,9.95],[9.95,9.65],[9.65,10],[10,9.65]]){
+   const line={frames3:[10,9.70,a,9.70,9.94,9.70],recentEdges:[['09:30:06',b]]};
+   const x=scan(line,5);
+   assert.equal(x.states[2]?.since,'09:30:03','conflict cannot end drawdown '+[a,b]);
+   assert(x.states[2].unknown);
+   assert.equal(x.states[2].price,9.70);
+   assert(!x.states[3].unknown);
+   assert.equal(x.states[4],null);
+   assert.deepEqual(x.events.map(e=>e.time),['09:30:03','09:30:15']);
+   for(let i=0;i<=5;i++)assert.deepEqual(scan(line,i).states,x.states.slice(0,i+1));
+ }
+ const same=scan({frames3:[10,9.70,9.95],recentEdges:[['09:30:06',9.95]]},2);
+ assert.equal(same.states[2],null,'agreement can verify a recovery');
+ const spike=scan({frames3:[10,10,10],recentEdges:[['09:30:03',10.25]]},2);
+ assert.equal(spike.events.length,0,'a conflicting high is not a new high');
+ const sparse=scan({frames3:[10,null,10,9.70],recentEdges:[['09:30:06',10.25]]},3);
+ assert.equal(sparse.events.length,0,'conflicts cannot bridge a nine-second gap');
+ const tape=scan({},4,{},[[34200,10],[34203,9.70],[34206,9.65],[34206,9.95],[34212,9.94]]);
+ assert(tape.states[2]?.unknown&&tape.states[3]?.unknown,'never carry an ambiguous archive price forward');
+ assert.equal(tape.states[4],null);
+}
+{
  const tape=[[34200,10],[34201,10.1],[34202,9.8],[34203,10.1]];
  const {events,states}=scan({},1,{},tape);
  assert.equal(events[0].time,'09:30:02');assert.equal(states[1],null);
