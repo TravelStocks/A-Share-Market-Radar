@@ -1,7 +1,7 @@
 // Evaluate the fixed morning roster using only the current and prior samples.
 const HotRisk=(()=>{
  const num=Number.isFinite,epsilon=1e-9;
- function compile(market,clock,stocks,asof=''){
+ function compile(market,clock,stocks,asof='',auctionStamp){
   const roster=[...new Map(stocks.map(s=>[s.code,s])).values()];
   const events=[],states=[],memory=new Map(roster.map(s=>[s.code,{deep:false,floor:false,seen:false}]));
   const members=roster.map(s=>({s,r:market.byCode.get(s.code),m:memory.get(s.code),down:market.memberships.get(s.code)?.[2]}));
@@ -13,8 +13,14 @@ const HotRisk=(()=>{
    bySlot.get(e.i).push(e)
   }
   let collectiveOn=false,collectiveRolling=false;
-  const note=(s,i,kind,change,reason,time)=>({hot:true,c:s?.code||'',name:s?.name||'',rank:s?.rank??null,i,
-   time:time||clock.times[i],kind,change,reason,source:'同花顺人气前30 · '+reason});
+  const note=(s,i,kind,change,reason,time)=>{
+   // 09:30 is a chart coordinate. Only events lacking a vendor timestamp
+   // may use the first time this tab actually observed them at auction.
+   const seen=!i&&!time&&auctionStamp?.(s?.code||'',kind);
+   if(seen)reason+=' · 竞价首次观测';
+   return {hot:true,c:s?.code||'',name:s?.name||'',rank:s?.rank??null,i,
+     time:time||seen||clock.times[i],kind,change,reason,source:'同花顺人气前30 · '+reason}
+  };
   for(let i=0;i<=market.end;i++){
    // The group cannot have signalled before its constituents were known.
    if(asof&&clock.seconds(clock.times[i])<asof)continue;

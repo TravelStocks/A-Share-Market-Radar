@@ -3,6 +3,8 @@
 const HotCore=(()=>{
  let snapshot,market,records,previous,target='',timer,serial=0,loading=false,preopen='';
  const title='市场情绪核心标的';
+ const auctionTimes=new Map();
+ let auctionDay='';
  const watch=()=>!historical&&snapshot?snapshot.stocks:[];
  function requestedDay(){
    const now=Model.clock();
@@ -58,7 +60,14 @@ const HotCore=(()=>{
    if(!snapshot||snapshot.day!==s.day)return;
    if(!historical)s.hot=snapshot;
    market=timeline.compile(s,false,false,historical?historical.tape:TRADE_TAPE,[{title,stocks:snapshot.stocks}]);
-   records=HotRisk.compile(market,timeline,snapshot.stocks,snapshot.asof)
+   const now=Model.clock(),today=!historical&&s.day===now.day;
+   if(today&&auctionDay!==s.day){auctionDay=s.day;auctionTimes.clear()}
+   const auctionStamp=(code,kind)=>{
+     const id=[snapshot.asof,code,kind].join('/');
+     if(!auctionTimes.has(id)&&now.time>=snapshot.asof&&now.time<'09:30:00')auctionTimes.set(id,now.time);
+     return auctionTimes.get(id)
+   };
+   records=HotRisk.compile(market,timeline,snapshot.stocks,snapshot.asof,today?auctionStamp:null)
  }
  function live(){
    if(!records)return [];
