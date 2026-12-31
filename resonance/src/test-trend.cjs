@@ -4,6 +4,18 @@ const src=f=>fs.readFileSync(path.join(__dirname,f+'.js'),'utf8');
 const {Trend,Three,Ten,Model}=new Function(src('model')+'\n'+src('trend')+';return {Trend,Three,Ten,Model}')();
 for(const clock of [Three,Ten,Model]){
  const {mid,last}=clock;
+ const m=60/clock.step,view=(i,zoom=false)=>Trend.windowRange(clock,Trend.session(clock,i),zoom);
+ for(const minutes of [15,30,60,90,120]){
+   assert.deepEqual(view(minutes*m),{start:0,span:minutes*m});
+   assert.ok(view(minutes*m+1).span>minutes*m);
+ }
+ assert.equal(view(6*m).span,15*m);
+ assert.equal(view(4*m,true).span,5*m);
+ assert.equal(view(6*m,true).span,10*m);
+ assert.equal(view(14*m,true).span,15*m);
+ assert.deepEqual(view(mid+1),{start:0,span:last});
+ assert.deepEqual(view(mid+1,true),{start:mid-15*m,span:15*m+1});
+ assert.deepEqual(view(last,true),{start:last-15*m,span:15*m});
  for(const t of ['09:30','10:30','11:30','11:30:01','12:59:59']){
    const i=clock.index(t,true);
    assert.deepEqual(Trend.session(clock,i,t),{morning:true,end:Math.min(i,mid),span:mid,slots:24});

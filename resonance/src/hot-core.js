@@ -75,10 +75,16 @@ const HotCore=(()=>{
    const last=previous||(opening?{day:s.day,step:timeline.step,i:-1}:null),current=records.states[max];
    if(!current)return [];
    preopen='';
-   previous={day:s.day,step:timeline.step,i:max,state:current};
-   if(!last||last.day!==s.day||last.step!==timeline.step||last.i>max)return [];
+   const continuing=last&&last.day===s.day&&last.step===timeline.step&&last.i<=max;
+   // Keep the actual exchange watermark even on a minute chart. The last
+   // state can be sealed both before and after a genuine open / reseal.
+   // Before the open, 09:30 is only the chart's placeholder.
+   const through=now.time<'09:30:00'?now.time:[market.latest,s.asof||'',continuing&&last.through||''].sort().pop();
+   previous={day:s.day,step:timeline.step,i:max,state:current,through};
+   if(!continuing)return [];
    return records.events.filter(e=>{
      if(e.i<last.i||e.i<max-1)return false;
+     if(e.timedFloor&&e.kind==='再跌停'&&last.through)return e.time>last.through&&e.time<=through;
      if(e.i>last.i)return true;
      if(!e.c)return !last.state.collective;
      return !(e.kind==='深水'?last.state.deep:last.state.floors).includes(e.c)
@@ -98,14 +104,16 @@ const HotCore=(()=>{
    // A ranking captured after this cursor must not leak later prices.
    $('hotCore').classList.toggle('awaiting',!state);
    const wait=$('hotWait');
+   const postClose=snapshot?.asof>'15:00:00';
    const opening=!!state&&!state.n&&!historical&&seek==null&&s.day===now.day&&now.hm<'09:25';
    wait.hidden=!!state&&!opening;
    if(opening)wait.textContent='人气榜已就绪，等待同日报价后判断情绪传导。';
    if(!state)wait.textContent=before?'开盘前自动读取同花顺人气榜前 30 名。':later?'榜单采集晚于当前回放时刻，暂不计算情绪传导。':
+     postClose?'仅供查看名单，盘后榜不参与当天的情绪传导和预警。':
      snapshot?'有同日行情后显示涨跌分布和传导关系。':historical?'该交易日没有可用榜单，暂不计算情绪传导。':
      loading?'正在读取同日人气榜。':'暂未收到同日榜单，可点击上方重试。';
    const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
-   const empty=before?'等待采集':later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
+   const empty=before?'等待采集':later?'该时点未采集':postClose?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
    set('hotSummary',state?
      (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':state.pending?'<strong>'+icon('warning',15)+'负反馈待核</strong>':'')+
      '<span class="hotAverage">均幅 <b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b></span>'+
@@ -114,14 +122,15 @@ const HotCore=(()=>{
      chip('深水',state.deep.length,'deepCount')+chip('其中跌停',state.floors.length,'floorCount')+
      '<small class="'+(state.n<30?'missing':'')+'">'+state.n+'/30 有价</small>':(historical&&!snapshot?'':empty));
    if($('hotDetails').hidden)return;
-   $('hotInfo').textContent=later?'本次榜单采集晚于回放时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':[
+   $('hotInfo').textContent=later?'本次榜单采集晚于回放时刻，暂不显示排名及预警':!snapshot?'仅使用对应日期的榜单':postClose?'收盘后采集 · 名次不代表盘中排名':[
      state?.collective?.reason,snapshot.asof>='09:30:00'?'补采名单，仅从实际采集时刻起判断':'按采集名次排列，深水含跌停'
    ].filter(Boolean).join(' · ');
    set('hotStocks',stocks.map(r=>{
-     const series=market?.byCode.get(r.code),value=series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
+     const series=market?.byCode.get(r.code),expired=HotRisk.stale(series,top,timeline);
+     const value=expired?null:series?.v[top],floor=state?.floors.includes(r.code),deep=state?.deep.includes(r.code);
      return '<button data-hot-stock="'+r.code+'" aria-pressed="'+(pin===r.code)+'" class="'+(floor?'floor':deep?'deep':'')+'" title="'+esc(r.name)+' '+r.code+' · 点击叠加分时">'+
        '<small>'+String(r.rank).padStart(2,'0')+'</small><strong>'+esc(r.name)+'</strong><small>'+r.code+'</small>'+
-       '<span>'+(floor?'跌停':deep?'深水':'')+'</span><b class="num '+sign(value)+'">'+(num(value)?pct(value):'—')+'</b></button>'
+       '<span>'+(floor?'跌停':deep?'深水':expired||state?.unverified.includes(r.code)?'待核':'')+'</span><b class="num '+sign(value)+'">'+(num(value)?pct(value):'—')+'</b></button>'
    }).join(''));
    const log=(later?[]:records?.events||[]).map((e,i)=>({...e,id:i})).filter(e=>e.i<=top).reverse();
    set('hotLog',log.length?'<b>预警回放</b>'+log.map(e=>'<button data-hot-event="'+e.id+'" title="'+esc(e.reason)+'">'+esc(e.time)+'　'+esc(e.name)+' · '+e.kind+'</button>').join(''):'')
@@ -135,7 +144,7 @@ const HotCore=(()=>{
      pin=pin===d.hotStock?'':d.hotStock;render()
    }
    if(!$('hotDetails').hidden)$('hotToggle').click();
-   rail(false);$('graph').scrollIntoView({block:'nearest'})
+   rail(false);revealTrace()
  }
  return {init,sync,watch,compile,draw,live,select,reset(){previous=null},get events(){return records?.events||[]},
    get ranked(){return market?snapshot.stocks.map(r=>({...r,captured:snapshot.asof})):[]},

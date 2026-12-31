@@ -20,11 +20,12 @@ function graphView(goto){
   left=small?37:50;right=w-(small?48:67);bottom=h-78;zero=h-50;base=14;
   const wide=right-left;
   X=i=>left+wide*(i-start)/span;
-  let min=0,max=0;
-  const ext=v=>{for(let i=start;i<=n;i++)if(num(v[i])){min=Math.min(min,v[i]);max=Math.max(max,v[i])}};
+  let min=0,max=0,visible=false;
+  const ext=v=>{for(let i=start;i<=n;i++)if(num(v[i])){visible=true;min=Math.min(min,v[i]);max=Math.max(max,v[i])}};
   S.stats.forEach((st,j)=>{if(S.on[j])ext(st.curve||st.avg)});
   S.lines.forEach(r=>ext(r.v));
-  let step=[.2,.5,1,2,2.5,5,10,20].find(v=>(max-min)/v<=6.5)||20;
+  const gridRows=Math.max(2,Math.min(6.5,(bottom-base)/14-1));
+  let step=[.2,.5,1,2,2.5,5,10,20].find(v=>(max-min)/v<=gridRows)||20;
   if(max===min){step=2;max=4;min=-4}
   high=Math.max(step,Math.ceil(max/step)*step);low=Math.min(-step,Math.floor(min/step)*step);
   // Rounded limit prices often read ±10.02%. Leave headroom without adding
@@ -48,9 +49,10 @@ function graphView(goto){
     label((v>0?'+':'')+v+'%',left-7,y,v===0?'#e6edf9':'#a1afc4','right',small?10:12);
   }
   const split=timeline.mid+.5,zoom=S.zoom;
-  const divisions=zoom?(small?3:5):(small?4:8);
+  const opening=!zoom&&span<timeline.mid;
+  const divisions=zoom?(small?3:5):opening?(small||span*timeline.step===900?3:6):(small?4:8);
   const ticks=Array.from({length:divisions+1},(_,i)=>{
-    if(zoom)return start+Math.round(i*span/divisions);
+    if(zoom||opening)return start+Math.round(i*span/divisions);
     if(span===timeline.mid)return i*span/divisions;
     // Keep the two distinct observations at 11:30 and 13:00.
     const slot=i*2*timeline.mid/divisions;
@@ -152,20 +154,21 @@ function graphView(goto){
     const v=path(focus);curve(v,'#111b27',4.4);curve(v,'#ffe293',2.3);
     if(num(focus.v[n]))tags.push({y:Y(focus.v[n]),color:'#ffe293',value:focus.v[n]})
   }
-  tags.sort((a,b)=>a.y-b.y);let p=base-22;
-  for(const t of tags){t.top=Math.max(p+21,t.y);p=t.top}
-  p=bottom+22;
+  const gap=Math.min(21,Math.floor((bottom-base)/Math.max(1,tags.length-1)));
+  tags.sort((a,b)=>a.y-b.y);let p=base-gap;
+  for(const t of tags){t.top=Math.max(p+gap,t.y);p=t.top}
+  p=bottom+gap;
   for(const t of tags.reverse()){
-    t.top=Math.min(t.top,p-21);p=t.top;
+    t.top=Math.min(t.top,p-gap);p=t.top;
     const x=X(n);
     dot(x,t.y,t.color,3.7);
     if(Math.abs(t.top-t.y)>2)line(right,t.y,right+6,t.top,t.color);
     const solo=reviewMode&&tags.length===1&&!S.lines.length;
-    g.fillStyle=solo?t.color:t.color+'24';g.beginPath();g.roundRect(right+5,t.top-10,w-right-7,20,4);g.fill();
+    g.fillStyle=solo?t.color:t.color+'24';g.beginPath();g.roundRect(right+5,t.top-(gap-1)/2,w-right-7,gap-1,4);g.fill();
     label(pct(t.value,small?1:2),right+(w-right)/2+1,t.top,solo?'#08192d':t.color,'center',small?10:12)
   }
   if(n<timeline.last)line(X(n),base,X(n),zero+17,'#8ba7c3',1,[3,4]);
-  $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&(s.curve||s.avg).slice(0,n+1).some(num)));
+  $('noChart').hidden=visible;
   const clock=Model.clock();
   $('noChart').textContent=!historical&&seek==null&&s.day===clock.day&&clock.hm<'09:30'?
     '开盘前 · 等待 09:30 分时行情':'当前时点暂无可画分时，可切换题材、图层或时间';
@@ -215,7 +218,15 @@ function graphView(goto){
   const side=x<w/2?(x+12)+'px':'calc('+(x-12)+'px - 100%)';
   tip.style.transform='translateX(clamp(0px,'+side+',calc('+w+'px - 100%)))'
  }
- const point=e=>{let b=el.getBoundingClientRect();return [Math.min(S.end,Math.max(S.start,S.start+Math.round((e.clientX-b.left-left)/(right-left)*S.span))),e.clientY-b.top]};
+ // Price tags, axes and untouched future time are not replay controls.
+ function point(e){
+  const box=el.getBoundingClientRect(),x=e.clientX-box.left-(el.clientLeft||0),y=e.clientY-box.top-(el.clientTop||0);
+  if(x<left||x>X(S.end)||y<base||y>zero+20)return [-1,0];
+  return [S.start+Math.round((x-left)/(right-left)*S.span),y]
+ }
+ function locate(i){
+  if(i>=S.start&&i<=S.end&&(!S.live||i<S.end))goto(i)
+ }
  function cancelPointer(){
   if(cursorFrame)cancelAnimationFrame(cursorFrame);
   cursorFrame=0;lastPointer=null
@@ -228,12 +239,12 @@ function graphView(goto){
   })
  },{passive:true});
  el.addEventListener('pointerleave',()=>{cancelPointer();inspect(-1,0)});
- el.addEventListener('click',e=>{cancelPointer();if(S&&w){goto(point(e)[0]);inspect(-1,0)}});
+ el.addEventListener('click',e=>{cancelPointer();if(S&&w){locate(point(e)[0]);inspect(-1,0)}});
  el.addEventListener('keydown',e=>{
   if(!S||!w)return;
   cancelPointer();
   if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();inspect(Math.min(S.end,Math.max(S.start,(hover<S.start?S.end:hover)+(e.key==='ArrowLeft'?-1:1))),h/2)}
-  if(e.key==='Enter'&&hover>=0)goto(hover);if(e.key==='Escape')inspect(-1,0)
+  if(e.key==='Enter'&&hover>=0)locate(hover);if(e.key==='Escape')inspect(-1,0)
  });
  new ResizeObserver(()=>{if(S)draw(S,true)}).observe(el);
  return draw

@@ -84,7 +84,7 @@ const PhasePanel=(()=>{
      if(theme!==r.theme)choose(r.theme);
      pin=r.focus||'';on[3]=true;
      jump(index(r.time,true));
-     $('graph').scrollIntoView({block:'nearest'})
+     revealTrace()
    })
  }
  return {start,init,draw}

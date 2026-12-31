@@ -41,7 +41,7 @@ const Sentiment=(()=>{
      p.names=p.sources.map(code=>direct.get(code)).sort(order);
      const members=links.filter(l=>l.matched.includes(p));
      p.targets=members.map(l=>({code:l.code,name:l.name,held:l.held,planned:l.planned,
-       label:p.sources.includes(l.code)?l.own.kind:l.hits.includes(p)?'已'+direction(p.relay):'同题材'}));
+       label:l.own?.kind==='待核'?'待核':p.sources.includes(l.code)?l.own.kind:l.hits.includes(p)?'已'+direction(p.relay):'同题材'}));
      const personal=p.targets.filter(l=>l.label!=='同题材');
      p.score=(p.relay?.lead.dir<0?50:0)+(p.relay?.spread?5:0)+
        (personal.some(l=>l.held)?40:personal.length?20:p.targets.some(l=>l.held)?10:p.targets.length?3:0)+p.names[0].weight
@@ -73,8 +73,7 @@ const Sentiment=(()=>{
    const plans=new Map([...PlanMonitor.current].map(([code,p])=>[code,{...p,themes:PlanMonitor.risks.get(code)?.themes||[]}]));
    const read=code=>{
      const row=market.byCode.get(code)||compiled.byCode.get(code);
-     const elapsed=timeline.toSec(stamp)-row?.bucket[top];
-     return {value:row?.v[top],stale:row?.quality[top]===3&&elapsed>6}
+     return {value:row?.v[top],stale:HotRisk.stale(row,top,timeline)}
    };
    const view=trace({state,roster,captured,stamp,areas,plans,read});
    if(!view)return clear();
@@ -141,7 +140,7 @@ const Sentiment=(()=>{
      close();
      if(data.pathTheme)choose(data.pathTheme);
      if(data.pathPlan)PlanMonitor.select(data.pathPlan,false,!!PlanMonitor.current.get(data.pathPlan)?.planLabel);
-     if(!data.pathStock)$('graph').scrollIntoView({block:'nearest'})
+     if(!data.pathStock)revealTrace()
    }
  }
  return {init,draw,trace}

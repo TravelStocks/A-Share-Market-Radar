@@ -26,6 +26,15 @@ const pending=path({stamp:'10:00:12'});
 assert.equal(pending.paths.find(p=>p.title==='甲').targets[0].label,'同题材');
 assert.equal(pending.route,undefined,'direct risk in an ungrouped holding precedes a theme-only link');
 assert.equal(path({state:empty,areas:[{...areas[0],relay:{...relay,lead:{...relay.lead,dir:1,kind:'核心急涨'}}}]}).route.targets[0].label,'已跟涨');
+// A different stock leading an upside move cannot clear an unverified
+// holding, even when the two names share the very same theme.
+const rise={...relay,lead:{...relay.lead,dir:1,kind:'核心急涨'},followers:[]};
+const check=path({state:{...empty,unverified:[b.code]},areas:[{...areas[0],relay:rise}]});
+assert.equal(check.route.relay.lead.c,a.code);
+assert.equal(check.route.targets[0].code,b.code);
+assert.equal(check.route.targets[0].label,'待核');
+assert.equal(check.links[0].own.kind,'待核');
+assert.equal(path({state:empty,areas:[{...areas[0],relay:rise}]}).route.targets[0].label,'同题材');
 assert.equal(path({areas:[]}).links.length,1);
 assert.equal(path({plans:new Map()}).links.length,0);
 const broad=path({state:{...empty,collective:{reason:'集体回落'}},areas:[areas[1]]});

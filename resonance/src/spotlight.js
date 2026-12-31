@@ -88,6 +88,7 @@ function createSpotlight(onMount){
    const {e,tone,rank,ms,risk}=x,el=document.createElement('article');
    x.node=el;el.className='flash tone-'+tone+(rank===3?' major':'');
    if(risk)el.dataset.risk=risk;
+   if(x.replay)el.dataset.replay='true';
    el.dataset.kind=e.kind;el.dataset.stock=e.c||'';el.style.setProperty('--hold',ms+'ms');
    const value=signalValue(e);
    const heading=rank===4?x.label+' · 严重警告':e.later?(e.planLabel||'盘中异动')+' · 补查':x.label+(risk?' · 风险':'');

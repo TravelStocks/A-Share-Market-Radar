@@ -14,7 +14,42 @@ const HotSource=(()=>{
  function cached(day){
    try{const r=JSON.parse(localStorage.getItem(key));if(valid(r,day))return r}catch{}
  }
- async function read(path){
+ // The publisher can run after close. Preserve the earliest verified local
+ // observation when tomorrow's roster replaces the single live cache.
+ const historyKey='theme-radar.hot.days.v1';
+ function history(){
+   try{
+     const rows=JSON.parse(localStorage.getItem(historyKey));
+     if(Array.isArray(rows))return rows.filter(x=>/^\d{4}-\d\d-\d\d$/.test(x?.day)&&valid(x,x.day))
+   }catch{}
+   return []
+ }
+ function retain(data){
+   const at=Model.clock(),rows=history();
+   if(at.day!==data.day||data.asof>at.time)return data;
+   let old;
+   try{old=JSON.parse(localStorage.getItem(key))}catch{}
+   const daily=new Map();
+   for(const item of [data,old,...rows]){
+     if(!/^\d{4}-\d\d-\d\d$/.test(item?.day)||!valid(item,item.day)||item.day>at.day||
+       item.day===at.day&&item.asof>at.time)continue;
+     if(!daily.has(item.day)||daily.get(item.day).asof>item.asof)daily.set(item.day,item)
+   }
+   const first=daily.get(data.day);
+   const days=[...daily.values()].sort((a,b)=>b.day.localeCompare(a.day)).slice(0,30);
+   try{
+     const value=JSON.stringify(days);
+     if(localStorage.getItem(historyKey)!==value)localStorage.setItem(historyKey,value)
+   }catch{}
+   try{if(!valid(old,at.day)||old.asof!==first.asof)localStorage.setItem(key,JSON.stringify(first))}catch{}
+   return first
+ }
+ const pending=new Map();
+ function read(path){
+   if(!pending.has(path))pending.set(path,request(path).finally(()=>pending.delete(path)));
+   return pending.get(path)
+ }
+ async function request(path){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8500);
    try{
      const res=await fetch(path,{signal:controller.signal,credentials:'omit',cache:path===url?'no-store':'no-cache',redirect:'error'});
@@ -35,8 +70,8 @@ const HotSource=(()=>{
      const at=Model.clock();
      return valid(x,day)&&(day<at.day||day===at.day&&x.asof<=at.time)
    };
-   const saved=[cached(day),embedded].filter(eligible).sort((a,b)=>a.asof.localeCompare(b.asof))[0];
-   if(saved&&(current||saved.asof<'09:16:00'))return saved;
+   const saved=[cached(day),embedded,...history().filter(x=>x.day===day)].filter(eligible).sort((a,b)=>a.asof.localeCompare(b.asof))[0];
+   if(saved&&(current||saved.asof<'09:16:00'))return current?retain(saved):saved;
    // At 09:15 an open tab can capture before the scheduled Pages job deploys.
    // Later visits prefer the saved morning file instead of a changing rank.
    const published=()=>read(base+(current?'latest':day)+'.json');
@@ -47,8 +82,7 @@ const HotSource=(()=>{
        const data=await request();
        if(!eligible(data))continue;
        if(saved&&saved.asof<=data.asof)return saved;
-       if(current)try{localStorage.setItem(key,JSON.stringify(data))}catch{}
-       return data
+       return current?retain(data):data
      }catch{}
    }
    return saved||null

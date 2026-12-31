@@ -34,6 +34,17 @@ const Trend=(()=>{
  }
  // Use the displayed quote/replay time. A lunch snapshot can round up
  // to the first afternoon bucket on the 3s and 10s clocks.
+ // Main chart only. Use fixed trading-minute landmarks so the scale stays
+ // steady between transitions and never includes the afternoon before 13:00.
+ function windowRange(clock,axis,zoom){
+   const {end,morning}=axis,m=60/clock.step;
+   if(zoom){
+     const start=Math.max(0,clock.back(end,15)),length=end-start;
+     return {start,span:length<=5*m?5*m:length<=10*m?10*m:Math.max(15*m,length)}
+   }
+   const span=morning?[15,30,60,90,120].find(n=>n*m>=end)*m:axis.span;
+   return {start:0,span}
+ }
  function session(clock,cursor,stamp=clock.times[cursor]){
    const morning=stamp<'13:00',span=morning?clock.mid:clock.last;
    return {morning,span,end:Math.min(cursor,span),slots:morning?24:48}
@@ -150,5 +161,5 @@ const Trend=(()=>{
    $('trendDialog').onclose=()=>{info=null;active=''};
    window.addEventListener('resize',refresh)
  }
- return {init,open,refresh,bars,trace,session}
+ return {init,open,refresh,bars,trace,session,windowRange}
 })();

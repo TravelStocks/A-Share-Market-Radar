@@ -335,6 +335,43 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
   await p.evaluate(()=>{freeze={}});await tick(3200);
   await p.evaluate(()=>{freeze['600519']=true});await tick(6200);
   assert(!await $('#quoteCaution').isVisible(),'a later steady quote at the same price ends a shock');
+  // Simultaneous quote gaps and replay used to push the chart or player
+  // below the fold on phones. The pinned guard must remain operable too.
+  await p.goto(base);await tick(7500);
+  await move({'600519':9,'002268':9.09});
+  await p.evaluate(()=>{freeze['600519']=freeze['002268']=true});await tick(18600);
+  for(const [width,height] of [[320,568],[844,390]]){
+    await p.setViewportSize({width,height});await tick(250);
+    await $('#prevSlot').evaluate(el=>el.click());await tick(300);
+    assert.match(await guard(),/部分报价停更 · 图表回看/);
+    await click('#jumpChart');await tick(400);
+    const check=()=>p.evaluate(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      const hit=s=>{
+        const el=document.querySelector(s),b=rect(s);
+        return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))
+      };
+      return {
+        chart:rect('#graph').top>=rect('#guard').bottom&&rect('.player').bottom<=innerHeight+1,
+        pinned:hit('#guardLatest')&&hit('[data-guard-pin="600519"]'),
+        scrollable:document.querySelector('#guard').scrollHeight>rect('#guard').height
+      }
+    });
+    assert.deepEqual(await check(),{chart:true,pinned:true,scrollable:true},width+'px jump');
+    await click('#guardToggle');await $('#guard').evaluate(el=>el.scrollTop=el.scrollHeight);await tick(200);
+    assert.equal((await check()).pinned,true,width+'px scrolled');
+    await click('#guardLatest');assert(!await $('#guardLatest').isVisible());
+    await click('#guardToggle');await $('#guard').evaluate(el=>el.scrollTop=0);
+    await click('[data-holding-alert="600519"]');await tick(400);
+    assert.match(await read('#pin'),/贵州茅台/);
+    assert.match(await guard(),/图表回看/);
+    assert(await p.evaluate(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      return rect('#graph').top>=rect('#guard').bottom&&rect('.player').bottom<=rect('#radarPage').bottom+1
+    }),width+'px replay should leave controls accessible');
+    if(await $('#spotlight').isVisible())await click('#clearFlash');
+    await click('#guardLatest');await tick(250);
+  }
   assert.deepEqual(errors,[]);
   console.log('Guard: pinning, dedup, per-stock freeze, full stall, intraday seek, market view, archives, recovery and mobile passed.')
  }finally{await browser.close()}

@@ -88,6 +88,60 @@ async function minuteLatency(){
  await assert.rejects(x.fetchMinute('600021',day),/429/);
  return {done,order:calls.filter(c=>c[2]>=20000).map(c=>c[0])}
 }
+// Both chart readers fail before a plan's first history. Keep ordinary
+// refresh, denial backoff, late responses and the exchange clock intact.
+async function firstChart(mode,offset=0){
+ const focus=rows.slice(0,1),code=focus[0].code,calls=[],paint=[];
+ const chart=async(sym,at,sleep,signal)=>{
+   calls.push(at);
+   const count=calls.length;
+   if(count<=2){
+     if(mode==='timeout')return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('timeout'))));
+     if(mode===401||mode===403||mode===429)return {ok:false,status:mode};
+     if(mode==='backupDenied'&&count===2)return {ok:false,status:429};
+     if(mode==='badDate'&&count===2)return {ok:true,json:async()=>({code:0,data:{
+       [sym]:{data:{date:'20261224',prec:'10',data:['0930 10.1']}}
+     }})};
+     if(mode==='empty'&&count===2)return {ok:true,json:async()=>({code:0,data:{}})};
+     if(mode==='gateway')return {ok:false,status:503};
+     throw new TypeError('Failed to fetch')
+   }
+   if(mode==='persistent')throw new TypeError('Failed to fetch');
+   if(mode==='stopped'||mode==='updated')await sleep(12500); // transport ignores abort
+   return {ok:true,json:async()=>({code:0,data:{
+     [sym]:{data:{date:'20261225',prec:'10',data:['0930 10.1','1000 10.2','1030 10.9']}}
+   }})}
+ };
+ const x=rig({rows:focus,offset,wait:60,delay:()=>200,dayQuote:chart,minuteQuote:chart,
+   onPaint(s,stream,at){if(s.lines[code]?.p?.[0])paint.push(at)}});
+ x.stream.session.yest=focus;
+ x.stream.prefer(focus,true);
+ if(mode!=='other')x.stream.guard(day,new Map([[code,{code,planLabel:'持仓'}]]));
+ x.feeds.minute=x.fetchMinute;
+ await x.until(4000);
+ const line=x.stream.session.lines[code];
+ if(mode==='unguarded')x.stream.guard(day,new Map());
+ if(mode==='filled')line.p[0]=10.3;
+ await x.until(12000);
+ if(mode==='stopped')x.stream.stop();
+ if(mode==='updated')line.p[0]=10.3;
+ await x.until(62000);x.stream.stop();
+ assert.deepEqual(x.exceptions,[]);
+ assert.deepEqual(x.collisions,[]);
+ if(['network','timeout','gateway'].includes(mode)){
+   assert.deepEqual(calls,[60,mode==='timeout'?4360:60,10060]);
+   assert.equal(paint[0],10220);
+   assert.equal(line.filled,offset<0?0:30,'ignore future minutes');
+   assert.equal(line.tick.price,10,'history cannot replace a quote');
+   assert.equal(line.tick.time,offset<0?'09:31:00':'10:01:00');
+   return paint[0]
+ }
+ if(mode==='persistent')assert.deepEqual(calls,[60,60,10060,10060],'only one early retry');
+ else if(mode==='stopped'||mode==='updated'){
+   assert.deepEqual(calls,[60,60,10060],'no second read while waiting');
+   assert.equal(line.p[0],mode==='updated'?10.3:null,'discard late chart');
+ }else assert.equal(calls.length,typeof mode==='number'?1:2,'keep ordinary backoff: '+mode);
+}
 (async()=>{
  const market=await focusLatency(false),review=await focusLatency(true),minute=await minuteLatency();
  console.log('Simulated market, custom observation and 16-stock minute recovery (ms)',{market,review,minute});
@@ -97,4 +151,10 @@ async function minuteLatency(){
  const poolDelays=[60,340,4400];
  console.log('First complete review history (ms) by pool delay',await Promise.all(poolDelays.map(reviewHistory)));
  await lateSubscription();
+ console.log('First plan chart (ms) after two network errors, timeouts or 503s',
+   await Promise.all([firstChart('network'),firstChart('timeout'),firstChart('gateway',-1800000)]));
+ for(const mode of [401,403,429,'backupDenied','empty','badDate','other','persistent','unguarded','filled','stopped','updated'])
+   await firstChart(mode);
+ await firstChart('lunch',5395000);
+ await firstChart('close',17995000);
 })().catch(e=>{console.error(e);process.exitCode=1});

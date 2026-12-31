@@ -215,7 +215,7 @@ const RiskRail=(()=>{
    pin=e.c||e.focus||'';tab=ALL;
    if(!e.hot)on[e.c?e.j??(reviewMode?3:0):signalLayer(e)]=true;
    jump(e.i);presentAlerts([e],true,true);
-   $('graph').scrollIntoView({block:'nearest'})
+   revealTrace()
  }
  return {draw,remember,select}
 })();

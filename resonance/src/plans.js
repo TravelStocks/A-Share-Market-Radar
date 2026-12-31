@@ -256,6 +256,7 @@ const PlanMonitor=(()=>{
    pin=pin===code&&!replay?'':code;tab=ALL;on[3]=true;
    if(replay&&e)jump(e.i);else render();
    if(e&&pin)presentAlerts([e],replay||!!historical||seek!=null||!Model.clock().active,true);
+   if(replay&&e)revealTrace();
    if(!compiled.groups.get(theme)[3].some(r=>r.code===code))toast(p.name+' 单独叠加，不计入题材均值')
  }
  return {reveal,syncNote,refreshQuotes,toggleBrief,roster,compile,live,tag,render:draw,select,upcoming,has:code=>risks.has(code),get current(){return current},

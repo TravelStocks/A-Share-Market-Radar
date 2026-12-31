@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const ctx=vm.createContext({});
-vm.runInContext(fs.readFileSync(__dirname+'/model.js','utf8')+'\n'+fs.readFileSync(__dirname+'/hot-risk.js','utf8')+'\nthis.api={Model,Ten,HotRisk}',ctx);
-const {Model,Ten,HotRisk}=ctx.api;
+vm.runInContext(fs.readFileSync(__dirname+'/model.js','utf8')+'\n'+fs.readFileSync(__dirname+'/hot-risk.js','utf8')+'\nthis.api={Model,Ten,Three,HotRisk}',ctx);
+const {Model,Ten,Three,HotRisk}=ctx.api;
 const stocks=Array.from({length:30},(_,i)=>({code:String(600000+i),name:'股票'+i,rank:i+1}));
 function sample(values){
  const rows=stocks.map((s,i)=>({...s,v:values(i),p:values(i).map(v=>v==null?null:10+v/10)}));
@@ -62,5 +62,68 @@ const run=m=>HotRisk.compile(m,Model,stocks);
  assert.equal(x.states[29].collective,null);assert(x.states[30].collective);
  assert.match(x.states[30].collective.reason,/近5分/);
  assert.equal(x.states[30].down,0);
+}
+{
+ // A lost contributor is not a rebound. Missing neutral quotes must not
+ // prevent a demonstrated recovery from clearing the previous episode.
+ const m=sample(i=>i===0?[-3,null,-3,0,-3]:i===29?[0,0,0,null,0]:Array(5).fill(i<20?-3:0));
+ const x=run(m);assert(x.states[1].pending);assert(!x.states[3].pending);
+ assert.deepEqual(Array.from(x.events.filter(e=>e.kind==='集体负反馈'),e=>e.i),[0,4]);
+ const recovered=run(sample(i=>i===0?[-3,null]:i<20?[-3,-0.1]:[0,0]));
+ assert(!recovered.states[1].pending);
+ const rolling=sample(i=>Array.from({length:35},(_,k)=>i===0&&k===1?null:i>=20||k<30||i===0&&k===33?5:3));
+ const y=HotRisk.compile(rolling,Ten,stocks);
+ assert(y.states[31].pending);assert(!y.states[33].pending);
+ assert.deepEqual(Array.from(y.events,e=>e.i),[30,34]);
+}
+{
+ const m=sample(i=>i<5?Array(4).fill(-6):i===5?[0,0,0,-6]:Array(4).fill(1));
+ const r=m.byCode.get(stocks[0].code);
+ r.quality=[2,3,3,3];r.bucket=Array(4).fill(34200);
+ const x=HotRisk.compile(m,Three,stocks);
+ assert.equal(x.states[2].n,30);assert.equal(x.states[3].n,29);
+ assert.deepEqual(Array.from(x.states[3].unverified),[r.code]);
+ assert.equal(x.states[3].collective,null);
+ // Verified historical tape and actual minute observations remain valid.
+ for(const q of [1,4]){
+   r.quality[3]=q;
+   assert(HotRisk.compile(m,Three,stocks).states[3].collective)
+ }
+}
+{
+ const m=sample(i=>Array.from({length:34},(_,k)=>i<20&&k>=30?3:5));
+ const r=m.byCode.get(stocks[0].code);
+ r.quality=[2,3,2,2];r.bucket=[34200,34200,34220,34230];
+ const x=HotRisk.compile(m,Ten,stocks);
+ assert(x.states[31].pending);assert.equal(x.states[31].collective,null);
+ assert.deepEqual(Array.from(x.events,e=>e.i),[30]);
+ // Twenty other comparable members can independently confirm the move.
+ m.byCode.get(stocks[20].code).v[31]=3;
+ assert(HotRisk.compile(m,Ten,stocks).states[31].collective);
+}
+{
+ const m=sample(i=>Array(4).fill(i<3?-10:3));
+ for(const r of [...m.byCode.values()].slice(0,3))m.memberships.set(r.code,[null,null,{...r,first:0,limit:9,liveState:true}]);
+ const r=m.byCode.get(stocks[0].code);
+ r.quality=[2,3,3,3];r.bucket=Array(4).fill(34200);
+ const x=HotRisk.compile(m,Three,stocks);
+ assert.equal(x.states[3].floors.length,2);assert(x.states[3].pending);
+ m.events.push({c:r.code,i:3,time:'09:30:09',kind:'再跌停',change:-10});
+ assert.equal(HotRisk.compile(m,Three,stocks).states[3].floors.length,3);
+}
+{
+ // Use compiled samples, including a minute-only archive, halted name and
+ // full change tape. A minute close is evidence only at its own timestamp.
+ const day='2026-12-22',rows=stocks.slice(0,3);
+ const s={day,stamp:'09:31',up:[],yest:[],down:[],lines:{
+   [rows[0].code]:{base:10,p:[9.4,9.3]},
+   [rows[1].code]:{base:10,p:[]},
+   [rows[2].code]:{base:10,p:[9.4]}
+ }};
+ const m=Three.compile(s,false,false,{day,stocks:{[rows[2].code]:[[34200,9.4]]}},[{title:'测试',stocks:rows}]);
+ const x=HotRisk.compile(m,Three,rows);
+ assert.deepEqual([0,2,3,19,20].map(i=>x.states[i].n),[2,2,1,1,2]);
+ assert.equal(x.events.length,2);
+ assert.equal(HotRisk.stale({quality:{[Three.mid+1]:3},bucket:{[Three.mid+1]:41400}},Three.mid+1,Three),true);
 }
 console.log('HotRisk thresholds, recovery, real limits, intrabucket reseals, collective breadth and no lookahead passed.');

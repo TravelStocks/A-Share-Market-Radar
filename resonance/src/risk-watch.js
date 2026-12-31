@@ -360,7 +360,7 @@ const RiskWatch=(()=>{
      dialog.close();stop();if(!historical)seek=null;
      if(!reviewMode)switchView(true);
      if(area&&compiled.groups.has(area))choose(area);
-     pin=c||'';tab=ALL;on[3]=true;render();$('graph').scrollIntoView({block:'nearest'})
+     pin=c||'';tab=ALL;on[3]=true;render();revealTrace()
    })
  }
  return {init,compile,draw,extra,forChart,progress,phase,inspecting,discard,transmission,showCycle,rail,get events(){return log},

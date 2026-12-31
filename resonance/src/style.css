@@ -1994,3 +1994,70 @@ button:focus-visible .stockRank{color:#fff}
  .watching .chartWorkspace .graphhead .segments button{padding-inline:7px}
  .watching #manage{white-space:nowrap}
 }
+
+/* Reserve room for the trace and its replay controls on short screens.
+   Keep the live/replay switch and unresolved positions pinned inside the
+   scrollable guard, even when quote gaps and risk details arrive together. */
+@media(max-width:1024px) and (max-height:740px){
+ body:not(.big) #guard{
+  display:flex;flex-direction:column;max-height:36dvh;overflow-y:auto;scroll-padding-top:63%;
+  scrollbar-color:var(--accent) var(--wash);
+  container-type:inline-size scroll-state
+ }
+ body:not(.big) #guard>*{flex-shrink:0}
+ body:not(.big) #guard .guardHead{
+  order:-1;position:sticky;top:0;z-index:1;gap:3px 7px;padding-block:4px;
+  background:var(--wash);border-bottom:1px solid var(--rim)
+ }
+ body:not(.big) #guard #guardLatest{min-height:25px;padding-inline:6px}
+ body:not(.big) #guard #guardPins{max-height:clamp(54px,14dvh,75px)}
+ body:not(.big) #guard #guardRows{order:-1;max-height:none;overflow:visible}
+ body:not(.big) .desk:has(>#guard:not([hidden])) #mainchart #graph{
+  height:clamp(156px,100dvh - var(--guard-height,0px) - 132px - var(--replay-room,0px),240px)
+ }
+ @container guard (max-width:600px){
+  #guard #guardToggle{display:grid;grid-template-columns:auto 1fr auto;gap:0 4px;text-align:left}
+  #guard #guardCount{grid-column:1/-1;grid-row:2}
+  #guard .guardHead .guardClock{width:100%;flex-direction:row;align-items:center;justify-content:space-between}
+  #guard .guardHead #guardMode{margin:0}
+ }
+ @container guard scroll-state(scrollable:bottom) or scroll-state(scrollable:top){
+  #guardToggle strong::after{content:" ↕ 滑动";color:var(--accent)}
+ }
+}
+@media(min-width:500px) and (max-width:1024px) and (max-height:540px){
+ body:not(.big) .desk:has(>#guard:not([hidden])) #mainchart #graph{
+  height:clamp(144px,100dvh - var(--guard-height,0px) - 106px - var(--replay-room,0px),240px)
+ }
+ body:not(.big) #guard{max-height:30dvh}
+ body:not(.big) #guard #guardPins{max-height:29px}
+ body:not(.big) #guard .guardHead:has(#guardLatest:not([hidden])) .guardClock{width:auto;flex-basis:auto}
+}
+
+/* On phones a single replay confirmation shares the screen with the
+   scrubber. Live alarms retain the full prominence and dismissal timers. */
+@media(max-width:960px){
+ #flashes .flash[data-replay]:only-child{padding:5px 9px 7px}
+ #flashes .flash[data-replay]:only-child .flashBody{display:flex;align-items:center;gap:7px;margin-top:3px}
+ #flashes .flash[data-replay]:only-child :is(.flashMeta,.flashQuote){margin:0;min-width:0}
+ #flashes .flash[data-replay]:only-child .flashQuote{flex:1}
+ #flashes .flash[data-replay]:only-child .flashQuote b{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ #flashes .flash[data-replay]:only-child .flashQuote :is(b,.flashValue){font-size:18px}
+ #flashes .flash[data-replay]:only-child .flashMeta strong{font-size:14px}
+ #flashes .flash[data-replay]:only-child :is(.flashReason,.flashMeta span,.rateDetail,small){display:none}
+}
+@media(max-height:740px) and (max-width:960px){
+ body:not(.big):has(#spotlight:not([hidden]) [data-replay]:only-child){--replay-room:73px}
+}
+@media(min-width:500px) and (max-width:960px) and (max-height:540px){
+ body:not(.big):has(#spotlight:not([hidden]) [data-replay]:only-child){--replay-room:39px}
+ body:not(.big) #spotlight:has([data-replay]:only-child){width:min(520px,100% - 16px);margin-block:2px}
+ #flashes .flash[data-replay]:only-child{display:flex;align-items:center;gap:12px;padding-right:32px}
+ #flashes .flash[data-replay]:only-child .flashTop{padding:0}
+ #flashes .flash[data-replay]:only-child .flashBody{margin:0;flex:1;min-width:0}
+ body:not(.big):has(#spotlight:not([hidden]) [data-replay]:only-child) #guard{max-height:24dvh}
+}
+
+/* Offscreen groups stay searchable and keep the actual height after a visit. */
+#riskList .logPage{content-visibility:auto;contain-intrinsic-block-size:auto 1856px}
+#events .logPage{content-visibility:auto;contain-intrinsic-block-size:auto 1312px}

@@ -53,6 +53,14 @@ function set(id,html){
 // same-size corrections and changed neighbours. Keep the scroll anchor.
 const logMarkup=new Map();
 function setLog(id,rows,empty){
+ // Keep the newest rows directly accessible. Older rows are split from
+ // the oldest end so new arrivals leave existing blocks in place. Browsers
+ // can skip layout below the scrollport without dropping replay targets.
+ if(rows.length>=64){
+   const n=32+rows.length%32,blocks=rows.slice(0,n);
+   for(let i=n;i<rows.length;i+=32)blocks.push('<div class="logPage">'+rows.slice(i,i+32).join('')+'</div>');
+   rows=blocks
+ }
  const list=$(id),prev=logMarkup.get(id)||[];
  if(!rows.length){
    if(prev.length||list.innerHTML!==empty)list.innerHTML=empty
@@ -539,9 +547,8 @@ function render(){
  }
  buttons('mode','mode',mode);
  const axis=Trend.session(timeline,top,timeLabel(top));
- const start=zoomTime?Math.max(0,back(axis.end,15)):0;
- const span=zoomTime?Math.max(900/timeline.step,axis.end-start):axis.span;
- plot({end:axis.end,start,span,zoom:zoomTime,stats,sets,lines,on,pin,signals:cache.signals});
+ const {start,span}=Trend.windowRange(timeline,axis,zoomTime);
+ plot({end:axis.end,start,span,zoom:zoomTime,live:!historical&&seek==null,stats,sets,lines,on,pin,signals:cache.signals});
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
  const stamp=deskStamp(top);$('track').setAttribute('aria-valuetext',stamp);$('moment').textContent=stamp;
  buttons('granularity','step',timeline.step);
@@ -939,7 +946,19 @@ function expand(){
 }
 // The phone scrolls inside #radarPage. Respect the pinned risk rows on
 // both scroll surfaces and move keyboard focus without a second scroll.
+// An alert can open below two screens of plans. Only move the desk if
+// the trace or the time controls would be clipped by a pinned warning.
+function revealTrace(){
+ const graph=$('graph'),frame=$('radarPage');
+ const rect=graph.getBoundingClientRect(),bottom=chartPanel.querySelector('.player').getBoundingClientRect().bottom;
+ const big=document.body.classList.contains('big');
+ const edge=big?chartPanel.getBoundingClientRect().bottom:getComputedStyle(frame).overflowY==='auto'?frame.getBoundingClientRect().bottom:innerHeight;
+ if(rect.top>=$('guard').getBoundingClientRect().bottom&&bottom<=edge)return;
+ if(!big)return deskJump(false);
+ chartPanel.scrollTop+=Math.min(bottom-edge+4,rect.top-$('guard').getBoundingClientRect().bottom-4)
+}
 function deskJump(stocks){
+ sizeGuard();
  const target=stocks?$('stockSheet'):document.querySelector('.graphhead');
  target.scrollIntoView({block:'start'});
  if(!stocks){
@@ -1000,14 +1019,14 @@ document.addEventListener('click',e=>{
  if(d.tab!=null){tab=+d.tab;pin='';resetTableSort();render();return}
  if(d.scope!=null){scope=+d.scope;$('events').scrollTop=0;renderEvents(cache.sets.map(rs=>rs.filter(visible)));return}
  if(d.sort){desc=sort===d.sort?!desc:!['name','first','rankLabel'].includes(d.sort);sort=d.sort;document.querySelector('.tablewrap').scrollTop=0;renderTable(cache.sets.map(rs=>rs.filter(visible)));return}
- if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)$('graph').scrollIntoView({block:'center'});return}
+ if(d.code){pin=pin===d.code?'':d.code;render();if(innerWidth<961&&pin)revealTrace();return}
  if(d.event!=null){
    const r=allEvents[allEvents.length-1-Number(d.event)],oldScope=scope;if(scope===1&&!globalPool(2))choose('全市场');
    scope=oldScope;pin=r.c||r.focus||'';tab=ALL;
    if(!r.hot&&(!reviewMode||mode!==4))on[r.c?r.j:signalLayer(r)]=true;
    resetTableSort();
    jump(r.i);presentAlerts([{...r,market:scope===1}],true,true);
-   $('events').scrollTop=0;$('mainchart').scrollIntoView({block:'nearest'});return
+   $('events').scrollTop=0;revealTrace();return
  }
  switch(el.id){
    case 'choose':if(document.body.classList.contains('big'))expand();rail(true);break;

@@ -1,6 +1,9 @@
 // Evaluate the fixed morning roster using only the current and prior samples.
 const HotRisk=(()=>{
  const num=Number.isFinite,epsilon=1e-9;
+ // A carried chart value is usable for at most two live polls. Complete
+ // historical change tapes (quality 4) intentionally hold a settled price.
+ const stale=(row,i,clock)=>row?.quality?.[i]===3&&!(clock.at(i)-row.bucket?.[i]<=6);
  function compile(market,clock,stocks,asof='',auctionStamp){
   const roster=[...new Map(stocks.map(s=>[s.code,s])).values()];
   const events=[],states=[],memory=new Map(roster.map(s=>[s.code,{deep:false,floor:false,seen:false}]));
@@ -12,7 +15,7 @@ const HotRisk=(()=>{
    if(!bySlot.has(e.i))bySlot.set(e.i,[]);
    bySlot.get(e.i).push(e)
   }
-  let collectiveOn=false,collectiveRolling=false;
+  let collectiveOn=false,broadHeld=false,rollingHeld=false;
   const note=(s,i,kind,change,reason,time)=>{
    // 09:30 is a chart coordinate. Only events lacking a vendor timestamp
    // may use the first time this tab actually observed them at auction.
@@ -30,16 +33,26 @@ const HotRisk=(()=>{
    if(at)for(const e of at.slice().sort((a,b)=>clock.seconds(a.time).localeCompare(clock.seconds(b.time)))){
     const m=memory.get(e.c),s=roster.find(r=>r.code===e.c);
     if(e.kind==='撬板'){m.floor=false;board.set(e.c,e);continue}
-    if(!m.floor){events.push(note(s,i,m.seen?'再跌停':'跌停',e.change,'已核实触及跌停价',e.time));m.seen=true}
+    if(!m.floor){
+     const hit=note(s,i,m.seen?'再跌停':'跌停',e.change,'已核实触及跌停价',e.time);
+     // A chart coordinate or a pool-only observation cannot establish a
+     // second live seal within the same bucket.
+     if(!e.observedOnly&&/^\d\d:\d\d:\d\d$/.test(e.time))hit.timedFloor=true;
+     events.push(hit);m.seen=true
+    }
     m.floor=true;m.deep=true;board.set(e.c,e)
    }
    const k=clock.back(i);
    let sum=0,count=0,changeSum=0,changes=0,falling=0,missingDeep=0,missingFloors=0;
+   let absentDown=0,absentFall=0,absentLoss=0,absentDelta=0;
    for(const {s,r,m,down} of members){
-    const v=r?.v[i];
+    const expired=stale(r,i,clock),v=expired?null:r?.v[i];
     let floor=null;
     if(down&&down.first<=i){
      if(i===market.end&&down.unknown)floor=null;
+     else if(expired||r?.quality?.[i]===0){
+      if(board?.has(s.code))floor=board.get(s.code).kind!=='撬板'
+     }
      else if(i===market.end&&typeof down.liveState==='boolean')floor=down.liveState;
      else if(num(down.p[i])&&down.limit>0)floor=clock.eq(down.p[i],down.limit);
      else if(board?.has(s.code))floor=board.get(s.code).kind!=='撬板';
@@ -61,9 +74,12 @@ const HotRisk=(()=>{
      if(v<=-5+epsilon&&!m.deep&&!board?.has(s.code)){
       events.push(note(s,i,'深水',v,'跌幅达到5%'));m.deep=true
      }
-     const prior=k>=0?r.v[k]:null;
-     if(num(prior)){const d=v-prior;changeSum+=d;changes++;if(d<-epsilon)falling++}
-    }
+     m.last=v
+    }else if(m.last<-epsilon){absentDown++;absentLoss+=m.last}
+    const prior=k>=0&&num(v)&&!stale(r,k,clock)?r.v[k]:null;
+    if(num(prior)){
+     m.delta=v-prior;changeSum+=m.delta;changes++;if(m.delta<-epsilon)falling++
+    }else if(m.delta<-epsilon){absentFall++;absentDelta+=m.delta}
    }
    snapshot.n=count;snapshot.avg=count?sum/count:null;
    const delta=changes?changeSum/changes:null;
@@ -78,9 +94,14 @@ const HotRisk=(()=>{
     e.name=(cluster?snapshot.deep.length:broad?snapshot.down:falling)+'/30 家';snapshot.collective=e;
     if(!collectiveOn)events.push(e)
    }
-   // Missing coverage cannot reset an active signal and trigger it again.
-   if(broad||rolling||cluster){collectiveOn=true;collectiveRolling=!broad&&!cluster}
-   else if(snapshot.n>=20&&(!collectiveRolling||changes>=20)&&
+   // Only retain an existing episode if the lost negative contributors
+   // could explain the change. Never include them in new alarms or averages.
+   broadHeld=broad||broadHeld&&absentDown>0&&snapshot.down+absentDown>=20&&
+     (sum+absentLoss)/(count+absentDown)<=-2+epsilon;
+   rollingHeld=rolling||rollingHeld&&(changes<20||absentFall>0&&falling+absentFall>=20&&
+     (changeSum+absentDelta)/(changes+absentFall)<=-1+epsilon);
+   if(broad||rolling||cluster)collectiveOn=true;
+   else if(snapshot.n>=20&&!broadHeld&&!rollingHeld&&
      snapshot.deep.length+missingDeep<6&&snapshot.floors.length+missingFloors<3)collectiveOn=false;
    snapshot.pending=collectiveOn&&!snapshot.collective;
    states[i]=snapshot
@@ -89,5 +110,5 @@ const HotRisk=(()=>{
    Number(b.kind==='集体负反馈')-Number(a.kind==='集体负反馈')||(a.rank??0)-(b.rank??0));
   return {events,states}
  }
- return Object.freeze({compile})
+ return Object.freeze({compile,stale})
 })();

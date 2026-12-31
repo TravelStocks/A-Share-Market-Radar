@@ -130,7 +130,7 @@ const GuardPanel=(()=>{
      if(area&&area!==theme&&compiled.groups.has(area))choose(area);
      stop();if(!historical)seek=null;
      pin=d.guardView;tab=ALL;on[3]=true;render();
-     $('graph').scrollIntoView({block:'nearest'})
+     revealTrace()
    });
    RiskReport.init();
    function heartbeat(){

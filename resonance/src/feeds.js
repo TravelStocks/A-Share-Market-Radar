@@ -83,15 +83,16 @@
   async function minute(code,day,onFloor) {
     const key=dayKey(day),sym=symbol(code);
     const current=day===today(),alternate=current&&minuteDelay?.day===day&&Date.now()<minuteDelay.until;
-    let timedOut=false;
+    let timedOut=false,transient=0;
     for (const api of alternate?['minute','day']:['day','minute']) {
       const start=Date.now();
       let stock;
       try{stock=await tape(sym,api)}
       catch(error){
         if([401,403,429].includes(error?.status))throw error;
-        if(current&&api==='day'&&!alternate&&!error?.status&&
-           (error?.name==='AbortError'||Date.now()-start>=4300))timedOut=true;
+        const timeout=!error?.status&&(error?.name==='AbortError'||Date.now()-start>=4300);
+        if(timeout||error?.name==='TypeError'||[502,503,504].includes(error?.status))transient++;
+        if(current&&api==='day'&&!alternate&&timeout)timedOut=true;
         continue
       }
       if(onFloor){
@@ -123,7 +124,9 @@
         return {code,day,prev,limitUp:live?pos(qt[47]):null,limitDown:live?pos(qt[48]):null,points}
       }
     }
-    throw Error(code+' 缺少 '+day+' 同日分时');
+    // Empty or wrong-date charts are not a network outage. Neither is a
+    // single failed endpoint followed by a valid but empty response.
+    throw Object.assign(Error(code+' 缺少 '+day+' 同日分时'),{transient:transient===2});
   }
   // One page only. Tencent reports newest first and usually echoes the date
   // but not the symbol. Retain sequence order for trades sharing a second.

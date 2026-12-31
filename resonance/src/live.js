@@ -1675,11 +1675,23 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
    minutes.clear();minuteDirty=false;reviewPrimed=false;
    for(const key of pending)lastFetch.delete(key)
  }
+ // Give a protected stock with no chart one earlier turn in the existing
+ // four-reader queue. Do not retry across a break, archive switch or edit.
+ function needsFirstChart(c){
+   const n=clock(),l=s.lines[c];
+   return n.active&&s.day===n.day&&s.day===protectedDay&&protectedCodes.includes(c)&&
+     watched.has(c)&&l?.filled==null&&!l?.p?.some(p=>p>0)&&
+     (n.hm>='09:30'&&n.hm<'11:30'||n.hm>='13:00'&&n.hm<'15:00')
+ }
+ function minuteDue(c,now){
+   const last=lastFetch.get(s.day+c);
+   return !last||now-last.at>=65000||last.epoch===epoch&&now>=last.retryAt&&needsFirstChart(c)
+ }
  function queueMinutes(roster=codes()){
    if(paused)return;
-   const day=s.day,now=Date.now(),end=index(s.stamp);
+   const now=Date.now(),end=index(s.stamp);
    for(const c of roster){
-     if(now-(lastFetch.get(day+c)||0)<65000)continue;
+     if(!minuteDue(c,now))continue;
      const l=s.lines[c];
      if(!l||l.filled==null&&!l.p?.[0]||!l.complete&&
        (l.filled==null||l.filled<end-4||end===241&&l.filled!==241))minutes.add(c)
@@ -1711,14 +1723,18 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
       if(!c)return;
       minutes.delete(c);
       if(!wanted(c)||pending.has(day+c)||floorChecks.has(c)||floorChecks.has('minute:'+c)||
-         Date.now()-(lastFetch.get(day+c)||0)<65000)continue;
-      pending.add(day+c);lastFetch.set(day+c,Date.now());
+         !minuteDue(c,Date.now()))continue;
+      const prior=lastFetch.get(day+c),request={at:Date.now()};
+      const first=priority===4&&!prior&&needsFirstChart(c);
+      const retry=prior&&request.at-prior.at<65000;
+      const id=epoch,current=s,line=s.lines[c];
+      pending.add(day+c);lastFetch.set(day+c,request);
       try{
-       const id=epoch,current=s,line=s.lines[c];
        const m=await Feeds.minute(c,day,r=>{
-         if(line&&current===s&&id===epoch)acceptFloorQuote(c,line,r)
+         if(line&&current===s&&id===epoch&&(!retry||needsFirstChart(c)))acceptFloorQuote(c,line,r)
        });
        if(paused||id!==epoch||current!==s||!wanted(c)||s.day!==day||m.day!==day||c!==m.code||!m.prev)continue;
+       if(retry&&!needsFirstChart(c))continue;
        const l=s.lines[c]??={base:m.prev,p:Array(242).fill(null)};
        if(!eq(l.base,m.prev)||!consistentLimits(l,m.prev,m.limitUp,m.limitDown))continue;
        let changed=!!(m.limitUp&&m.limitUp!==l.up||m.limitDown&&m.limitDown!==l.down);
@@ -1742,7 +1758,12 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
          // Still redraw if the session clock advances or it is watched.
          if(!reviewFocus||watched.has(c)||preferred.has(c)||latest>end)schedule()
        }
-      }catch{}finally{pending.delete(day+c)}
+      }catch(error){
+       if(first&&error?.transient&&!paused&&id===epoch&&current===s&&needsFirstChart(c)){
+         request.epoch=id;
+         request.retryAt=Math.max(request.at+8000,Date.now()+1000)
+       }
+      }finally{pending.delete(day+c)}
       await new Promise(r=>setTimeout(r,95));
     }
  }
