@@ -82,7 +82,7 @@ const ReviewSource = (() => {
       } else if (dayOK(row.executionDay)) executionDay = row.executionDay;
       return [{code,name,type:safe('type'),theme:safe('theme'),entryDay,executionDay,
         position:label(row.position),role:label(row.role),stage:label(row.stage),
-        failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy'),...extra(row)}];
+        failureAction:safe('failureAction'),nextStrategy:safe('nextStrategy'),...extra({...row,method:row.method??row.mode})}];
     });
   }
   function plans(source, names = {}) {
@@ -240,8 +240,19 @@ const ReviewSource = (() => {
     template.innerHTML = html;
     const doc = template.content;
     const title = doc.querySelector('title')?.textContent || '';
-    const date = title.match(/(\d{4})[.年\/-](\d{1,2})[.月\/-](\d{1,2})/);
-    if (!date || `${date[1]}-${date[2].padStart(2,'0')}-${date[3].padStart(2,'0')}` !== day) fail('页面日期与目录不一致');
+    const fullDate = v => v.replace(/\s+/g,'').match(/(\d{4})[.年\/-](\d{1,2})[.月\/-](\d{1,2})/);
+    const match = m => m && [m[1],m[2].padStart(2,'0'),m[3].padStart(2,'0')].join('-')===day;
+    const date = fullDate(title);
+    if (date) {
+      if (!match(date)) fail('页面日期与目录不一致');
+    } else {
+      // A shortened document title has two month/day pairs (review and
+      // execution). Only accept the review pair with an independent full H1.
+      const heading=doc.querySelectorAll('h1');
+      const md=title.replace(/\s+/g,'').match(/^(\d{1,2})月(\d{1,2})日复盘/);
+      if (!md || md[1].padStart(2,'0')+'-'+md[2].padStart(2,'0')!==day.slice(5) ||
+          heading.length!==1 || !match(fullDate(heading[0].textContent))) fail('页面日期与目录不一致');
+    }
     const roots = doc.querySelectorAll('#review-ladders');
     if (roots.length !== 1) fail('没有找到唯一的题材梯队图表');
     const ladders = [...roots[0].querySelectorAll('.rx-ladder')];

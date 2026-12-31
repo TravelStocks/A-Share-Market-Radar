@@ -38,6 +38,10 @@ const base='https://radar.test/resonance/',review=require('./review-history.json
    assert.deepEqual(errors,[]);
    assert.equal(await $('[data-observe]').count(),4);assert.equal(await selected(),0);
    assert.equal(await $('#riskRail > #limitScope #poolDetail').count(),1);
+   assert.match(await txt(observe('002268')),/\+5\.00%/,'unselected core shows its own quote');
+   const button=await $(observe('002268')).elementHandle();
+   await button.focus();await tick(3100);
+   assert(await button.evaluate(el=>el.isConnected&&document.activeElement===el),'tick preserves the core control and keyboard focus');
    assert.equal(await $('.ladderRow .themeMini svg').count(),4);
    const clockBefore=await txt('#asof');
    await click('#jumpStocks');assert.equal(await p.evaluate(()=>document.activeElement.id),'stockSheet');

@@ -723,3 +723,89 @@ dialog .tool:hover{background:var(--selected)}
  #briefPanel .briefIntro>span{grid-column:1/-1}
  #briefPanel a{grid-area:1/2}
 }
+
+/* See prices without adding comparison curves. Reserve a steady width
+   for the numbers so a sign change does not move the next control. */
+#mainchart #observeBar{column-gap:8px}
+#mainchart #observeList .obsItem{border:0;background:transparent}
+#mainchart #observeList [data-observe]{
+ border:1px solid var(--rule);border-radius:5px;padding:4px 7px;
+ min-height:29px;gap:5px;min-width:0;justify-content:flex-start
+}
+#mainchart #observeList [data-observe] span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mainchart #observeList [data-observe] i{flex:none}
+#mainchart #observeList [data-observe] em{flex:none;font:700 13px var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.3px;text-align:right}
+#mainchart #observeList [data-observe][aria-pressed=true]{
+ border-color:var(--obs);background:color-mix(in srgb,var(--obs) 12%,var(--field));color:var(--ink)
+}
+#mainchart #observeList [data-observe]:hover{border-color:var(--obs)}
+#mainchart #observeList [data-observe]:has(+button){border-radius:5px 0 0 5px}
+#mainchart #observeList [data-unobserve]{background:var(--surface-raised);min-height:29px}
+#mainchart #observeList [data-unobserve]:hover{background:#4e242e;color:var(--red)}
+#mainchart [data-plan-quote].lateQuote,#mainchart #observeList em.lateQuote{
+ color:var(--warn);font-size:12px;font-weight:600;letter-spacing:0
+}
+#mainchart #observeBar:has(.obsItem:nth-child(4)) #observeTip{display:none}
+@container chartPane (min-width:701px) and (max-width:865px){
+ #mainchart #observeBar{margin-inline:11px;column-gap:7px}
+ #mainchart #observeList{gap:4px}
+ #mainchart #observeList [data-observe]{padding-inline:5px;gap:4px}
+ #mainchart #observeList [data-observe] em{font-size:12px}
+ #mainchart #observeBar>b>i{display:none}
+}
+@container chartPane (max-width:700px){
+ #mainchart #observeList [data-observe]{min-height:32px}
+ #mainchart #observeList [data-unobserve]{min-height:32px}
+}
+@container chartPane (max-width:390px){
+ #mainchart #observeList [data-observe]{gap:3px;padding-inline:4px}
+ #mainchart #observeList [data-observe] em{font-size:11px}
+ #mainchart #observeList [data-unobserve]{padding-inline:4px}
+}
+#mainchart #riskRail .riskHead{gap:7px}
+#riskFold{
+ display:inline-flex;align-items:center;margin-left:auto;font-size:12px;min-height:26px;
+ padding-inline:7px;border:1px solid #534033;border-radius:5px;color:#ffc590;white-space:nowrap
+}
+#riskFold::before{content:'';width:8px;height:8px;border-radius:2px;border:1px solid currentColor;margin-right:5px}
+#riskFold[aria-pressed=true]{color:#251807;border-color:var(--warn);background:var(--warn);font-weight:650}
+#riskFold[aria-pressed=true]::before{background:currentColor;box-shadow:inset 0 0 0 2px var(--warn)}
+#riskFold:hover{border-color:#f3b277}
+#riskList .riskUnit{position:relative}
+#mainchart #riskList .riskUnit>.riskTimes{
+ position:absolute;bottom:7px;right:9px;display:flex;width:auto;min-height:22px;
+ border:1px solid #40516a;border-radius:5px;font-size:12px;line-height:1;gap:3px;
+ align-items:center;padding:2px 5px;font-weight:600;color:#c7dfff;background:#1b304a
+}
+#mainchart #riskList .riskTimes:is(:hover,[aria-expanded=true]){background:var(--selected);border-color:var(--selection);color:var(--selection)}
+#mainchart #riskList .riskTimes[aria-expanded=true] svg{transform:rotate(180deg)}
+#mainchart #riskList .riskUnit>button[data-record]:first-child .riskMeta{padding-right:61px;min-height:19px}
+#mainchart #riskList .riskUnit>button[data-record]:first-child .riskMeta svg{display:none}
+#mainchart #riskList .riskBatch>button[data-record]:not(:first-child){padding-block:5px;border-left:3px solid var(--selection);background:var(--field)}
+#mainchart #riskList .riskBatch>button[data-record]:not(:first-child):hover{background:var(--selected)}
+
+/* Some reviews publish two alternatives under one plan letter. */
+.watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child){
+ display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px
+}
+.watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child) .planStock{
+ max-width:none;width:100%;padding-inline:6px
+}
+@media(min-width:691px) and (max-width:1299px){
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child){grid-template-columns:repeat(6,minmax(0,1fr))}
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child) .planStock{grid-column:span 2}
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child) .planStock:nth-child(n+4){grid-column:span 3}
+}
+@media(max-width:690px){
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .watching #mainchart #plans .planList:has(>.planStock:nth-child(5):last-child) .planStock:last-child{grid-column:1/-1}
+}
+#mainchart #briefPanel .briefRow:focus{background:var(--selected);outline:1px solid var(--selection);outline-offset:-1px}
+#mainchart .planStock .planCue button{display:block;text-align:left;max-width:100%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;color:inherit}
+#mainchart .planStock .planCue button:hover{text-decoration:underline}
+#mainchart #planContext.reviewRisk{color:#ffc482}
+#mainchart #cards .card>div{min-width:0;max-width:100%}
+#mainchart #cards .card .detail{max-width:100%;text-overflow:ellipsis;overflow:hidden}
+@container chartPane (max-width:650px){
+ #mainchart #cards .card .detail{font-size:11px}
+}

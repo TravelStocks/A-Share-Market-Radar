@@ -27,6 +27,30 @@ async function lateSubscription(){
    'a new observation during an in-flight quote still gets its own poll');
  assert.deepEqual(x.collisions,[]);
 }
+// The review quote and the market pool can arrive in either order. A
+// prompt pool must not make the visible minute chart wait for 177 names.
+async function reviewHistory(wait){
+ const market=rows.slice(0,180),focus=market.slice(-3),held=focus.at(-1).code;
+ const requested=[],visible=[];
+ const x=rig({rows:focus,wait,delay:codes=>codes.includes(held)?200:4600,
+   onPaint(s,stream,at){if(focus.every(({code})=>s.lines[code]?.p[0]))visible.push(at)}});
+ x.stream.session.yest=market;
+ x.stream.prefer(focus,true);
+ x.stream.guard(day,new Map([[held,{code:held,planLabel:'持仓'}]]));
+ x.feeds.minute=async(code,day)=>{
+   requested.push([code,x.now]);await x.sleep(190);
+   return {code,day,prev:10,points:[['09:30',10.1]]}
+ };
+ await x.until(12000);x.stream.stop();
+ assert.deepEqual(x.exceptions,[]);
+ assert.deepEqual(x.collisions,[]);
+ assert.deepEqual(requested[0],[held,200],'held stock first after a dated quote');
+ assert.deepEqual(requested.filter(([,t])=>t<9200).map(([c])=>c).sort(),focus.map(r=>r.code));
+ assert.equal(new Set(requested.map(([c])=>c)).size,requested.length,'no duplicate minute reads');
+ assert.deepEqual(x.calls.filter(c=>c.codes.includes(held)).map(c=>c.at),[0,3000,6000,9000,12000]);
+ assert(visible[0]<=550,'review history painted independently of slow market batches');
+ return visible[0]
+}
 async function minuteLatency(){
  const calls=[];
  const reply=(sym,date='20261225')=>({ok:true,json:async()=>({code:0,data:{
@@ -70,5 +94,7 @@ async function minuteLatency(){
  for(const result of [market,review])assert.deepEqual(result,{firstRequest:0,firstPaint:410});
  assert.deepEqual(minute.done,{at:5185,requests:20});
  assert.deepEqual(minute.order,['day','minute','day','day','day'],'isolate prior dates, reject wrong dates, expire preference and stop on denial');
+ const poolDelays=[60,340,4400];
+ console.log('First complete review history (ms) by pool delay',await Promise.all(poolDelays.map(reviewHistory)));
  await lateSubscription();
 })().catch(e=>{console.error(e);process.exitCode=1});

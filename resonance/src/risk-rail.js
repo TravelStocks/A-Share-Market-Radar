@@ -2,7 +2,12 @@
 // own filters and timers, neither of which can remove an entry from this list.
 const RiskRail=(()=>{
  let channel='all',source,entries=[],shown=[],day='',view='',lastCount=-1;
- const observed=new Map();
+ const observed=new Map(),opened=new Set(),foldKey='theme-radar.merge-risk.v1';
+ let markup=[],merged=false,liveDay='';
+ try{merged=localStorage.getItem(foldKey)==='1'}catch{}
+ function trackDay(){
+   if(!historical&&liveDay!==s.day){observed.clear();liveDay=s.day}
+ }
  const list=document.getElementById('riskList');
  let scrolled=false;
  list.addEventListener('scroll',()=>{scrolled=list.scrollTop>=3},{passive:true});
@@ -13,6 +18,8 @@ const RiskRail=(()=>{
    e.hot?'情绪核心'+(e.rank?' · 第 '+e.rank+' 名':''):e.market?'全市场':e.type==='cycle'?e.reason:e.type==='relay'?e.theme:theme;
  const key=e=>[e.c||e.kind,e.type==='watch'?e.kind:family(e)==='drop'?'深水':e.kind,Model.seconds(e.time),e.followers||e.type==='cycle'||e.type==='watch'||e.kind==='退潮预警'?e.theme:''].join('/');
  function remember(events){
+   if(!s||historical)return;
+   trackDay();
    // Keep a received quote even if a later update replaces the latest price in
    // this bucket. Only the active theme, plans and the top 30 may contribute.
    for(const e of events){
@@ -87,9 +94,9 @@ const RiskRail=(()=>{
    }
    entries=[...rows.values()].sort((a,b)=>b.i-a.i||Model.seconds(b.time).localeCompare(Model.seconds(a.time))||
      order[family(b)]-order[family(a)]);
-   source=cache;lastCount=-1
+   source=cache;lastCount=-1;markup=[]
  }
- function item(e,id){
+ function item(e,id,standalone=false,detail=false){
    const risk=family(e),area=e.type==='watch'?(e.planLabel||(e.hot?'情绪核心':e.theme||'复盘题材')):e.themes?.join(' / ')||label(e),value=signalValue(e);
    // Keep the complete record for replay. Print the source once, beside
    // the timestamp, and keep the affected stock names with the evidence.
@@ -98,9 +105,9 @@ const RiskRail=(()=>{
    const title=[source,e.c,evidence||e.source,'点击回放 '+e.time].filter(Boolean).join(' · ');
    // Consecutive threshold crossings share a source line. Every time,
    // price and replay target stays visible.
-   const newer=shown[id-1];
+   const newer=!standalone&&shown[id-1];
    const threshold=['跌超5%','深水'].includes(e.kind);
-   const repeat=newer&&e.c&&(threshold||e.kind==='退潮预警'||risk==='limit')&&
+   const repeat=detail||newer&&e.c&&(threshold||e.kind==='退潮预警'||risk==='limit')&&
      newer.c===e.c&&newer.kind===e.kind&&newer.type===e.type&&newer.theme===e.theme&&
      newer.planLabel===e.planLabel&&newer.hot===e.hot&&newer.rank===e.rank&&newer.market===e.market&&
      !e.themes&&!newer.themes&&!e.followers&&!newer.followers&&(threshold||signalValue(newer)===value);
@@ -113,9 +120,74 @@ const RiskRail=(()=>{
      (e.type==='watch'||e.type==='cycle'&&e.planLabel?'<span class="riskEvidence">'+esc(evidence)+'</span>':'')+
      (e.followers?'<span class="riskFollowers">跟跌　'+esc(e.followers.map(f=>f.name).join('、'))+'</span>':'')+'</button>'
  }
+ // Only merge recurring crossings of the same threshold or identical
+ // plan warnings. Never fold distinct limit hits, cycle locks or repairs.
+ function bucket(e){
+   if(!e.c||!['跌超5%','深水','快速下杀','退潮预警'].includes(e.kind)||e.followers||e.themes)return '';
+   return JSON.stringify([group(e),e.c,e.kind,e.theme,e.planLabel,e.type,e.hot,e.rank,e.market,e.span,
+     e.kind==='退潮预警'?[e.reason,e.planRank,e.source]:null])
+ }
+ function groupedRows(){
+   const batches=[],byKey=new Map();
+   shown.forEach((e,i)=>{
+     const k=bucket(e),batch=k&&byKey.get(k);
+     if(batch)batch.push(i);
+     else{
+       const ids=[i];
+       if(k)byKey.set(k,ids);
+       batches.push(ids)
+     }
+   });
+   return batches.map(ids=>{
+     const i=ids[0],e=shown[i],record=item(e,i,true);
+     if(ids.length===1)return record;
+     const expanded=opened.has(bucket(e));
+     const text=expanded?'收起':ids.length+' 次';
+     const title=e.name+' · '+e.kind+' · '+ids.length+' 次，'+(expanded?'收起':'逐条查看');
+     return '<div class="riskBatch"><div class="riskUnit">'+record+'<button class="riskTimes" data-times="'+
+       (shown.length-1-i)+'" aria-expanded="'+expanded+'" aria-label="'+esc(title)+'" title="'+esc(title)+'">'+
+       text+icon('chev',12)+'</button></div>'+
+       (expanded?ids.slice(1).map(j=>item(shown[j],j,true,true)).join(''):'')+'</div>'
+   })
+ }
+ function paint(){
+   const count=shown.length,fold=$('riskFold');
+   fold.setAttribute('aria-pressed',String(merged));
+   list.setAttribute('aria-label',merged?'同类信号按最新触发时间排列，点次数查看明细':'截至当前时刻的负面信号，按时间倒序');
+   // During playback the newest visible row may no longer have a
+   // predecessor. It alone must be reformatted on every change of cursor.
+   const html=merged?groupedRows():shown.map((e,i)=>{
+     const k=count-1-i;
+     return i?(markup[k]??=item(e,i)):item(e,i)
+   });
+   $('riskCount').textContent=count+' 条';
+   fold.title=merged?'合并后 '+html.length+' 项，点击恢复逐条显示':'合并同股同类重复信号，跌停与题材纪律始终逐条显示';
+   setLog('riskList',html,'<div class="riskEmpty">'+(deskStamp(top).startsWith('待')?'等待同日报价，风险待核':'截至 '+deskStamp(top)+' 暂无负面信号')+'</div>')
+ }
+ document.getElementById('riskFold').addEventListener('click',()=>{
+   merged=!merged;
+   try{localStorage.setItem(foldKey,merged?'1':'0')}catch{}
+   opened.clear();
+   paint();list.scrollTop=0;scrolled=false
+ });
+ list.addEventListener('click',event=>{
+   const button=event.target.closest('[data-times]');
+   if(!button)return;
+   const e=shown[shown.length-1-Number(button.dataset.times)];
+   if(!e)return;
+   const k=bucket(e),y=button.getBoundingClientRect().top;
+   if(!k)return;
+   if(!opened.delete(k))opened.add(k);
+   paint();
+   const next=list.querySelector('[data-times="'+button.dataset.times+'"]');
+   if(next){
+     list.scrollTop+=next.getBoundingClientRect().top-y;
+     next.focus({preventScroll:true})
+   }
+ });
  function draw(){
    if(!s||!cache)return;
-   if(day!==s.day){day=s.day;observed.clear()}
+   trackDay();day=s.day;
    if(!reviewMode&&channel==='plan')channel='all';
    RiskWatch.rail(channel);
    const next=[day,theme,reviewMode,historical?.source,channel].join('/');
@@ -123,13 +195,13 @@ const RiskRail=(()=>{
      btn.hidden=btn.dataset.channel==='plan'&&!reviewMode;
      btn.setAttribute('aria-pressed',String(btn.dataset.channel===channel))
    }
+   if(next!==view)opened.clear();
    if(source!==cache||next!==view)collect();
    const offset=entries.findIndex(e=>e.i<=top),count=offset<0?0:entries.length-offset;
    if(lastCount===count&&count)return;
    const reset=scrolled&&(next!==view||count<shown.length);
    shown=count?entries.slice(offset):[];
-   $('riskCount').textContent=count+' 条';
-   setLog('riskList',shown.map(item),'<div class="riskEmpty">截至 '+timeLabel(top)+' 暂无负面信号</div>');
+   paint();
    if(reset){list.scrollTop=0;scrolled=false}
    lastCount=count;view=next
  }

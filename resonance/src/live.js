@@ -1670,15 +1670,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
  // Pick the next symbol at dispatch, so a theme switch takes effect even
  // while old requests are outstanding.
  const minutes=new Set();
- let minuteDirty=false;
+ let minuteDirty=false,reviewPrimed=false;
  function resetMinutes(){
-   minutes.clear();minuteDirty=false;
+   minutes.clear();minuteDirty=false;reviewPrimed=false;
    for(const key of pending)lastFetch.delete(key)
  }
- function queueMinutes(){
+ function queueMinutes(roster=codes()){
    if(paused)return;
    const day=s.day,now=Date.now(),end=index(s.stamp);
-   for(const c of codes()){
+   for(const c of roster){
      if(now-(lastFetch.get(day+c)||0)<65000)continue;
      const l=s.lines[c];
      if(!l||l.filled==null&&!l.p?.[0]||!l.complete&&
@@ -1951,11 +1951,15 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
      // roster. Later original batches must still check their own gaps.
      if(replacement){repair?.finish();group.retryUntil=0}
      if(before?.size)checkIntervals(before,day,round);
-     if(fast&&quoteTime&&!network){
-       network=true;tickStatus();
-       // On a new trading day do not wait for pool metadata to start
-       // hydrating the review chart after the first dated batch.
-       if(reviewFocus&&busy&&watched.size)queueMinutes()
+     if(fast&&quoteTime){
+       if(!network){network=true;tickStatus()}
+       // A fast pool sets network=true before the first review quote.
+       // Start the visible history on that quote in either arrival order,
+       // without waiting for every page of unrelated market quotes.
+       if(!reviewPrimed&&reviewFocus&&busy&&watched.size){
+         reviewPrimed=true;
+         queueMinutes(watched.keys())
+       }
      }
      // A cold/manual poll can have several slow pages. Release the
      // visible batch now and let the normal paint timer coalesce the rest.

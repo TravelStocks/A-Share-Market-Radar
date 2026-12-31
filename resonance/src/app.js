@@ -339,6 +339,14 @@ function announce(native){
  FastRisk.announced(notices,stream.evidence,flows,native);
  presentAlerts(notices)
 }
+// 09:30 is the chart's first bucket, not a received pre-open quote.
+function deskStamp(i,now=Model.clock()){
+ if(!historical&&seek==null&&s.day===now.day&&now.hm<'09:30'&&i===0){
+   if(info.quoteTime&&info.quoteTime<=now.time)return info.quoteTime;
+   return now.hm<'09:25'?'待开盘':'待报价'
+ }
+ return timeLabel(i)
+}
 function report(p){
  info=p;if(!s)return;
  if(historical){
@@ -353,7 +361,7 @@ function report(p){
  const session=current?(n.hm<'09:30'?'集合竞价':n.hm<'15:00'?'交易时段':'收盘核对'):day&&n.hm>'11:30'&&n.hm<'13:00'?'午间休市':s.stamp==='15:00'?'已收盘':'最近快照';
  $('state').textContent=seek!=null?'历史回放':err.length?'行情待核':!p.network?(p.busy?'正在同步':'本地快照'):session;
  $('state').className=err.length?'warn':current&&p.network&&seek==null?'live':'';
- $('asof').textContent=seek!=null?timeLabel(top):timeLabel(max)+(current&&p.network?' · 3 秒采样':p.busy?' · 更新中':'');
+ $('asof').textContent=seek!=null?timeLabel(top):deskStamp(max,n)+(current&&p.network?' · 3 秒采样':p.busy?' · 更新中':'');
  $('asof').title=p.quoteTime?'最新报价 '+p.quoteTime+' · 分时粒度不影响实时报价频率':'等待同日报价';
  $('refresh').disabled=!!p.busy;
  const msg=[...err];if(!day&&(n.active||reviewMode&&s.day<Watch.day)&&!msg.includes('尚未收到今日行情'))msg.unshift('当前为 '+s.day+' 历史快照');
@@ -535,7 +543,7 @@ function render(){
  const span=zoomTime?Math.max(900/timeline.step,axis.end-start):axis.span;
  plot({end:axis.end,start,span,zoom:zoomTime,stats,sets,lines,on,pin,signals:cache.signals});
  $('track').max=max;$('track').value=top;$('track').style.setProperty('--done',100*top/Math.max(1,max)+'%');
- $('track').setAttribute('aria-valuetext',timeLabel(top));$('moment').textContent=timeLabel(top);
+ const stamp=deskStamp(top);$('track').setAttribute('aria-valuetext',stamp);$('moment').textContent=stamp;
  buttons('granularity','step',timeline.step);
  $('prevSlot').disabled=top===0;$('nextSlot').disabled=top===max;
  $('zoomTime').setAttribute('aria-pressed',zoomTime);
@@ -560,6 +568,7 @@ function quoteCoverage(){
  if(!reviewMode||!cache)return;
  const el=$('coverage'),stocks=cache.sets[3],n=stocks.length;
  const status=!historical&&seek==null&&RiskReport.status;
+ PlanMonitor.refreshQuotes(status);
  const rows=status&&stocks.map(r=>status.get(r.code));
  const live=rows&&n&&rows.every(r=>r?.age!=null);
  const late=live?rows.filter(r=>!r.usable):[];
@@ -959,6 +968,7 @@ document.addEventListener('click',e=>{
  if(d.channel||d.record!=null)return RiskRail.select(d);
  if(d.pathStock)return HotCore.select({hotStock:d.pathStock});
  if(d.hotStock||d.hotEvent!=null)return HotCore.select(d);
+ if(d.cue)return PlanMonitor.reveal(d.cue);
  if(el.id==='briefToggle')return PlanMonitor.toggleBrief();
  if(d.holdingInfo)return PlanMonitor.toggleDetails(d.holdingInfo);
  if(d.transmission){

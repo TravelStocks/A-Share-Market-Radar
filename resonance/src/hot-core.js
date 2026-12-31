@@ -78,7 +78,8 @@ const HotCore=(()=>{
  function draw(){
    const later=!!(snapshot&&(historical||seek!=null)&&snapshot.asof>Three.seconds(timeLabel(top)));
    const state=later?null:records?.states[top],stocks=later?[]:snapshot?.stocks||[];
-   const stamp=snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+(snapshot.asof>='09:16:00'?' 补采榜':' 采集'):
+   const now=Model.clock(),before=!historical&&s.day===now.day&&now.hm<'09:15'&&!snapshot;
+   const stamp=before?'09:15 采集':snapshot?snapshot.day.slice(5).replace('-','/')+' '+snapshot.asof.slice(0,5)+(snapshot.asof>='09:16:00'?' 补采榜':' 采集'):
      loading?'读取榜单…':historical?'当日无榜单':'暂未取到榜单';
    $('hotStamp').textContent=stamp;
    $('hotToggle').title=snapshot?snapshot.day+' '+snapshot.asof+' 北京时间采集，每天 09:15 更新':'每天北京时间 09:15 更新';
@@ -88,12 +89,14 @@ const HotCore=(()=>{
    // A ranking captured after this cursor must not leak later prices.
    $('hotCore').classList.toggle('awaiting',!state);
    const wait=$('hotWait');
-   wait.hidden=!!state;
-   if(!state)wait.textContent=later?'榜单采集晚于当前回放时刻，暂不计算情绪传导。':
+   const opening=!!state&&!state.n&&!historical&&seek==null&&s.day===now.day&&now.hm<'09:25';
+   wait.hidden=!!state&&!opening;
+   if(opening)wait.textContent='人气榜已就绪，等待同日报价后判断情绪传导。';
+   if(!state)wait.textContent=before?'开盘前自动读取同花顺人气榜前 30 名。':later?'榜单采集晚于当前回放时刻，暂不计算情绪传导。':
      snapshot?'有同日行情后显示涨跌分布和传导关系。':historical?'该交易日没有可用榜单，暂不计算情绪传导。':
      loading?'正在读取同日人气榜。':'暂未收到同日榜单，可点击上方重试。';
    const chip=(name,n,cls)=>'<span class="'+(n?cls:'')+'">'+name+' <b>'+n+'</b></span>';
-   const empty=later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
+   const empty=before?'等待采集':later?'该时点未采集':snapshot?.asof>'15:00:00'?'盘后补采':snapshot?'等待同日行情':loading?'':'点击重试';
    set('hotSummary',state?
      (state.collective?'<strong>'+icon('warning',15)+'集体负反馈</strong>':state.pending?'<strong>'+icon('warning',15)+'负反馈待核</strong>':'')+
      '<span class="hotAverage">均幅 <b class="num '+sign(state.avg)+'">'+pct(state.avg)+'</b></span>'+

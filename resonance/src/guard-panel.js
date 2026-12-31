@@ -80,7 +80,7 @@ const GuardPanel=(()=>{
    const now=Model.clock(),today=!historical&&s.day===now.day;
    const paused=!historical&&now.active&&(!today||!info.network);
    const mode=historical?'档案回放 · 实时已暂停':paused?(today?'等待实时行情':'非今日行情 · 待核'):!today?'历史快照':
-     now.active?(seek!=null?'风控跟随实时 · 图表回看':'实时监测'):now.hm>='11:30'&&now.hm<'13:00'?'午休':'非交易时段';
+     now.active?(seek!=null?'风控跟随实时 · 图表回看':'实时监测'):now.hm>='11:30'&&now.hm<'13:00'?'午休':now.hm<'09:15'?'开盘前':now.hm<'09:25'?'竞价待报价':'非交易时段';
    $('guardLatest').hidden=!historical&&seek==null;
    $('guardToggle').disabled=!book;
    $('guardToggle').setAttribute('aria-expanded',String(open));
@@ -89,11 +89,12 @@ const GuardPanel=(()=>{
    RiskWatch.draw();
    const health=RiskReport.draw(now);
    if(!book){
-     const next=historical?[]:PlanMonitor.upcoming();
-     el.dataset.band=paused?'warn':'observe';
-     $('guardCount').textContent=next.length?next.length+' 只待执行':'无匹配计划';
+     const notice=PlanMonitor.syncNote(now.day);
+     const next=historical||notice?[]:PlanMonitor.upcoming();
+     el.dataset.band=paused||notice?'warn':'observe';
+     $('guardCount').textContent=notice||(next.length?next.length+' 只待执行':'无匹配计划');
      $('guardMode').textContent=historical||paused?mode:today&&now.active?'题材监测中':'未开始监测';
-     set('guardPins','<span>'+esc(next.length?next.join('、'):s.day+' 暂无对应持仓或交易计划')+'</span>');
+     set('guardPins','<span>'+esc(notice?'复盘 '+Watch.day+' · 尚未确认当日持仓与计划':next.length?next.join('、'):s.day+' 暂无对应持仓或交易计划')+'</span>');
      set('guardRows','');
      return
    }

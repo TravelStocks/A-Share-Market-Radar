@@ -166,7 +166,9 @@ function graphView(goto){
   }
   if(n<timeline.last)line(X(n),base,X(n),zero+17,'#8ba7c3',1,[3,4]);
   $('noChart').hidden=!!(tags.length||S.lines.some(r=>r.v.slice(0,n+1).some(num))||S.stats.some((s,j)=>S.on[j]&&(s.curve||s.avg).slice(0,n+1).some(num)));
-  $('noChart').textContent='当前时点暂无可画分时，可切换题材、图层或时间';
+  const clock=Model.clock();
+  $('noChart').textContent=!historical&&seek==null&&s.day===clock.day&&clock.hm<'09:30'?
+    '开盘前 · 等待 09:30 分时行情':'当前时点暂无可画分时，可切换题材、图层或时间';
   inspect(hover,hoverY)
  }
  function inspect(i,y){
