@@ -44,8 +44,15 @@ for(const item of days){
  for(const {title} of groups.slice(0,4)){
    const scan=at=>Rhythm.scan(m,s,title,flows.groups.get(title).cores,at).slots;
    const closed=scan(54000);
-   const checkpoints=scan(34500);
-   assert.deepEqual(closed.slice(0,3),checkpoints.slice(0,3),day+' / '+title);
+   assert.equal(closed.length,9);
+   for(let i=1;i<closed.length;i++){
+     const {end}=Rhythm.stages[i];
+     const atEnd=scan(end);
+     assert.deepEqual(atEnd[i],closed[i],day+' / '+title+' / '+end);
+     assert(atEnd.slice(i+1).every(v=>v.label==='未到'&&!v.points.length));
+     assert.equal(scan(end-3)[i].to,end-3)
+   }
+   const checkpoints=closed;
    assert.equal(scan(34259)[2].label,'未到');
    assert.equal(scan(33899)[0].label,'待竞价');
    for(const v of checkpoints){
@@ -53,7 +60,7 @@ for(const item of days){
      if(v.dir)assert(v.n>=3&&2*v.k>=v.expected);
    }
    if(!checkpoints[0].verified&&checkpoints[0].dir)assert(checkpoints[0].estimated);
-   rhythms.push({day,title,slots:checkpoints.slice(0,3).map(v=>[v.label,v.level,v.n,v.total,v.estimated,v.partial])})
+   rhythms.push({day,title,slots:checkpoints.map(v=>[v.label,v.level,v.n,v.total,v.estimated,v.partial])})
  }
  const hw=groups.find(g=>g.stocks.some(p=>p.priority==='leader')).title;
  const normal=Cycle.compile(m,s,flows,Three,m.end);

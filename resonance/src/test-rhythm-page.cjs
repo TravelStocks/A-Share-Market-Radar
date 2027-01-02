@@ -8,43 +8,91 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
    page.on('pageerror',e=>{console.error(e);errors.push(String(e))});page.setDefaultTimeout(15000);
    await page.route('**/*',route=>{
      const u=route.request().url(),f=u.split('?')[0].slice(base.length)||'index.html';
-     if(!u.startsWith(base)||!['index.html','history/index.json','history/2026-12-30.json.gz','hot/2026-12-30.json','history/2026-12-29.json.gz','hot/2026-12-29.json'].includes(f))return route.abort();
+     if(!u.startsWith(base)||!['index.html','history/index.json','history/2026-12-30.json.gz','hot/2026-12-30.json','history/2026-12-29.json.gz','hot/2026-12-29.json','history/2026-12-31.json.gz','hot/2026-12-31.json'].includes(f))return route.abort();
      return route.fulfill({path:path.join(root,f),contentType:f.endsWith('html')?'text/html; charset=utf-8':f.endsWith('gz')?'application/octet-stream':'application/json'})
    });
    const $=s=>page.locator(s),text=s=>$(s).innerText(),click=s=>$(s).click();
    const load=async (at,date='2026-12-30')=>{
      await page.goto(base+'?date='+date+'&at='+at);
      await $('#state').filter({hasText:'历史回放'}).waitFor();
-     await $('#tb [data-trend="002268"]').waitFor();
+     if(date==='2026-12-31')await $('#date').filter({hasText:date}).waitFor();
+     else await $('#tb [data-trend="002268"]').waitFor();
    };
    const snap=async name=>{if(process.env.RADAR_SHOTS)await page.screenshot({path:path.join(process.env.RADAR_SHOTS,name+'.png'),animations:'disabled'})};
    const cells=$('#rhythmTrack button');
+   const seek=async stamp=>{
+     const [h,m,s]=stamp.split(':').map(Number),seconds=h*3600+60*m+s;
+     const slot=seconds<=41400?(seconds-34200)/3:2401+(seconds-46800)/3;
+     await $('#track').evaluate((e,value)=>{e.value=value;e.dispatchEvent(new Event('input',{bubbles:true}))},slot);
+     assert((await text('#rhythmNow')).includes(stamp),await text('#rhythmNow'))
+   };
+   const clip=async name=>{
+     if(process.env.RADAR_SHOTS)await $('#rhythm').screenshot({path:path.join(process.env.RADAR_SHOTS,name+'.png'),animations:'disabled'})
+   };
    await load('09:35:00','2026-12-29');
-   await $('#rhythmTrack button').first().waitFor();
-   console.log('12/29',await text('#subject'),await cells.allTextContents());
-   await snap('morning29');
+   await cells.first().waitFor();
+   assert.equal(await cells.count(),9);
+   assert.match(await cells.first().innerText(),/开价参考/);
+   assert.match(await cells.nth(1).innerText(),/转回流 · 强/);
+   assert.match(await text('#rhythmNow'),/分歧/);
+   await clip('morning29');
+   await seek('13:42:00');
+   const playingCell=cells.nth(6);
+   assert.match(await playingCell.innerText(),/13:42:00/);
+   await seek('13:42:03');
+   assert.match(await playingCell.innerText(),/13:42:03/);
+   await seek('10:12:00');
+   assert.equal(await cells.nth(3).getAttribute('aria-current'),'step');
    const fixed=(await cells.allTextContents()).slice(0,3);
-   assert.match(fixed[0],/分歧.*开价参考/);
-   assert.match(fixed[1],/转回流 · 强.*核心回落/);
-   assert.match(fixed[2],/回流 · 强.*题材分歧/);
-   assert.match(await cells.nth(3).innerText(),/转分歧/);
    for(const step of [60,10,3]){
      await click('#granularity [data-step="'+step+'"]');
      assert.deepEqual((await cells.allTextContents()).slice(0,3),fixed);
    }
+   const cuts=['09:37:00','09:54:00','10:12:00','11:09:00','13:17:00','13:42:00','14:12:00','14:51:00'];
+   for(let i=1;i<=8;i++){
+     await seek(cuts[i-1]);
+     assert.equal(await cells.nth(i).getAttribute('aria-current'),'step');
+     assert.equal(await $('#rhythmTrack [data-state=future]').count(),8-i);
+     assert.match(await cells.nth(i).innerText(),/分歧|回流/);
+     assert.match(await text('#rhythmNow'),/分歧|回流/);
+     console.log(cuts[i-1],(await cells.nth(i).textContent()),await $('#rhythmNow').textContent());
+     if(i===6){await clip('midday29');await snap('layout29')}
+   }
+   await seek('15:00:00');
+   assert.equal(await $('#rhythmTrack [data-state=done]').count(),9);
+   await clip('close29');
+   const all=await cells.allTextContents();
+   assert.deepEqual(all.slice(0,3),fixed);
+   await seek('11:30:00');
+   assert.equal(await $('#rhythmTrack [data-state=future]').count(),4);
+   await seek('13:00:03');
+   assert.equal(await cells.nth(5).getAttribute('aria-current'),'step');
+   assert.deepEqual((await cells.allTextContents()).slice(0,5),all.slice(0,5));
+   await seek('09:35:00');
+   assert.equal(await $('#rhythmTrack [data-state=future]').count(),7);
+   await click('#play');
+   await page.waitForFunction(()=>!document.querySelector('#rhythmNow').textContent.includes('09:35:00'));
+   await click('#play');
+   await click('#themes [data-theme="光通信与硬件"]');
+   assert.match((await cells.allTextContents()).join(' '),/仅组内/);
+   await load('13:02:15','2026-12-31');
+   await click('#themes [data-theme="锂电池"]');
+   console.log('minute replay',await text('#rhythmNow'),await cells.nth(5).innerText());
+   await clip('minute31');
+   assert.match(await text('#rhythmNow'),/分钟 13:02/);
+   assert.match(await cells.nth(5).innerText(),/分歧|回流/);
    await load('09:36:00');
-   await $('#rhythmTrack button').first().waitFor();
-   await snap('morning');
-   console.log(await cells.allTextContents());
-   assert.equal(await cells.count(),4);
-   assert.match(await cells.first().innerText(),/开价参考/);
-   assert.match(await cells.nth(1).innerText(),/09:31/);
-   assert.match(await cells.nth(2).innerText(),/09:35/);
+   await cells.first().waitFor();
+   await clip('morning30');
    await cells.first().click();
    assert.match(await text('#rhythmBody'),/独立竞价记录 0/);
-   await click('#rhythmSwitch button:nth-child(3)');
-   await snap('evidence');
-   assert.match(await text('#rhythmBody'),/09:31/);
+   await click('#rhythmSwitch button:nth-child(2)');
+   assert.match(await text('#rhythmBody'),/09:30–09:40/);
+   await click('#rhythmSwitch button:nth-child(7)');
+   assert.match(await text('#rhythmBody'),/未到/);
+   assert.equal(await $('.rhList').count(),0);
+   await click('#rhythmSwitch button:last-child');
+   assert.match(await text('#rhythmBody'),/盘中回放/);
    await click('#markClimax');
    await $('#priorClimax').selectOption('yes');
    await click('#closeCycle');
@@ -53,17 +101,19 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
    assert(await $('#themes .noChase').isVisible());
    await load('09:30:30');
    await $('#climaxNotice').waitFor();
-   assert.match(await cells.nth(1).innerText(),/滚动中/);
+   assert.equal(await cells.nth(1).getAttribute('aria-current'),'step');
    assert.match(await cells.nth(2).innerText(),/未到/);
    assert.match(await cells.nth(1).innerText(),/分歧/);
    await click('#climaxNotice');
    await $('#priorClimax').selectOption('');
    await click('#closeCycle');
    assert(await $('#climaxNotice').isHidden());
-   for(const width of [1920,1280,1024,768,390,320]){
+   await seek('14:12:00');
+   for(const width of [1920,1540,1390,1350,1280,1200,1100,1024,768,640,445,390,320]){
      await page.setViewportSize({width,height:850});
      await $('#rhythm').scrollIntoViewIfNeeded();
      const overflow=await $('#rhythm').evaluate(b=>[b,...b.querySelectorAll('button:not([hidden]),strong')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.textContent));
+     if([1280,768,445,390,320].includes(width))await clip('width'+width);
      assert.deepEqual(overflow,[],String(width)+' px overflow '+overflow);
      if(width===390)await snap('narrow');
    }
