@@ -6,6 +6,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 from urllib.parse import urlencode
@@ -311,10 +312,50 @@ def save(dest, s, stocks, old=None, *, resume_cache=None):
     payload = dict(version=1, session=s, tape=dict(day=day, stocks=stocks))
     if payload != old:
         radar.write_atomic(path, gzip.compress(radar.encoded(payload), compresslevel=9, mtime=0))
+    elif old:
+        # Keep the compact result until either the roster or prices change.
+        previous = next((e for e in entries if e['day'] == day), {})
+        if previous.get('rhythm') and previous.get('prevDay') == s.get('prevDay'):
+            item['rhythm'] = previous['rhythm']
     entries = [item]+[e for e in entries if e['day']!=day]
     entries.sort(key=lambda e:e['day'], reverse=True)
     radar.write_atomic(index, radar.encoded(entries)+b'\n')
     return payload
+
+
+def refresh_rhythm(dest=DEST):
+    """Backfill missing public summaries without blocking the price archive."""
+    index = dest / 'index.json'
+    if not index.exists():
+        return
+    entries = json.loads(index.read_bytes())
+    todo = {e['day']: e for e in entries if e.get('review') and not e.get('rhythm')
+            and re.fullmatch(r'\d{4}-\d\d-\d\d', e['day'])}
+    if not todo:
+        return
+    paths = [str(dest / (day + '.json.gz')) for day in todo]
+    try:
+        result = subprocess.run(['node', str(SRC / 'rhythm-index.cjs'), *paths],
+                                capture_output=True, encoding='utf8', timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print('::warning::收盘定调暂缺，保留原始行情', exc)
+        return
+    if result.returncode:
+        print('::warning::部分题材定调暂缺', result.stderr[:300])
+    changed = False
+    for line in result.stdout.splitlines():
+        try:
+            summary = json.loads(line)
+            entry = todo[summary['day']]
+            rows = summary['rows']
+            if not isinstance(rows, list) or not 1 <= len(rows) <= 4:
+                raise ValueError('题材数量不符')
+            entry['rhythm'] = rows
+            changed = True
+        except (TypeError, KeyError, ValueError) as exc:
+            print('::warning::跳过异常定调', exc)
+    if changed:
+        radar.write_atomic(index, radar.encoded(entries)+b'\n')
 
 
 def run(offline, budget):
@@ -363,4 +404,7 @@ if __name__ == '__main__':
     p.add_argument('--offline', action='store_true', help='Only use the checked-in close files and seed')
     p.add_argument('--budget', type=int, default=600, help='Seconds for optional latest-day trades')
     cfg = p.parse_args()
-    run(cfg.offline, cfg.budget)
+    try:
+        run(cfg.offline, cfg.budget)
+    finally:
+        refresh_rhythm()

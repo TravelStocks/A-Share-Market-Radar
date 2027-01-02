@@ -1165,7 +1165,8 @@ function viewArchive(record){
  if(record){
    const step=record.three?Three:record.fine?Ten:Model;
    timeline=step;({times,back,index,atLimit}=step);
-   if(reviewMode&&record.focus){
+   if(reviewMode&&record.theme&&watchGroups.some(g=>g.title===record.theme))theme=record.theme;
+   else if(reviewMode&&record.focus){
      const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus))||
        watchGroups.find(g=>g.stocks.some(r=>r.code===record.focus));
      if(target)theme=target.title
@@ -1177,7 +1178,7 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();Observe.init();Trend.init();RhythmPanel.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();Observe.init();Trend.init();RhythmPanel.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory(RhythmTrail);
 // A reconnect may happen between pool polls. The stream already serializes
 // requests. Coalesce network flaps and never wake a historical session.
 let nextReconnect=0;

@@ -232,13 +232,7 @@ const RiskWatch=(()=>{
  }
  function checkpoint(title,at,live=false){
    const group=snapshot?.phases.groups.get(title);
-   const state=group?.states[at]||(live&&!historical&&seek==null&&at===snapshot?.end?group?.lastStart:undefined),drop=group?.reversals?.[at];
-   // Keep both causes on the position pins. On the chart a new
-   // damaged anchor should not disappear behind an older split.
-   if(state?.kind==='题材分歧'&&drop?.since>state.since)
-     return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
-       ' · '+state.since+' 起题材分歧未解除'};
-   return state
+   return PhaseScan.checkpoint(group,at,live&&!historical&&seek==null&&at===snapshot?.end)
  }
  function phase(title,i){
    const state=checkpoint(title,point(i),true);

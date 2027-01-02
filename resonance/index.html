@@ -3204,6 +3204,45 @@ dialog .dialogGuard{
  #rhythmDay .rhDailyStats{order:1;flex:0 0 100%;padding-left:0;border:0}
  #rhythmDay b{font-size:12px}
 }
+
+/* Public closing history. Always keep older sessions to the left. */
+#rhythmTrail{border-block:1px solid var(--rule);margin-bottom:4px}
+#trailSummary{display:grid;grid-template-columns:minmax(96px,.9fr) repeat(5,minmax(0,1fr));align-items:center;list-style:none;cursor:pointer;padding:5px 0}
+#trailSummary::-webkit-details-marker{display:none}
+#trailSummary:focus-visible{outline:2px solid var(--selection)}
+#trailSummary:hover{background:var(--surface-raised)}
+#trailSummary span{display:flex;align-items:center;justify-content:center;line-height:1.45;gap:7px}
+#trailSummary .trailLead{flex-direction:column;gap:0;color:var(--ink);font-size:13px}
+.trailLead b{display:flex;gap:5px;align-items:center}
+.trailLead svg{color:var(--selection)}
+#rhythmTrail[open] .trailLead svg{transform:rotate(90deg)}
+.trailLead small,#trailDetails small,.trailMissing{font-size:11px;color:var(--hint)}
+#trailSummary .trailDay{border-left:1px solid var(--rule)}
+#rhythmTrail time{color:var(--read);font:12px var(--mono)}
+#rhythmTrail [data-dir] b{font-size:13px;color:var(--direction);white-space:nowrap}
+#rhythmTrail [data-dir="0"] b{font-weight:500;color:var(--hint)}
+#trailDetails{background:var(--field);padding:8px 12px;font-size:12px;color:var(--read);line-height:1.6}
+#trailDetails p{margin:0 0 5px;color:var(--ink);font-weight:600}
+#trailDetails a{display:grid;grid-template-columns:55px minmax(0,1fr) 65px 68px 110px 55px;align-items:center;padding:4px 0;gap:6px;text-decoration:none;color:inherit;border-bottom:1px solid var(--divider)}
+#trailDetails a:hover{background:var(--selected)}
+#trailDetails strong{font:600 13px var(--mono);text-align:right}
+#trailDetails a small,#trailDetails a span:last-child{text-align:right}
+#trailDetails a span:last-child{color:var(--selection)}
+#trailDetails>small{display:block;margin-top:6px}
+.trailMissing{padding-block:5px}
+@container (width < 690px){
+ #trailSummary .trailDay{flex-direction:column;gap:2px}
+}
+@container (width < 535px){
+ #trailSummary{grid-template-columns:repeat(5,minmax(0,1fr));row-gap:5px}
+ #trailSummary .trailLead{grid-column:1/-1;flex-direction:row;justify-content:space-between;padding:0 4px}
+ #trailSummary .trailDay:nth-child(2){border:0}
+ #rhythmTrail [data-dir] b{font-size:12px}
+ #trailDetails a{grid-template-columns:40px minmax(0,1fr) 47px 56px;gap:4px}
+ #trailDetails a small{grid-column:2/-2;text-align:left}
+ #trailDetails a span:last-child{grid-column:4}
+ #trailDetails{padding:7px 6px}
+}
 </style></head>
 <body>
 <div id="radarPage">
@@ -3317,6 +3356,10 @@ dialog .dialogGuard{
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <section id="rhythm" aria-label="题材分歧与回流节奏" hidden>
      <button id="climaxNotice" hidden aria-haspopup="dialog"></button>
+     <details id="rhythmTrail">
+      <summary id="trailSummary" title="展开前五个交易日的定调与收盘回放"></summary>
+      <div id="trailDetails"></div>
+     </details>
      <button id="rhythmDay" aria-haspopup="dialog" hidden></button>
      <button id="rhythmNow" aria-haspopup="dialog"></button>
      <div id="rhythmTrack" role="group" aria-label="竞价与八个盘中时段"></div>
@@ -12701,6 +12744,7 @@ const REVIEW_SEED={
     }
   ]
 };
+const RHYTHM_DAYS=[{"day":"2026-12-31","prevDay":"2026-12-30","rhythm":[{"title":"锂电池","label":"回流","level":2,"n":7,"total":7,"avg":1.44},{"title":"中字头","label":"分歧","level":2,"n":5,"total":5,"avg":2.31},{"title":"数字经济与网络安全","label":"回流","level":3,"n":12,"total":12,"avg":6.34},{"title":"稀土永磁","label":"分歧","level":1,"n":6,"total":6,"avg":-0.11}]},{"day":"2026-12-30","prevDay":"2026-12-29","rhythm":[{"title":"量子与网络安全","label":"分歧","level":1,"n":9,"total":9,"avg":2.65},{"title":"机器人","label":"分歧","level":3,"n":6,"total":6,"avg":-6.25},{"title":"消费与旅游","label":"分歧","level":3,"n":7,"total":7,"avg":-6.09},{"title":"AI应用","label":"分歧","level":2,"n":5,"total":5,"avg":-1.12}]},{"day":"2026-12-29","prevDay":"2026-12-28","rhythm":[{"title":"量子与网络安全","label":"回流","level":3,"n":12,"total":12,"avg":3.84},{"title":"机器人与加工设备","label":"回流","level":3,"n":8,"total":8,"avg":4.39},{"title":"光通信与硬件","label":"分歧","level":1,"n":4,"total":4,"avg":2.52,"groupOnly":true},{"title":"消费与旧周期","label":"回流","level":1,"n":6,"total":6,"avg":4.9,"groupOnly":true}]},{"day":"2026-12-28","prevDay":"2026-12-25","rhythm":[{"title":"量子科技与网络安全","label":"分歧","level":2,"n":11,"total":11,"avg":-0.99},{"title":"锂电池","label":"分歧","level":2,"n":4,"total":4,"avg":2.54},{"title":"机器人与稀土","label":"分歧","level":2,"n":8,"total":8,"avg":-2.44},{"title":"消费与旧科技周期","label":"分歧","level":3,"n":6,"total":6,"avg":-5.24}]},{"day":"2026-12-25","prevDay":"2026-12-24","rhythm":[{"title":"机器人","label":"分歧","level":2,"n":5,"total":5,"avg":2.07},{"title":"量子科技与AI安全","label":"分歧","level":1,"n":6,"total":6,"avg":0.06},{"title":"消费与老周期","label":"分歧","level":3,"n":3,"total":3,"avg":-3.27},{"title":"华为、其他科技、医药与并购","label":"分歧","level":3,"n":3,"total":3,"avg":-6.83}]},{"day":"2026-12-24","prevDay":"2026-12-23","rhythm":[{"title":"消费与文旅","label":"分歧","level":2,"n":10,"total":10,"avg":-2.04},{"title":"华为与信创","label":"分歧","level":3,"n":7,"total":7,"avg":-2.19},{"title":"量子与网络安全","label":"回流","level":3,"n":8,"total":8,"avg":4.88},{"title":"机器人","label":"回流","level":3,"n":7,"total":7,"avg":5.07}]},{"day":"2026-12-23","prevDay":"2026-12-22","rhythm":[{"title":"量子安全","label":"分歧","level":1,"n":10,"total":10,"avg":0.08},{"title":"机器人","label":"分歧","level":3,"n":10,"total":10,"avg":-3.91},{"title":"华为算力","label":"分歧","level":2,"n":7,"total":7,"avg":-1.72},{"title":"消费与旅游","label":"回流","level":3,"n":8,"total":8,"avg":4.16}]},{"day":"2026-12-22","prevDay":"2026-12-21","rhythm":[{"title":"量子科技","label":"分歧","level":2,"n":7,"total":7,"avg":-6.8},{"title":"网络安全","label":"分歧","level":2,"n":6,"total":6,"avg":-1.73},{"title":"AI应用","label":"分歧","level":1,"n":5,"total":5,"avg":-3.02,"groupOnly":true},{"title":"机器人","label":"分歧","level":2,"n":7,"total":7,"avg":-0.12}]},{"day":"2026-12-21","prevDay":"2026-12-18","rhythm":[{"title":"海南自贸港","label":"分歧","level":1,"n":8,"total":8,"avg":1.76},{"title":"机器人","label":"回流","level":3,"n":11,"total":11,"avg":3.7},{"title":"算力与半导体","label":"回流","level":3,"n":10,"total":10,"avg":3.08},{"title":"大消费","label":"回流","level":3,"n":9,"total":9,"avg":3.37}]},{"day":"2026-12-18","prevDay":"2026-12-17","rhythm":[{"title":"机器人","label":"待核","level":0,"n":5,"total":10,"avg":-2.2},{"title":"数字经济与网络安全","label":"待核","level":0,"n":3,"total":6,"avg":2.98},{"title":"端侧 AI 与 AI 应用","label":"分歧","level":2,"n":3,"total":5,"avg":-0.12},{"title":"算力与半导体","label":"待核","level":0,"n":2,"total":5,"avg":6.7}]},{"day":"2026-12-17","prevDay":"2026-12-16","rhythm":[{"title":"机器人","label":"分歧","level":1,"n":11,"total":11,"avg":1.38},{"title":"机器人趋势与容量","label":"待核","level":0,"n":1,"total":7,"avg":-1.25},{"title":"算力及半导体","label":"回流","level":2,"n":4,"total":4,"avg":7.3},{"title":"锂电池","label":"分歧","level":1,"n":4,"total":6,"avg":-1.19,"groupOnly":true}]}];
 /* Browser-only public feeds. Derived from TravelStocks/A-Share-Market-Radar online adapters.
    A missing pool is null, not an empty pool. Do not infer limit prices from nominal percentages. */
 (() => {
@@ -17761,7 +17805,7 @@ function graphView(goto){
 })();
 
 /* The archive and the mutable live session never share an object or a data source. */
-function startHistory(){
+function startHistory(trail){
  const dialog=$('historyDialog'), status=$('historyStatus'), list=$('historyDays');
  const base=location.protocol==='file:'?'https://travelstocks.github.io/A-Share-Market-Radar/resonance/history/':'./history/';
  const validDay=day=>typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)&&day<=Model.clock().day;
@@ -17779,7 +17823,7 @@ function startHistory(){
  function route(day,source,replace=false){
    const url=new URL(location.href);
    if(!day||!replace||url.searchParams.get('date')!==day){
-     url.searchParams.delete('at');url.searchParams.delete('focus')
+     url.searchParams.delete('at');url.searchParams.delete('focus');url.searchParams.delete('theme')
    }
    if(day)url.searchParams.set('date',day);else url.searchParams.delete('date');
    if(day&&source!=='cloud')url.searchParams.set('source',source);else url.searchParams.delete('source');
@@ -17865,7 +17909,7 @@ function startHistory(){
    }).join('');
    navigation()
  }
- async function catalog(){
+ async function catalog(onlyTrail=false){
    const ticket=++listing;
    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
    // Show each source as soon as it is readable. A delayed cloud
@@ -17876,13 +17920,17 @@ function startHistory(){
      entries.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.source==='local')-Number(b.source==='local'));
      draw()
    }
-   localArchive.list().then(local=>publish(local.filter(e=>validDay(e.day))
+   // The live strip only needs the compact remote index. Never scan local
+   // sessions or render the whole archive dialog on its behalf.
+   if(!onlyTrail)localArchive.list().then(local=>publish(local.filter(e=>validDay(e.day))
      .map(e=>({...e,source:'local'})),true));
    const cloud=await get('index.json',ctrl.signal).catch(()=>null);
    clearTimeout(timeout);
    if(ticket!==listing)return;
    const rows=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
      .map(e=>({...e,source:'cloud'})):[];
+   trail?.accept(rows);
+   if(onlyTrail)return;
    if(!rows.length){
      const total=Object.keys(BUNDLED.lines).length;
      rows.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
@@ -17916,6 +17964,7 @@ function startHistory(){
      if(fromUrl){
        const params=new URL(location.href).searchParams;
        const c=params.get('focus'),at=params.get('at');
+       record.theme=params.get('theme');
        // The four coverage columns are not a replay allowlist. Only
        // focus an existing symbol, never add it to the archive or feed.
        if(/^\d{6}$/.test(c)&&(focus.includes(c)||Object.hasOwn(record.session.lines,c)))record.focus=c;
@@ -17948,11 +17997,12 @@ function startHistory(){
  $('backLive').onclick=()=>back();
  function restore(){
    const url=new URL(location.href),day=url.searchParams.get('date');
-   if(!day){back(true);return}
+   if(!day){back(true);if(trail&&!listing)catalog(true);return}
    if(!s){$('date').textContent=day;$('state').textContent='读取中';dialog.showModal()}
    openDay(day,url.searchParams.get('source')||'cloud',true);catalog()
  }
  dialog.addEventListener('close',()=>{if(!s)back(true)});
+ trail?.refreshWith(()=>catalog(!dialog.open&&!historical));
  window.addEventListener('popstate',restore);
  restore()
 }
@@ -18299,7 +18349,20 @@ const ReviewSource = (() => {
     };
     return {...lastPage.parsed,brief};
   }
-  return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey});
+  // Keep the archived constituents fixed, enriching only from the same review.
+  function archiveSource(day,fixed,r) {
+    if (r?.day !== day) r = null;
+    return fixed?{...r,day,url:fixed.url,groups:fixed.groups.map(g=>{
+      const same=r?.groups.find(x=>x.title===g.title);
+      if(!same)return g;
+      return {...g,stage:g.stage||same.stage,stocks:g.stocks.map(x=>{
+        const old=same.stocks.find(y=>y.code===x.code);
+        return old?{...x,position:x.position||old.position,stage:x.stage||old.stage}:x
+      })}
+    })}:
+      r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
+  }
+  return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey,archiveSource});
 })();
 
 // The published ladder and private per-theme edits have different lifetimes.
@@ -18473,15 +18536,7 @@ const Watch = (()=>{
    const show=r=>{
      // Supplement an exact-day public ladder with same-day plans only. Never
      // score an older archive with a newer day's themes while fetching it.
-     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups.map(g=>{
-       const same=r?.groups.find(x=>x.title===g.title);
-       if(!same)return g;
-       return {...g,stage:g.stage||same.stage,stocks:g.stocks.map(x=>{
-         const old=same.stocks.find(y=>y.code===x.code);
-         return old?{...x,position:x.position||old.position,stage:x.stage||old.stage}:x
-       })}
-     })}:
-       r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
+     source=ReviewSource.archiveSource(day,fixed,r);
      const label=r||fixed?'前日复盘':'名单待核';
      const detail=label+' '+source.day+(r||fixed?'':'，只显示固定观察组');
      status(label,detail);
@@ -20953,7 +21008,16 @@ const PhaseScan=(()=>{
    }
    return {groups,events}
  }
- return {compile}
+ function checkpoint(group,at,latest=false){
+   const state=group?.states[at]||(latest?group?.lastStart:undefined),drop=group?.reversals?.[at];
+   // Keep both causes on the position pins. On the chart a new
+   // damaged anchor should not disappear behind an older split.
+   if(state?.kind==='题材分歧'&&drop?.since>state.since)
+     return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
+       ' · '+state.since+' 起题材分歧未解除'};
+   return state
+ }
+ return {compile,checkpoint}
 })();
 
 // Use the exchange clocks of the actual participants. A peer or a rear
@@ -21959,13 +22023,7 @@ const RiskWatch=(()=>{
  }
  function checkpoint(title,at,live=false){
    const group=snapshot?.phases.groups.get(title);
-   const state=group?.states[at]||(live&&!historical&&seek==null&&at===snapshot?.end?group?.lastStart:undefined),drop=group?.reversals?.[at];
-   // Keep both causes on the position pins. On the chart a new
-   // damaged anchor should not disappear behind an older split.
-   if(state?.kind==='题材分歧'&&drop?.since>state.since)
-     return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
-       ' · '+state.since+' 起题材分歧未解除'};
-   return state
+   return PhaseScan.checkpoint(group,at,live&&!historical&&seek==null&&at===snapshot?.end)
  }
  function phase(title,i){
    const state=checkpoint(title,point(i),true);
@@ -24284,6 +24342,127 @@ const Rhythm=(()=>{
  return {scan,judge,auction,at,climax,reconcile,stages,BID,OPEN,AM,PM,CLOSE}
 })();
 
+// Follow verified trading-day links, not weekdays or the last five
+// appearances of a theme. A missing day must break a run.
+const RhythmTrail=(()=>{
+ const date=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&
+   new Date(x).toISOString().slice(0,10)===x;
+ const clean=x=>x.trim().replace(/\s+/g,'').toUpperCase();
+ const family=x=>/^(?:量子(?:科技|通信|安全|计算)?|网安|网络(?:信息)?安全|数字经济|数字安全|AI安全)$/.test(x);
+ function digital(title){
+   const tokens=clean(title).split(/[与和及、+＋／/·]/);
+   return tokens.every(family)
+ }
+ function matches(title,rows){
+   const exact=rows.filter(r=>clean(r.title)===clean(title));
+   if(exact.length===1)return exact;
+   // Prefer the same basket over a broad family. Keep independently
+   // published quantum and network groups on separate lines.
+   const names=rows.map(r=>r.title);
+   const resolved=BoardScope.resolve(title,names);
+   const same=rows.find(r=>r.title===resolved);
+   if(same)return [same];
+   if(!digital(title))return [];
+   const possible=rows.filter(r=>digital(r.title));
+   if(possible.length===1){
+     const candidate=possible[0].title;
+     if(!BoardScope.combined(title)&&!BoardScope.combined(candidate)&&
+        family(clean(title))&&family(clean(candidate)))return [];
+     return possible
+   }
+   if(!BoardScope.combined(title)&&family(clean(title))){
+     const quantum=clean(title).includes('量子');
+     return possible.filter(r=>r.title.includes('量子')===quantum)
+   }
+   return possible
+ }
+ // A joint ladder (e.g. 机器人与稀土) is a reference, not another
+ // standalone observation. Require a named theme, never a substring.
+ function related(title,rows){
+   const key=t=>clean(t).split(/[与和及、+＋／/·]/).find(x=>['机器人','消费','AI应用'].includes(x));
+   const k=key(title);
+   return k?rows.filter(r=>key(r.title)===k):[]
+ }
+ function valid(r){
+   return r&&typeof r.title==='string'&&r.title.trim()&&r.title.length<=120&&
+     (['分歧','回流'].includes(r.label)&&[1,2,3].includes(r.level)||
+      ['持平','待核'].includes(r.label)&&r.level===0)&&
+     Number.isInteger(r.n)&&Number.isInteger(r.total)&&r.n>=0&&r.n<=r.total&&
+     (r.avg===null&&r.label==='待核'||Number.isFinite(r.avg))&&
+     (!r.level||r.n>=3&&r.n>=.6*r.total&&(!r.groupOnly||r.level===1))
+ }
+ function series(catalog,day,previous,title){
+   const cells=[];
+   let cursor=previous||catalog.get(day)?.prevDay,limit=day;
+   for(let i=0;i<5;i++){
+     if(!date(cursor)||cursor>=limit){
+       cells.unshift({day:'',rows:[],missing:'缺档'});cursor=null;continue
+     }
+     const e=catalog.get(cursor),list=e?.rhythm;
+     const ready=Array.isArray(list)&&list.length>0&&list.length<=4&&list.every(valid)&&
+       new Set(list.map(r=>r.title)).size===list.length;
+     const same=ready?matches(title,list):[];
+     const rows=ready&&!same.length?related(title,list):same;
+     cells.unshift({day:cursor,rows,joint:rows.length>0&&!same.length,missing:!e?'缺档':!ready?'待核':!rows.length?'未列入':''});
+     limit=cursor;cursor=e?.prevDay
+   }
+   let count=0,kind='';
+   for(let i=4;i>=0;i--){
+     const rows=cells[i].rows,r=rows[0];
+     if(cells[i].joint||rows.length!==1||!r.level||kind&&kind!==r.label)break;
+     kind=r.label;count++
+   }
+   return {cells,count,kind}
+ }
+ const makeMap=entries=>new Map(entries.filter(e=>date(e?.day)).map(e=>[e.day,e]));
+ let catalog=makeMap(RHYTHM_DAYS),painted='',update,openedDay='',fallback=true;
+ function accept(entries){
+   if(entries.some(e=>Array.isArray(e.rhythm))){catalog=makeMap(entries);fallback=false}
+   painted='';
+   if(s&&reviewMode)draw()
+ }
+ function draw(){
+   const day=s.day,previous=s.prevDay||catalog.get(day)?.prevDay;
+   const key=JSON.stringify([day,previous,theme]);
+   if(key===painted)return;
+   painted=key;
+   if(!historical){
+     if(openedDay&&openedDay!==day)update?.();
+     openedDay=day
+   }
+   const {cells,count,kind}=series(catalog,day,previous,theme);
+   const last=cells[4];
+   const latest=last.missing||(last.joint?'合组':last.rows.length>1?'分列':last.rows[0].label);
+   const run=count>=2?'连续'+count+'日'+kind:'上日'+latest;
+   const hint=count<2?'':kind==='回流'?' · 留意盘中转分歧':' · 观察核心能否带动回流';
+   const label=r=>(['','弱','中','强'][r.level])+r.label;
+   const direction=r=>r?.label==='分歧'?-1:r?.label==='回流'?1:0;
+   const short=d=>d?d.slice(5).replace('-','/'):'—';
+   let bars='<span class="trailLead"><b>近5日 '+icon('right',12)+'</b><small>'+run+'</small></span>';
+   let details='<p>'+esc(theme)+' · '+run+hint+'</p>';
+   for(const {day:d,rows,joint,missing} of cells){
+     const r=rows.length===1?rows[0]:null;
+     const text=missing||(r?label(r)+(joint?'*':''):rows.length+'组分列');
+     const info=(joint?'合组参考 · ':'')+rows.map(x=>x.title+' '+label(x)+' '+pct(x.avg)).join(' / ');
+     bars+='<span class="trailDay" data-dir="'+direction(r)+'" title="'+esc(d+' '+(info||missing))+'">'+
+       '<time>'+short(d)+'</time><b>'+text+'</b></span>';
+     if(!rows.length)details+='<div class="trailMissing">'+esc(d||'日期未知')+'　'+
+       (missing==='未列入'?'该日复盘前四未列此题材':missing==='待核'?'收盘定调待核':'缺少交易日档案')+'</div>';
+     for(const row of rows){
+       const href='?date='+d+'&amp;at=15:00:00&amp;'+new URLSearchParams({theme:row.title});
+       details+='<a href="'+href+'" target="_blank" rel="noopener" data-dir="'+direction(row)+'" title="新标签页查看当日收盘">'+
+         '<time>'+short(d)+'</time><span>'+esc(row.title)+(joint?'（合组）':'')+'</span><b>'+label(row)+'</b><strong class="'+sign(row.avg)+'">'+pct(row.avg)+'</strong>'+
+         '<small>'+(row.groupOnly?'仅组内 · ':'')+row.n+'/'+row.total+' 只</small><span>回放 ↗</span></a>'
+     }
+   }
+   set('trailSummary',bars);
+   const note=cells.some(c=>c.joint)?'* 合组仅供对照，不计入连续天数。':'';
+   set('trailDetails',details+'<small>'+note+'按当日复盘前四的原名单计算，涨跌幅为等权均值，不含本机编辑。分列、缺档或待核会中断计数。'+
+     (fallback?'当前显示内置归档。':'')+'</small>')
+ }
+ return {draw,accept,series,matches,refreshWith:fn=>{update=fn}}
+})();
+
 // One clock and one roster with the discipline panel. Checkpoints never
 // write to the alert stream or change a risk lock.
 const RhythmPanel=(()=>{
@@ -24429,6 +24608,7 @@ const RhythmPanel=(()=>{
      wall>=Rhythm.AM&&wall<Rhythm.PM?'午间休市':'盘中实时';
    view={...result,today:final?.today,climax,warning,mode};
    $('rhythm').hidden=false;
+   RhythmTrail.draw();
    $('climaxNotice').hidden=!climax;
    if(climax)set('climaxNotice','昨日高潮 · 今日不接力　'+climax+'　›');
    set('climaxHint',climax?climax+' · 今日不接力，盘中回流不解除。':
@@ -25631,7 +25811,8 @@ function viewArchive(record){
  if(record){
    const step=record.three?Three:record.fine?Ten:Model;
    timeline=step;({times,back,index,atLimit}=step);
-   if(reviewMode&&record.focus){
+   if(reviewMode&&record.theme&&watchGroups.some(g=>g.title===record.theme))theme=record.theme;
+   else if(reviewMode&&record.focus){
      const target=watchGroups.find(g=>g.stocks.some(r=>r.priority&&r.code===record.focus))||
        watchGroups.find(g=>g.stocks.some(r=>r.code===record.focus));
      if(target)theme=target.title
@@ -25643,7 +25824,7 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();Observe.init();Trend.init();RhythmPanel.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();Observe.init();Trend.init();RhythmPanel.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory(RhythmTrail);
 // A reconnect may happen between pool polls. The stream already serializes
 // requests. Coalesce network flaps and never wake a historical session.
 let nextReconnect=0;

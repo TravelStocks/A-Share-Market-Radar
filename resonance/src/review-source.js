@@ -340,5 +340,18 @@ const ReviewSource = (() => {
     };
     return {...lastPage.parsed,brief};
   }
-  return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey});
+  // Keep the archived constituents fixed, enriching only from the same review.
+  function archiveSource(day,fixed,r) {
+    if (r?.day !== day) r = null;
+    return fixed?{...r,day,url:fixed.url,groups:fixed.groups.map(g=>{
+      const same=r?.groups.find(x=>x.title===g.title);
+      if(!same)return g;
+      return {...g,stage:g.stage||same.stage,stocks:g.stocks.map(x=>{
+        const old=same.stocks.find(y=>y.code===x.code);
+        return old?{...x,position:x.position||old.position,stage:x.stage||old.stage}:x
+      })}
+    })}:
+      r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
+  }
+  return Object.freeze({latest,valid,plans,holdings,holdingKey,notesKey,archiveSource});
 })();

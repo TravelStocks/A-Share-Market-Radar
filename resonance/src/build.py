@@ -5,7 +5,11 @@ import re
 root=Path(__file__).resolve().parent
 read=lambda name:(root/name).read_text(encoding="utf8")
 page=read('page.html')
-parts=[read(f+'.js') for f in ('feeds','model','velocity','relay','discipline','cycle','board-panel','cycle-panel','local_archive','live','plot','help','history','review-source','watch','observe','trend','seal-book','plan-risk','plans','position-risk','theme-risk','phase-scan','risk-link','risk-stats','phase-review','phase-panel','risk-report','risk-watch','guard','guard-panel','hot-source','hot-risk','sentiment','hot-core','spotlight','sound','risk-rail','fast-risk','rhythm','rhythm-panel','app')]
+parts=[read(f+'.js') for f in ('feeds','model','velocity','relay','discipline','cycle','board-panel','cycle-panel','local_archive','live','plot','help','history','review-source','watch','observe','trend','seal-book','plan-risk','plans','position-risk','theme-risk','phase-scan','risk-link','risk-stats','phase-review','phase-panel','risk-report','risk-watch','guard','guard-panel','hot-source','hot-risk','sentiment','hot-core','spotlight','sound','risk-rail','fast-risk','rhythm','rhythm-trail','rhythm-panel','app')]
+# A small offline fallback. The live archive catalog supersedes it.
+recent=json.loads((root.parent/'history/index.json').read_bytes())[:12]
+recent=[{k:e.get(k) for k in ('day','prevDay','rhythm')} for e in recent]
+parts.insert(0,'const RHYTHM_DAYS='+json.dumps(recent,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')+';')
 for var,source in [('REVIEW_SEED','review-seed.json'),('REVIEW_HISTORY','review-history.json'),('STOCK_NAMES','stock-names.json')]:
     parts.insert(0,'const '+var+'='+read(source).strip().replace('<','\\u003c')+';')
 # The offline sample repeats both the preceding second and the preceding

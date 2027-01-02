@@ -98,3 +98,42 @@
  #rhythmDay .rhDailyStats{order:1;flex:0 0 100%;padding-left:0;border:0}
  #rhythmDay b{font-size:12px}
 }
+
+/* Public closing history. Always keep older sessions to the left. */
+#rhythmTrail{border-block:1px solid var(--rule);margin-bottom:4px}
+#trailSummary{display:grid;grid-template-columns:minmax(96px,.9fr) repeat(5,minmax(0,1fr));align-items:center;list-style:none;cursor:pointer;padding:5px 0}
+#trailSummary::-webkit-details-marker{display:none}
+#trailSummary:focus-visible{outline:2px solid var(--selection)}
+#trailSummary:hover{background:var(--surface-raised)}
+#trailSummary span{display:flex;align-items:center;justify-content:center;line-height:1.45;gap:7px}
+#trailSummary .trailLead{flex-direction:column;gap:0;color:var(--ink);font-size:13px}
+.trailLead b{display:flex;gap:5px;align-items:center}
+.trailLead svg{color:var(--selection)}
+#rhythmTrail[open] .trailLead svg{transform:rotate(90deg)}
+.trailLead small,#trailDetails small,.trailMissing{font-size:11px;color:var(--hint)}
+#trailSummary .trailDay{border-left:1px solid var(--rule)}
+#rhythmTrail time{color:var(--read);font:12px var(--mono)}
+#rhythmTrail [data-dir] b{font-size:13px;color:var(--direction);white-space:nowrap}
+#rhythmTrail [data-dir="0"] b{font-weight:500;color:var(--hint)}
+#trailDetails{background:var(--field);padding:8px 12px;font-size:12px;color:var(--read);line-height:1.6}
+#trailDetails p{margin:0 0 5px;color:var(--ink);font-weight:600}
+#trailDetails a{display:grid;grid-template-columns:55px minmax(0,1fr) 65px 68px 110px 55px;align-items:center;padding:4px 0;gap:6px;text-decoration:none;color:inherit;border-bottom:1px solid var(--divider)}
+#trailDetails a:hover{background:var(--selected)}
+#trailDetails strong{font:600 13px var(--mono);text-align:right}
+#trailDetails a small,#trailDetails a span:last-child{text-align:right}
+#trailDetails a span:last-child{color:var(--selection)}
+#trailDetails>small{display:block;margin-top:6px}
+.trailMissing{padding-block:5px}
+@container (width < 690px){
+ #trailSummary .trailDay{flex-direction:column;gap:2px}
+}
+@container (width < 535px){
+ #trailSummary{grid-template-columns:repeat(5,minmax(0,1fr));row-gap:5px}
+ #trailSummary .trailLead{grid-column:1/-1;flex-direction:row;justify-content:space-between;padding:0 4px}
+ #trailSummary .trailDay:nth-child(2){border:0}
+ #rhythmTrail [data-dir] b{font-size:12px}
+ #trailDetails a{grid-template-columns:40px minmax(0,1fr) 47px 56px;gap:4px}
+ #trailDetails a small{grid-column:2/-2;text-align:left}
+ #trailDetails a span:last-child{grid-column:4}
+ #trailDetails{padding:7px 6px}
+}

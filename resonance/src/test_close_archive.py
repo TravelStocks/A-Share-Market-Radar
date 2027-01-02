@@ -23,6 +23,27 @@ def session(day=FRIDAY):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_rhythm_refresh_only_adds_missing_rows_and_preserves_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            index = dest / 'index.json'
+            rows = [dict(title='机器人', label='分歧', level=2, avg=-1, n=5, total=6)]
+            current = dict(day=FRIDAY, prevDay=THURSDAY, review=dict(total=6))
+            old = dict(day=THURSDAY, review=dict(total=6), rhythm=rows)
+            before = [current, old]
+            index.write_bytes(archive.radar.encoded(before))
+            with patch.object(archive.subprocess, 'run', side_effect=OSError('offline')):
+                archive.refresh_rhythm(dest)
+            self.assertEqual(json.loads(index.read_bytes()), before)
+            with patch.object(archive.subprocess, 'run') as run:
+                run.return_value.returncode = 0
+                run.return_value.stdout = json.dumps(dict(day=FRIDAY, rows=rows))
+                archive.refresh_rhythm(dest)
+                archive.refresh_rhythm(dest)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0][2:], [str(dest / (FRIDAY+'.json.gz'))])
+            self.assertEqual(json.loads(index.read_bytes()), [dict(current, rhythm=rows), old])
+
     def test_restore_only_verified_flat_afternoon_print(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

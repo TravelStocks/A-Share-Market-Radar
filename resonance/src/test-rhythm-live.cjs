@@ -38,6 +38,12 @@ const base='https://radar.test/resonance/';
   const cells=p.locator('#rhythmTrack button');
   await p.goto(base);await tick(7050);
   const read=()=>cells.allTextContents();
+  // The cloud catalog is offline. Future embedded closes must stay hidden.
+  const prior=()=>p.locator('#trailSummary time').allTextContents();
+  const previous=await prior();
+  assert.equal(previous.length,5);
+  assert.equal(previous.at(-1),'12/21');
+  assert(previous.every(d=>d==='—'||d<'12/22'));
   console.log(await read(),await p.locator('#asof').innerText());
   if(process.env.RADAR_SHOTS)await p.screenshot({path:path.join(process.env.RADAR_SHOTS,'auction.png')});
   assert.match((await read())[0],/分歧/);
@@ -65,6 +71,7 @@ const base='https://radar.test/resonance/';
   assert(await p.locator('#rhythmDay').isVisible());
   assert.match(await p.locator('#rhythmDay').textContent(),/今日定调弱回流/);
   assert(await p.locator('#climaxNotice').isVisible());
+  assert.equal((await prior()).at(-1),'12/21');
   assert.deepEqual(errors,[]);
   console.log('Auction result, intraday turn and persistent no-chase notice passed')
  }finally{await browser.close()}

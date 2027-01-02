@@ -169,15 +169,7 @@ const Watch = (()=>{
    const show=r=>{
      // Supplement an exact-day public ladder with same-day plans only. Never
      // score an older archive with a newer day's themes while fetching it.
-     source=fixed?{...r,day,url:fixed.url,groups:fixed.groups.map(g=>{
-       const same=r?.groups.find(x=>x.title===g.title);
-       if(!same)return g;
-       return {...g,stage:g.stage||same.stage,stocks:g.stocks.map(x=>{
-         const old=same.stocks.find(y=>y.code===x.code);
-         return old?{...x,position:x.position||old.position,stage:x.stage||old.stage}:x
-       })}
-     })}:
-       r||{day:day||'',groups:[],url:'https://travelstocks.github.io/daily-trading-review/'};
+     source=ReviewSource.archiveSource(day,fixed,r);
      const label=r||fixed?'前日复盘':'名单待核';
      const detail=label+' '+source.day+(r||fixed?'':'，只显示固定观察组');
      status(label,detail);

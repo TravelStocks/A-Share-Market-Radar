@@ -143,6 +143,7 @@ const RhythmPanel=(()=>{
      wall>=Rhythm.AM&&wall<Rhythm.PM?'午间休市':'盘中实时';
    view={...result,today:final?.today,climax,warning,mode};
    $('rhythm').hidden=false;
+   RhythmTrail.draw();
    $('climaxNotice').hidden=!climax;
    if(climax)set('climaxNotice','昨日高潮 · 今日不接力　'+climax+'　›');
    set('climaxHint',climax?climax+' · 今日不接力，盘中回流不解除。':

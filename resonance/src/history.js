@@ -1,5 +1,5 @@
 /* The archive and the mutable live session never share an object or a data source. */
-function startHistory(){
+function startHistory(trail){
  const dialog=$('historyDialog'), status=$('historyStatus'), list=$('historyDays');
  const base=location.protocol==='file:'?'https://travelstocks.github.io/A-Share-Market-Radar/resonance/history/':'./history/';
  const validDay=day=>typeof day==='string'&&/^\d{4}-\d\d-\d\d$/.test(day)&&day<=Model.clock().day;
@@ -17,7 +17,7 @@ function startHistory(){
  function route(day,source,replace=false){
    const url=new URL(location.href);
    if(!day||!replace||url.searchParams.get('date')!==day){
-     url.searchParams.delete('at');url.searchParams.delete('focus')
+     url.searchParams.delete('at');url.searchParams.delete('focus');url.searchParams.delete('theme')
    }
    if(day)url.searchParams.set('date',day);else url.searchParams.delete('date');
    if(day&&source!=='cloud')url.searchParams.set('source',source);else url.searchParams.delete('source');
@@ -103,7 +103,7 @@ function startHistory(){
    }).join('');
    navigation()
  }
- async function catalog(){
+ async function catalog(onlyTrail=false){
    const ticket=++listing;
    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
    // Show each source as soon as it is readable. A delayed cloud
@@ -114,13 +114,17 @@ function startHistory(){
      entries.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.source==='local')-Number(b.source==='local'));
      draw()
    }
-   localArchive.list().then(local=>publish(local.filter(e=>validDay(e.day))
+   // The live strip only needs the compact remote index. Never scan local
+   // sessions or render the whole archive dialog on its behalf.
+   if(!onlyTrail)localArchive.list().then(local=>publish(local.filter(e=>validDay(e.day))
      .map(e=>({...e,source:'local'})),true));
    const cloud=await get('index.json',ctrl.signal).catch(()=>null);
    clearTimeout(timeout);
    if(ticket!==listing)return;
    const rows=Array.isArray(cloud)?cloud.filter(e=>validDay(e?.day)&&Number.isInteger(e.total)&&e.total>0)
      .map(e=>({...e,source:'cloud'})):[];
+   trail?.accept(rows);
+   if(onlyTrail)return;
    if(!rows.length){
      const total=Object.keys(BUNDLED.lines).length;
      rows.push({source:'seed',day:BUNDLED.day,total,minutes:total,yest:BUNDLED.yest.length,ten:Object.keys(TRADE_TAPE?.stocks||{}).length});
@@ -154,6 +158,7 @@ function startHistory(){
      if(fromUrl){
        const params=new URL(location.href).searchParams;
        const c=params.get('focus'),at=params.get('at');
+       record.theme=params.get('theme');
        // The four coverage columns are not a replay allowlist. Only
        // focus an existing symbol, never add it to the archive or feed.
        if(/^\d{6}$/.test(c)&&(focus.includes(c)||Object.hasOwn(record.session.lines,c)))record.focus=c;
@@ -186,11 +191,12 @@ function startHistory(){
  $('backLive').onclick=()=>back();
  function restore(){
    const url=new URL(location.href),day=url.searchParams.get('date');
-   if(!day){back(true);return}
+   if(!day){back(true);if(trail&&!listing)catalog(true);return}
    if(!s){$('date').textContent=day;$('state').textContent='读取中';dialog.showModal()}
    openDay(day,url.searchParams.get('source')||'cloud',true);catalog()
  }
  dialog.addEventListener('close',()=>{if(!s)back(true)});
+ trail?.refreshWith(()=>catalog(!dialog.open&&!historical));
  window.addEventListener('popstate',restore);
  restore()
 }
