@@ -3,12 +3,12 @@
 // user's discretionary classification of that day.
 const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib'),assert=require('node:assert/strict');
 const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8'),data=f=>JSON.parse(read(f));
-const code=['model','relay','discipline','cycle','theme-risk','phase-scan','phase-review','review-source'].map(f=>read(f+'.js')).join('\n');
+const code=['model','relay','discipline','cycle','theme-risk','phase-scan','phase-review','review-source','rhythm'].map(f=>read(f+'.js')).join('\n');
 const mem=new Map(),localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
 const names=data('stock-names.json'),seed=data('review-seed.json'),reviews=data('review-history.json');
-const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource}=new Function('localStorage','STOCK_NAMES','Date',code+
-  ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource}')(localStorage,names,class extends Date{static now(){return Date.parse('2099-01-01')}});
-const proofs=[],leaderProofs=[];
+const {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource,Rhythm}=new Function('localStorage','STOCK_NAMES','Date',code+
+  ';return {Three,Relay,Discipline,Cycle,ThemeRisk,PhaseScan,PhaseReview,ReviewSource,Rhythm}')(localStorage,names,class extends Date{static now(){return Date.parse('2099-01-01')}});
+const proofs=[],leaderProofs=[],rhythms=[];
 const focus=['000158','002261','600410','002467'],cases=[];
 const days=data('../history/index.json');
 for(const item of days){
@@ -41,6 +41,20 @@ for(const item of days){
  const status=focus.map(c=>tape.stocks[c]?.length?'tape':s.lines[c]?'minute':'none');
  assert.deepEqual(item.focus,Object.fromEntries(focus.map((c,i)=>[c,status[i]])));
  const m=Three.compile(s,false,false,tape,groups,trades),flows=Relay.compile(m,Three,new Map(trades.map(p=>[p.code,p])),m.end);
+ for(const {title} of groups.slice(0,4)){
+   const scan=at=>Rhythm.scan(m,s,title,flows.groups.get(title).cores,at).slots;
+   const closed=scan(54000);
+   const checkpoints=scan(34500);
+   assert.deepEqual(closed.slice(0,3),checkpoints.slice(0,3),day+' / '+title);
+   assert.equal(scan(34259)[2].label,'未到');
+   assert.equal(scan(33899)[0].label,'待竞价');
+   for(const v of checkpoints){
+     if(v.level===3)assert(!v.partial&&v.k===v.expected&&v.n>=.8*v.total);
+     if(v.dir)assert(v.n>=3&&2*v.k>=v.expected);
+   }
+   if(!checkpoints[0].verified&&checkpoints[0].dir)assert(checkpoints[0].estimated);
+   rhythms.push({day,title,slots:checkpoints.slice(0,3).map(v=>[v.label,v.level,v.n,v.total,v.estimated,v.partial])})
+ }
  const hw=groups.find(g=>g.stocks.some(p=>p.priority==='leader')).title;
  const normal=Cycle.compile(m,s,flows,Three,m.end);
  const pressure=ThemeRisk.compile(m,flows),phases=PhaseScan.compile(m,flows,normal,pressure);
@@ -305,6 +319,7 @@ opt.remember('分笔核对',{day,time:'10:00:01',code:'000158',stage:'fall',obse
 opt.remember('分笔核对',{day,time:'10:00:05',code:'000158',stage:'rise',observedOnly:false});
 assert.deepEqual(Discipline.get(day,'分笔核对',false).lock,{day,time:'10:00:01',code:'000158',stage:'fall',observedOnly:false});
 if(process.env.RADAR_SHOTS){
+ fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'rhythm-evidence.json'),JSON.stringify(rhythms,null,2));
  fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'leader-evidence.json'),JSON.stringify(leaderProofs,null,2));
  fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'dated-cases.json'),JSON.stringify(cases,null,2));
  fs.writeFileSync(path.join(process.env.RADAR_SHOTS,'phase-evidence.json'),JSON.stringify(proofs,null,2))

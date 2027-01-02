@@ -199,6 +199,8 @@ def prepare(day, raw, prev, known, calendar, old, network):
             if prior and abs(fresh['base']-prior['base']) >= .005:
                 raise ValueError('昨收参考价发生变化 ' + c)
             s['lines'][c] = fresh if not prior or sum(map(bool,fresh['p'])) > sum(map(bool,prior['p'])) else prior
+            if prior and prior.get('auction') and fresh.get('open') == prior.get('open'):
+                s['lines'][c]['auction'] = prior['auction']
         elif prior:
             s['lines'][c] = prior
     if network and (day in calendar or not calendar and day == max(known)):
@@ -345,9 +347,12 @@ def run(offline, budget):
         # Persist the minute fallback before any long-running tape requests.
         if day == latest and budget and not offline and (not calendar or day == calendar[-1]):
             import ten_archive
+            auctions = {}
             merged = ten_archive.collect(s, dict(stocks), budget_seconds=budget,
-                                         reviewed=review_codes(s))
+                                         reviewed=review_codes(s), auctions=auctions)
             if merged != stocks:
+                for code, pair in auctions.items():
+                    s['lines'][code]['auction'] = pair
                 save(DEST, s, merged, stored)
             if len(merged) < len(s['lines']):
                 print(f'::warning::{day} 通过分笔核验 {len(merged)}/{len(s["lines"])} 只，其他股票保留分钟线')

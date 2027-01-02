@@ -41,7 +41,9 @@ class TapeTests(unittest.TestCase):
         existing = {'000001': [[34201, 4]]}
         data = session(CODE, '000001')
         with patch.object(tape.Source, 'query', side_effect=[INDEX, FIRST, LAST, INDEX]) as query:
-            result = tape.collect(data, existing)
+            auctions = {}
+            result = tape.collect(data, existing, auctions=auctions)
+            self.assertEqual(auctions, {CODE: ['09:25:00', 10]})
             self.assertEqual(query.call_count, 4)
             self.assertEqual(result, {**existing, CODE: EXPECTED})
             self.assertNotIn(CODE, existing)

@@ -1611,6 +1611,10 @@ function marketStream(seed,show,info,signal,onSample,onRecoveredFloor,onTurn){
         (known!==l.tick||known?.backup)&&known?.time===q.time&&!eq(known.price,q.price))continue;
      const changed=l.time!==q.time||(q.time>='15:00:00'?l.p?.[241]:l.tick?.price)!==q.price||
        q.down&&!l.down||q.up&&!l.up||watched.has(c)&&(eq(q.low,q.down)&&!l.downSeenAt||eq(q.high,q.up)&&!l.upSeenAt);
+     // Only a dated, in-band post-match quote can witness the auction.
+     // The first continuous trade can also set q.open, even hours later.
+     if(!q.backup&&q.day===s.day&&q.time<'09:30:00'&&eq(q.open,q.price)&&
+        (!l.auction||!eq(l.auction[1],q.price)))l.auction=[q.time,q.price];
      l.open=q.open||l.open;l.up=q.up||l.up;l.down=q.down||l.down;l.time=q.time;
      // A session extreme can verify an earlier touch, but never dates it.
      // Keep the time at which that evidence was first available to this tab.

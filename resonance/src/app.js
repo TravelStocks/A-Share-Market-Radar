@@ -46,7 +46,7 @@ document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.i
 // Editable controls stay separate. Seal expiry invalidates the table.
 const painted=new Map(),staticPanes=new Set([
  'cards','themes','quickThemes','market','th','hotSummary','hotLeaders','hotStocks',
- 'hotLog','briefPanel','plans','holdings','guardPins','cycleBar','phaseState','pathStrip','pathPanel','limitScope'
+ 'hotLog','briefPanel','plans','holdings','guardPins','cycleBar','rhythmBody','phaseState','pathStrip','pathPanel','limitScope'
 ]);
 function invalidatePane(id){painted.delete(id)}
 function set(id,html){
@@ -414,6 +414,7 @@ function rebuild(data,at){
    cycle=Cycle.compile(native,s,flows,timeline,max,Discipline.options(s.day,!!historical,s.day===Model.clock().day,title=>Watch.policy(title,s.day,s.prevDay),Watch.excluded));
    return cycle
  });
+ RhythmPanel.bind(native);
  GuardPanel.compile(native,historical?null:stream.checking);
  HotCore.compile();
  if(!compiled.groups.has(theme))theme=[...compiled.groups].filter(([k])=>k!=='全市场').sort((a,b)=>b[1][0].length-a[1][0].length)[0]?.[0]||'全市场';
@@ -1176,7 +1177,7 @@ function viewArchive(record){
  }
 }
 QuoteClock.start();
-HotCore.init();Watch.init();Observe.init();Trend.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
+HotCore.init();Watch.init();Observe.init();Trend.init();RhythmPanel.init();CyclePanel.init();BoardPanel.init();RiskWatch.init();GuardPanel.init();switchView(reviewMode,true);startHistory();
 // A reconnect may happen between pool polls. The stream already serializes
 // requests. Coalesce network flaps and never wake a historical session.
 let nextReconnect=0;

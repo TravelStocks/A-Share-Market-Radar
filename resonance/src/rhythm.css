@@ -1,0 +1,59 @@
+/* Four checkpoints share one baseline. Keep them out of the plot. */
+#rhythm{container-type:inline-size;margin:0 16px 7px}
+#rhythmTrack,#rhythmSwitch,.rhStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#rhythmTrack{border-block:1px solid var(--rule);padding-block:5px}
+#rhythmTrack button,#rhythmSwitch button,#climaxNotice{color:var(--read);padding:0;background:none;border:0;cursor:pointer;border-radius:0}
+#rhythmTrack button{min-width:0;padding:1px 12px;font-size:12px;text-align:left}
+#rhythmTrack button+button{border-left:1px solid var(--rule)}
+#rhythmTrack button:hover,#rhythmSwitch button:hover{background:var(--surface-raised)}
+#rhythmTrack button:last-child{color:#b1d3ff;background:#17263a}
+#rhythmTrack button:last-child:hover{background:var(--selected)}
+#rhythm [data-dir],.rhVerdict{--direction:var(--read)}
+#rhythm [data-dir="1"],.rhVerdict[data-dir="1"]{--direction:var(--red)}
+#rhythm [data-dir="-1"],.rhVerdict[data-dir="-1"]{--direction:var(--green)}
+#rhythmTrack span,#rhythmTrack strong{display:flex;align-items:center;gap:6px;white-space:nowrap;line-height:1.45}
+#rhythmTrack time,#rhythmTrack small{font:500 11px var(--mono);color:var(--hint);margin-left:auto}
+#rhythmTrack small{font-family:inherit;text-overflow:ellipsis;overflow:hidden}
+#rhythmTrack strong{font-size:15px;color:var(--direction)}
+#rhythmTrack [data-strength="3"] strong{font-weight:850}
+#rhythmTrack i{display:flex;gap:2px;align-items:end}
+#rhythmTrack em{height:5px;width:3px;background:currentColor}
+#rhythmTrack em+em{height:9px}
+#rhythmTrack em:last-child{height:13px}
+#rhythmTrack [data-strength="1"] em+em,#rhythmTrack [data-strength="2"] em:last-child{opacity:.24}
+#climaxNotice:not([hidden]){width:100%;text-align:left;background:var(--warn-paper);box-shadow:inset 3px 0 var(--warn);color:var(--warn);padding:5px 10px;font-weight:700;font-size:14px}
+#rhythmDialog{width:min(610px,96vw);background:var(--surface)}
+.rhythmContent{padding:12px 16px 16px;line-height:1.6;font-size:13px;color:var(--read)}
+#rhythmSwitch{border-bottom:1px solid var(--rule)}
+#rhythmSwitch button{padding:5px 0;font:inherit}
+#rhythmSwitch [aria-pressed=true]{color:var(--selection);box-shadow:inset 0 -2px;font-weight:700}
+.rhVerdict{display:flex;align-items:baseline;gap:5px 10px;flex-wrap:wrap;margin:12px 0 8px}
+.rhVerdict strong{color:var(--direction);font-size:20px}
+.rhVerdict time{margin-left:auto;color:var(--hint);font:12px var(--mono)}
+.rhStats{padding:9px 0;background:var(--field);text-align:center}
+.rhStats b{display:block;font:700 16px/1.5 var(--mono)}
+.rhWarning,.rhHint{padding:6px 9px;background:var(--warn-paper);color:var(--warn);margin:8px 0}
+.rhPath{margin-bottom:10px;color:var(--ink)}
+.rhList{margin:10px 0;font-size:12px}
+.rhList>div{display:grid;grid-template-columns:1.4fr 1.1fr 1fr 1.2fr .9fr;align-items:center;gap:3px;padding:6px 4px;border-bottom:1px solid var(--divider)}
+.rhList>div:first-child{color:var(--hint)}
+.rhList strong{color:var(--ink);overflow-wrap:anywhere}
+.rhList b{font:600 13px var(--mono)}
+.rhList>div>:nth-child(n+3){text-align:right}
+.rhList>div>:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rhythmContent summary{cursor:pointer;color:var(--selection);margin-bottom:10px}
+.rhythmContent details p{margin:5px 0 10px}
+.climaxFields{align-items:end}
+@media(max-width:760px){#rhythm{margin-inline:10px}.rhythmContent{padding-inline:9px}.rhStats{font-size:11px}.rhStats b{font-size:14px}}
+@container (width < 640px){
+ #rhythmTrack button{padding-inline:6px}
+ #rhythmTrack span,#rhythmTrack strong{gap:3px}
+ #rhythmTrack strong{font-size:14px}
+ #rhythmTrack i{display:none}
+}
+@container (width < 500px){
+ #rhythmTrack{grid-template-columns:1fr 1fr;row-gap:3px}
+ #rhythmTrack button:nth-child(3){border-left:0}
+}
+#themes .ladderPhase small.noChase{color:var(--warn);font-weight:700}
+#rhythmTrack .rhOpposed small{color:var(--warn);font-weight:650}

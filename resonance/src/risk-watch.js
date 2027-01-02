@@ -230,15 +230,20 @@ const RiskWatch=(()=>{
    }
    return [...targets].sort((a,b)=>b[1]-a[1]).map(([code])=>code)
  }
- function phase(title,i){
-   const group=snapshot?.phases.groups.get(title),at=point(i);
-   const state=group?.states[at]||(!historical&&seek==null&&at===snapshot?.end?group?.lastStart:undefined),drop=group?.reversals?.[at];
+ function checkpoint(title,at,live=false){
+   const group=snapshot?.phases.groups.get(title);
+   const state=group?.states[at]||(live&&!historical&&seek==null&&at===snapshot?.end?group?.lastStart:undefined),drop=group?.reversals?.[at];
    // Keep both causes on the position pins. On the chart a new
    // damaged anchor should not disappear behind an older split.
    if(state?.kind==='题材分歧'&&drop?.since>state.since)
      return {...drop,unknown:state.unknown||drop.unknown,reason:drop.reason+
        ' · '+state.since+' 起题材分歧未解除'};
+   return state
+ }
+ function phase(title,i){
+   const state=checkpoint(title,point(i),true);
    if(!state||!positive.has(state.kind))return state;
+   const group=snapshot.phases.groups.get(title);
    const missing=RiskReport.expired(title,state.kind==='强回流'||state===group.lastStart);
    if(!missing.length)return state;
    return {kind:'行情待核',reason:missing.slice(0,3).map(r=>r.name).join('、')+' 缺本时段报价或满 5 秒未更新，暂停确认走强',leaders:state.leaders}
@@ -363,6 +368,6 @@ const RiskWatch=(()=>{
      pin=c||'';tab=ALL;on[3]=true;render();revealTrace()
    })
  }
- return {init,compile,draw,extra,forChart,progress,phase,inspecting,discard,transmission,showCycle,rail,get events(){return log},
+ return {init,compile,draw,extra,forChart,progress,phase,checkpoint,inspecting,discard,transmission,showCycle,rail,get events(){return log},
    get linkedCycles(){return snapshot?.linkedCycles||[]},take(){const batch=live;live=[];return batch}}
 })();

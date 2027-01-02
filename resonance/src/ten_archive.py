@@ -131,7 +131,7 @@ def validate(quotes, line):
     return changes
 
 
-def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=False, reviewed=()):
+def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=False, reviewed=(), auctions=None):
     """Extend already verified stocks for this day, without changing the input.
 
     The scheduler passes only this day's existing stocks, never an undated cache.
@@ -141,6 +141,12 @@ def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=Fa
     source = Source(session['day'], time.monotonic() + budget_seconds)
     lines = session['lines']
 
+    def verified(code, quotes):
+        changes = validate(quotes, lines[code])
+        # validate checks the last auction print against the opening price.
+        t, value = next(pair for pair in reversed(quotes) if 33900 <= pair[0] < 34200)
+        return changes, [time.strftime('%H:%M:%S', time.gmtime(t)), value]
+
     def fetch(code):
         require(re.fullmatch('[0-9]{6}', code), 'invalid stock code')
         market = 'sh' if code.startswith('6') else 'bj' if code.startswith('92') else 'sz'
@@ -148,19 +154,19 @@ def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=Fa
         path = cache / session['day'] / (code + suffix) if cache else None
         if path and path.is_file():
             with gzip.open(path, 'rt') as f:
-                return validate(json.load(f), lines[code])
+                return verified(code, json.load(f))
         if cached_only:
-            return None
+            return None, None
         retrieve = source.dated_details if market == 'bj' else source.paged_details
         quotes = retrieve(market + code)
-        changes = validate(quotes, lines[code])
+        result = verified(code, quotes)
         if path:
             path.parent.mkdir(exist_ok=True, parents=True)
             tmp = path.with_suffix('.tmp')
             with gzip.open(tmp, 'wt') as f:
                 json.dump(quotes, f, separators=(',', ':'))
             tmp.replace(path)
-        return changes
+        return result
 
     priority = set(session.get('focus', []))
     codes = iter(sorted(lines.keys() - stocks.keys(), key=lambda c: (c not in priority, c not in reviewed, c)))
@@ -185,13 +191,15 @@ def collect(session, existing, budget_seconds=600, *, cache=None, cached_only=Fa
             for job in finished:
                 code = pending.pop(job)
                 try:
-                    changes = job.result()
+                    changes, auction = job.result()
                 except Exception as error:
                     failures += 1
                     print('Tape unavailable', code, str(error)[:120], flush=True)
                 else:
                     if changes:
                         stocks[code] = changes
+                        if auctions is not None:
+                            auctions[code] = auction
                         failures = 0
     finally:
         # A slow DNS lookup can outlast the socket timeout. Return the completed

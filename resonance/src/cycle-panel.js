@@ -28,10 +28,11 @@ const CyclePanel=(()=>{
    active=key();saved=true;
    choice=Discipline.get(s.day,theme,!!historical);
    $('cycleStage').value=choice.stage||'';$('cycleRival').value=choice.rival||'';
+   $('priorClimax').value=choice.climax||'';
    $('priorSplit').checked=choice.priorSplit
  }
  function change(){
-   choice={stage:$('cycleStage').value,rival:$('cycleRival').value,priorSplit:$('priorSplit').checked};
+   choice={stage:$('cycleStage').value,rival:$('cycleRival').value,climax:$('priorClimax').value,priorSplit:$('priorSplit').checked};
    saved=Discipline.set(s.day,theme,!!historical,choice);
    rebuild(s)
  }
@@ -62,12 +63,13 @@ const CyclePanel=(()=>{
      $('cycleStage').options[0].textContent='跟随复盘 · '+(Watch.originalStage(theme)||'阶段待核')
    }
    $('phaseState').hidden=true;
-   if(!reviewMode){if(dialog.open)dialog.close();return}
+   if(!reviewMode){RhythmPanel.hide();if(dialog.open)dialog.close();return}
    if(active!==key())load();
    if(instant&&(instant.book!==cycle||instant.day!==s.day))instant=null;
    const g=cycle.groups.get(theme),currentState=cycle.state(theme,top);
    const quick=instant?.title===theme&&!historical&&seek==null;
    const st=quick?{...currentState,lock:instant,reason:instant.reason,level:2}:currentState;
+   const climax=RhythmPanel.draw(g,st,choice);
    const {level,checks,firsts,ready,absent}=st;
    const pressure=RiskWatch.forChart(theme,top);
    const phase=RiskWatch.phase(theme,top),split=phase?.kind==='题材分歧'||phase?.kind==='核心回落';
@@ -151,7 +153,8 @@ const CyclePanel=(()=>{
    $('cyclePersonal').textContent=st.lock?'核心触跌停，全天禁做，反弹不追。盘中修复或调整阶段均不解除，下一交易日重新评估。':
      (pressure.length||split||st.retreat)&&choice.stage!=='fall'&&choice.stage!=='range'?
      '价格联动仍有风险，先核对核心和后排。手动选择的题材阶段和分流判断保留。':explain(st);
-   $('cycleSave').textContent=saved?(historical?'档案演练单独保存，不影响实盘。':'阶段、前日分歧和禁做仅在本浏览器的本交易日生效。'):'存储不可用，本次修改仅在当前页面有效。'
+   if(climax)$('cyclePersonal').textContent='昨日高潮，今日不接力。'+$('cyclePersonal').textContent;
+   $('cycleSave').textContent=saved?(historical?'档案演练单独保存，不影响实盘。':'手动标记和禁做仅对本浏览器的本交易日生效。'):'存储不可用，本次修改仅在当前页面有效。'
  }
  function init(){
    const dialog=$('cycleDialog');
@@ -159,7 +162,7 @@ const CyclePanel=(()=>{
    $('stageBadge').onclick=()=>{$('cycleBar').click();$('cycleStage').focus()};
    $('cycleManage').onclick=()=>{dialog.close();$('manage').click()};
    $('closeCycle').onclick=()=>dialog.close();
-   $('cycleStage').onchange=$('cycleRival').onchange=$('priorSplit').onchange=change;
+   $('cycleStage').onchange=$('cycleRival').onchange=$('priorClimax').onchange=$('priorSplit').onchange=change;
  }
  return {draw,init,floor,recover}
 })();

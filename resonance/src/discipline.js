@@ -30,7 +30,7 @@ const Discipline=(()=>{
  }
  function get(day,title,archive){
    const own=read(key(day,title,archive));
-   return {stage:own.stage||'',rival:own.rival||'',priorSplit:!!own.priorSplit,
+   return {stage:own.stage||'',rival:own.rival||'',priorSplit:!!own.priorSplit,...(own.climax?{climax:own.climax}:{}),
      lock:own.lock?.day===day?own.lock:null}
  }
  function set(day,title,archive,value){
