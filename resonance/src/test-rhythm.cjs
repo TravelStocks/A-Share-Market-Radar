@@ -6,7 +6,7 @@ const stocks=['000001','000002','000003','000004','000005'].map((code,i)=>({code
 const title='test',day='2026-12-30',prev='2026-12-29';
 const series=[[34200,9.7],[34209,9.8],[34260,10],[34470,10.2],[34500,9.85],
  [34530,9.86],[34800,10.4],[34830,10.15],[35640,10.6],[41400,10],[46806,10.2],[46836,10.4],[54000,10.5]];
-function fixture(change=()=>{}){
+function fixture(change=()=>{},cores=stocks.slice(0,2)){
  const s={day,stamp:'15:00',up:[],down:[],yest:[],lines:{}},tape={day,stocks:{}};
  for(const {code} of stocks){
    s.lines[code]={base:10,open:9.7,up:11,down:9,p:[9.7,10,null,null,null,9.85],auction:['09:25:01',9.7]};
@@ -14,7 +14,7 @@ function fixture(change=()=>{}){
  }
  change(s,tape);
  const m=Three.compile(s,false,false,tape,[{title,stocks}]);
- const run=(at,stale=false,phase,replay=false)=>Rhythm.scan(m,s,title,stocks.slice(0,2),at,stale,phase,replay);
+ const run=(at,stale=false,phase,replay=false)=>Rhythm.scan(m,s,title,cores,at,stale,phase,replay);
  return Object.assign((...args)=>run(...args).slots,{run})
 }
 const scan=fixture();
@@ -105,6 +105,49 @@ assert.equal(broad.label,'回流');
 assert.equal(broad.level,1);
 assert.equal(Rhythm.judge([1,0,-1].map(delta=>({delta,core:false}))).label,'分歧');
 assert.equal(Rhythm.judge([1,null,-1].map(delta=>({delta,core:false}))).label,'待核');
+// Only a verified closing slot settles the day. Reversing time must
+// hide the result even after the full archive was rendered once.
+function settlement(dir,edit=()=>{}){
+ return fixture((s,t)=>{
+   for(const {code} of stocks){
+     const prices=[0,1,2,3,4,4,5,5,6,5].map(p=>10+dir*p/10);
+     const l=s.lines[code];
+     l.auction=['09:25:04',10];l.open=10;l.p[241]=prices.at(-1);
+     t.stocks[code]=[34200,34800,36000,37800,41400,46800,48600,50400,52200,54000].map((sec,i)=>[sec,prices[i]]);
+   }
+   edit(s,t)
+ })
+}
+for(const dir of [-1,1]){
+ const dayScan=settlement(dir);
+ assert.equal(dayScan.run(53999).today,null);
+ const {today,slots}=dayScan.run(54000);
+ assert.equal(today.dir,dir);
+ assert.equal(today.level,3);
+ assert.equal(today.count,8);
+ assert.equal(slots.at(-1).dir,-dir);
+ assert.equal(dayScan.run(53997).today,null);
+ assert.deepEqual(dayScan.run(54000).today,today)
+}
+const unassigned=fixture(s=>Object.values(s.lines).forEach(l=>l.p[241]=10.5),[]).run(54000);
+assert(unassigned.today.groupOnly&&unassigned.today.level===1);
+const shortTape=settlement(1,s=>s.stamp='14:59');
+assert.equal(shortTape.run(54000).today,null);
+const incomplete=settlement(1,s=>{delete s.lines['000001'].p[241]});
+assert.equal(incomplete.run(54000).today.label,'待核');
+assert.equal(incomplete.run(54000).today.k,1);
+assert.equal(incomplete.run(54000).today.n,4);
+assert.equal(settlement(1,s=>s.lines['000002'].p[241]=12).run(54000).today.label,'待核');
+const twoMissing=settlement(1,s=>{for(const c of ['000004','000005'])delete s.lines[c].p[241]});
+assert.equal(twoMissing.run(54000).today.level,2);
+const gapUp=settlement(1,s=>Object.values(s.lines).forEach(l=>{l.open=10.8;l.auction=['09:25:04',10.8]}));
+const fade=gapUp.run(54000).today;
+assert.equal(fade.faded,true);
+assert.equal(fade.dir,-1);
+assert.equal(fade.level,1);
+const flat=settlement(1,s=>Object.values(s.lines).forEach(l=>l.p[241]=10)).run(54000).today;
+assert.equal(flat.label,'持平');
+assert.equal(flat.dir,0);
 const climax=(stage,climax='',date=prev)=>Rhythm.climax({climax},stage,date,day,prev);
 for(const stage of ['高潮','题材高潮','一致高潮','主升 · 高潮','集体高潮'])assert.equal(climax(stage),'昨日复盘');
 for(const stage of ['强回流','可能高潮','接近高潮','高潮次日','高潮后分歧','不是高潮','未高潮'])assert(!climax(stage));

@@ -117,6 +117,7 @@
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <section id="rhythm" aria-label="题材分歧与回流节奏" hidden>
      <button id="climaxNotice" hidden aria-haspopup="dialog"></button>
+     <button id="rhythmDay" aria-haspopup="dialog" hidden></button>
      <button id="rhythmNow" aria-haspopup="dialog"></button>
      <div id="rhythmTrack" role="group" aria-label="竞价与八个盘中时段"></div>
     </section>
@@ -234,6 +235,8 @@
   <div id="rhythmSwitch" role="group" aria-label="选择节奏时点"></div>
   <div id="rhythmBody"></div>
   <details><summary>识别口径与强度分级</summary>
+   <p>今日定调仅在 15:00 出现，以各股收盘价对比昨收。核心与其余成分股平均上涨且全组过半收涨，定为回流。走势分化或普遍下跌定为分歧。若全组及核心均低于开盘，且至少半数核心回落，即使日涨幅为正也按弱分歧。已指定的核心缺收盘价则待核，未指定核心只看组内。</p>
+   <p>今日强度默认弱。组内等权涨跌达到对应方向的 1% 且过半同向，或分歧时核心与其余成分股反向且均值相差至少 3 个百分点，标中。强度为强要求等权同向至少 2%、收盘覆盖八成、至少三分之二同向、较开盘同向至少 0.5%，8 个盘中时段至少 6 段可核、至少 3 段同向。开盘证据不足或可核时段少于 4 段时最多标弱。收盘定调不改变原有风控，也不自动标记高潮。</p>
    <p>竞价取 09:25 至开盘前核实的价格，对比昨收。独立记录不足时，开盘后才以开价补充参考，可能含连续竞价成交。</p>
    <p>开盘后首段对比开价，其后各段对比上一段终点。上午在 09:40、10:00、10:30、11:30 固定。午后从 13:00 起首个可比时点重新计算，在 13:30、14:00、14:30、15:00 固定。高亮时段按最新报价或回放游标实时更新。</p>
    <p>顶部即时方向对比最近 5 分钟，各半场不足 5 分钟从本半场起算。回放秒级样本不足时，仅参考本段最近已走完的一分钟，按实际时间标识。</p>

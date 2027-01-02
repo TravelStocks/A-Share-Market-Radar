@@ -42,8 +42,16 @@ for(const item of days){
  assert.deepEqual(item.focus,Object.fromEntries(focus.map((c,i)=>[c,status[i]])));
  const m=Three.compile(s,false,false,tape,groups,trades),flows=Relay.compile(m,Three,new Map(trades.map(p=>[p.code,p])),m.end);
  for(const {title} of groups.slice(0,4)){
-   const scan=at=>Rhythm.scan(m,s,title,flows.groups.get(title).cores,at).slots;
-   const closed=scan(54000);
+   const view=at=>Rhythm.scan(m,s,title,flows.groups.get(title).cores,at);
+   const scan=at=>view(at).slots;
+   const {slots:closed,today}=view(54000);
+   assert.equal(view(53997).today,null);
+   assert(today&&today.to===54000);
+   if(today.dir)assert(today.n>=3&&today.k===today.expected);
+   if(!today.expected)assert(today.level<=1);
+   if(today.level===3)assert(today.count>=6&&today.dir*today.avg>=2&&today.dir*today.move.avg>=.5);
+   if(day==='2026-12-29'&&title==='量子与网络安全')assert.deepEqual([today.dir,today.level],[1,3]);
+   if(day==='2026-12-30'&&title==='量子与网络安全')assert.deepEqual([today.dir,today.level],[-1,1]);
    assert.equal(closed.length,9);
    for(let i=1;i<closed.length;i++){
      const {end}=Rhythm.stages[i];
@@ -60,7 +68,7 @@ for(const item of days){
      if(v.dir)assert(v.n>=3&&2*v.k>=v.expected);
    }
    if(!checkpoints[0].verified&&checkpoints[0].dir)assert(checkpoints[0].estimated);
-   rhythms.push({day,title,slots:checkpoints.map(v=>[v.label,v.level,v.n,v.total,v.estimated,v.partial])})
+   rhythms.push({day,title,today:[today.label,today.level,today.n,today.total,today.count],slots:checkpoints.map(v=>[v.label,v.level,v.n,v.total,v.estimated,v.partial])})
  }
  const hw=groups.find(g=>g.stocks.some(p=>p.priority==='leader')).title;
  const normal=Cycle.compile(m,s,flows,Three,m.end);

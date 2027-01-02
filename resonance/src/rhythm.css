@@ -78,3 +78,23 @@
 }
 #themes .ladderPhase small.noChase{color:var(--warn);font-weight:700}
 #rhythmTrack .rhOpposed small{color:var(--warn);font-weight:650}
+
+/* Final direction is distinct from the last five minutes and yesterday's stage. */
+#rhythmDay:not([hidden]){width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:7px 10px;margin-bottom:3px;color:var(--read);background:var(--surface-raised);border:0;box-shadow:inset 3px 0 var(--direction);border-radius:4px;font-size:13px}
+#rhythmDay:hover{background:var(--selected)}
+#rhythmDay strong{font-size:18px;color:var(--direction);letter-spacing:.02em}
+#rhythmDay small{color:var(--warn);font-size:12px}
+#rhythmDay .rhDailyStats{padding-left:13px;border-left:1px solid var(--rule);font-size:12px}
+#rhythmDay .rhMore{display:flex;align-items:center;gap:3px;margin-left:auto;font-size:12px;color:var(--selection)}
+#rhythmDay b,.rhDailyReason b{font:650 14px var(--mono)}
+#rail .ladderPhase .rhBadge{color:var(--hint);font-weight:650}
+#rail .ladderPhase .rhBadge[data-dir="1"]{color:var(--red)}
+#rail .ladderPhase .rhBadge[data-dir="-1"]{color:var(--green)}
+#rail .ladderPhase:has(.rhBadge) .themeMini{width:24%}
+#rhythmSwitch .rhDayTab{grid-column:1/-1;grid-row:1}
+.rhDailyReason{padding:8px 10px;margin:6px 0 10px;font-size:13px;line-height:1.8;background:var(--surface-raised);color:var(--ink)}
+@container (width < 590px){
+ #rhythmDay:not([hidden]){flex-wrap:wrap;gap:4px 9px}
+ #rhythmDay .rhDailyStats{order:1;flex:0 0 100%;padding-left:0;border:0}
+ #rhythmDay b{font-size:12px}
+}

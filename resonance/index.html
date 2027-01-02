@@ -3184,6 +3184,26 @@ dialog .dialogGuard{
 }
 #themes .ladderPhase small.noChase{color:var(--warn);font-weight:700}
 #rhythmTrack .rhOpposed small{color:var(--warn);font-weight:650}
+
+/* Final direction is distinct from the last five minutes and yesterday's stage. */
+#rhythmDay:not([hidden]){width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:7px 10px;margin-bottom:3px;color:var(--read);background:var(--surface-raised);border:0;box-shadow:inset 3px 0 var(--direction);border-radius:4px;font-size:13px}
+#rhythmDay:hover{background:var(--selected)}
+#rhythmDay strong{font-size:18px;color:var(--direction);letter-spacing:.02em}
+#rhythmDay small{color:var(--warn);font-size:12px}
+#rhythmDay .rhDailyStats{padding-left:13px;border-left:1px solid var(--rule);font-size:12px}
+#rhythmDay .rhMore{display:flex;align-items:center;gap:3px;margin-left:auto;font-size:12px;color:var(--selection)}
+#rhythmDay b,.rhDailyReason b{font:650 14px var(--mono)}
+#rail .ladderPhase .rhBadge{color:var(--hint);font-weight:650}
+#rail .ladderPhase .rhBadge[data-dir="1"]{color:var(--red)}
+#rail .ladderPhase .rhBadge[data-dir="-1"]{color:var(--green)}
+#rail .ladderPhase:has(.rhBadge) .themeMini{width:24%}
+#rhythmSwitch .rhDayTab{grid-column:1/-1;grid-row:1}
+.rhDailyReason{padding:8px 10px;margin:6px 0 10px;font-size:13px;line-height:1.8;background:var(--surface-raised);color:var(--ink)}
+@container (width < 590px){
+ #rhythmDay:not([hidden]){flex-wrap:wrap;gap:4px 9px}
+ #rhythmDay .rhDailyStats{order:1;flex:0 0 100%;padding-left:0;border:0}
+ #rhythmDay b{font-size:12px}
+}
 </style></head>
 <body>
 <div id="radarPage">
@@ -3297,6 +3317,7 @@ dialog .dialogGuard{
     <div id="quickThemes" aria-label="切换复盘题材"></div>
     <section id="rhythm" aria-label="题材分歧与回流节奏" hidden>
      <button id="climaxNotice" hidden aria-haspopup="dialog"></button>
+     <button id="rhythmDay" aria-haspopup="dialog" hidden></button>
      <button id="rhythmNow" aria-haspopup="dialog"></button>
      <div id="rhythmTrack" role="group" aria-label="竞价与八个盘中时段"></div>
     </section>
@@ -3414,6 +3435,8 @@ dialog .dialogGuard{
   <div id="rhythmSwitch" role="group" aria-label="选择节奏时点"></div>
   <div id="rhythmBody"></div>
   <details><summary>识别口径与强度分级</summary>
+   <p>今日定调仅在 15:00 出现，以各股收盘价对比昨收。核心与其余成分股平均上涨且全组过半收涨，定为回流。走势分化或普遍下跌定为分歧。若全组及核心均低于开盘，且至少半数核心回落，即使日涨幅为正也按弱分歧。已指定的核心缺收盘价则待核，未指定核心只看组内。</p>
+   <p>今日强度默认弱。组内等权涨跌达到对应方向的 1% 且过半同向，或分歧时核心与其余成分股反向且均值相差至少 3 个百分点，标中。强度为强要求等权同向至少 2%、收盘覆盖八成、至少三分之二同向、较开盘同向至少 0.5%，8 个盘中时段至少 6 段可核、至少 3 段同向。开盘证据不足或可核时段少于 4 段时最多标弱。收盘定调不改变原有风控，也不自动标记高潮。</p>
    <p>竞价取 09:25 至开盘前核实的价格，对比昨收。独立记录不足时，开盘后才以开价补充参考，可能含连续竞价成交。</p>
    <p>开盘后首段对比开价，其后各段对比上一段终点。上午在 09:40、10:00、10:30、11:30 固定。午后从 13:00 起首个可比时点重新计算，在 13:30、14:00、14:30、15:00 固定。高亮时段按最新报价或回放游标实时更新。</p>
    <p>顶部即时方向对比最近 5 分钟，各半场不足 5 分钟从本半场起算。回放秒级样本不足时，仅参考本段最近已走完的一分钟，按实际时间标识。</p>
@@ -18537,7 +18560,7 @@ const Watch = (()=>{
      const {avg,n,same:{a,b,c},flag}=timeline.breadth(stocks,top,max);
      const selected=theme===title;
      const attrs='data-theme="'+esc(title)+'" aria-pressed="'+selected+'"';
-     const period=stage(title);
+     const period=stage(title),closeBadge=RhythmPanel.badge(title);
      const value='<b class="num '+sign(avg)+'">'+pct(avg)+'</b>';
      quick.push('<button data-quick="'+esc(title)+'" aria-pressed="'+selected+'"><span>'+esc(title)+'</span>'+value+'</button>');
      if(q&&!title.toLowerCase().includes(q)&&!match&&!BoardScope.search(title,q))continue;
@@ -18553,7 +18576,7 @@ const Watch = (()=>{
      const caption=match?match.name:pulse||flag||(c?'可比 '+c+'/'+stocks.length:n?'等待可比样本':'暂无报价');
      rows.push('<button class="theme ladderRow '+(selected?'active':'')+'" '+attrs+' title="'+esc(title)+' · '+n+'/'+stocks.length+' 只有报价">'+
        '<span><i class="themeIndex">'+String(shown).padStart(2,'0')+'</i><strong'+(title.length>7?' class="longName"':'')+'>'+esc(title)+'</strong>'+value+'</span>'+
-       '<span class="ladderPhase"><em>'+esc(period.label)+'</em>'+(period.climax?'<small class="noChase">不接力</small>':'<small>'+stocks.length+' 只</small>')+mini(stocks)+'</span>'+
+       '<span class="ladderPhase"><em>'+esc(period.label)+'</em>'+(period.climax?'<small class="noChase">不接力</small>':closeBadge?'':'<small>'+stocks.length+' 只</small>')+closeBadge+mini(stocks)+'</span>'+
        '<span class="ratio"><i style="width:'+(c?100*a/c:0)+'%"></i><i style="width:'+(c?100*b/c:0)+'%"></i></span>'+
        '<span class="ladderDetail"><span class="pos">'+a+' 涨</span><span class="neg">'+b+' 跌</span><span class="'+(warning?'cycleMark c'+(state.level||(signalStyle(warning).risk||phase?.recovering?1:0)):match?'':pulse?'pulsing '+sign(relay.lead.dir):flag?sign(a-b):'')+'">'+esc(warning||caption)+'</span></span></button>')
    }
@@ -24125,6 +24148,51 @@ const Rhythm=(()=>{
    return {...v,...proof,dir,level,label:split?'分歧':'回流',note:['','弱','中','强'][level],
      contrast:v.dir!==dir?v.label:''}
  }
+ // The final price must be the actual close, never a chart carry or
+ // a last trade from the closing auction. Use the same roster as the grid.
+ function closing(rows,slots){
+   const points=rows.map(({r,core,line})=>{
+     const close=line.p?.[241],start=opening(line,CLOSE);
+     const delta=valid(close,line)&&r.base>0?Three.pct(close,r.base):null;
+     return {code:r.code,name:r.name,role:r.rankLabel,core,delta,
+       sinceOpen:delta!=null&&start?Three.pct(close,start.price):null,source:delta!=null?'收盘':'待核'}
+   });
+   // Use the same breadth test for direction. Daily strength below
+   // depends on the full basket, not a single short-term impulse.
+   const net=judge(points,true);
+   const move=judge(points.map(p=>({...p,delta:p.sinceOpen})),true);
+   const path=slots.slice(1).filter(v=>v.label!=='待核'&&v.points.length);
+   const rises=path.filter(v=>v.dir>0).length,splits=path.filter(v=>v.dir<0).length;
+   const summary={...net,points,move,rises,splits,count:path.length,to:CLOSE,ref:'昨收'};
+   if(net.k<net.expected||net.label==='待核')
+     return {...summary,dir:0,level:0,label:'待核',note:net.k<net.expected?'核心收盘价未齐':'可比收盘价不足'};
+   if(!net.dir)return summary;
+   const known=move.label!=='待核'&&move.k===net.expected;
+   const coreLosses=points.filter(p=>p.core&&p.sinceOpen< -1e-7).length;
+   const faded=net.dir>0&&known&&move.k>0&&move.core< -1e-7&&move.avg< -1e-7&&coreLosses*2>=move.k;
+   const dir=faded?-1:net.dir;
+   const aligned=dir>0?rises:splits;
+   const breadth=dir>0?net.up:net.down;
+   const spread=net.rear!=null&&net.core!=null&&net.core*net.rear<0&&Math.abs(net.core-net.rear)>=3;
+   // Broad losses can be severe even when a leader holds up.
+   const broad=dir*net.avg>=2&&3*breadth>=2*net.n&&net.n>=net.total*.8;
+   const medium=dir*net.avg>=1&&2*breadth>net.n;
+   let level=broad?3:medium||dir<0&&spread?2:1,why='';
+   if(faded){
+     level=1;why='虽较昨收走高，但核心和全组均低于开盘，至少半数核心回落'
+   }else if(net.groupOnly){
+     level=1;why='未指定核心，仅参考组内收盘表现'
+   }else if(!known||path.length<4){
+     level=1;why='开盘或盘中证据不足，强度上限为弱'
+   }else if(level===3&&(path.length<6||aligned<3||dir*move.avg<.5)){
+     level=2;why='开盘至收盘走势或盘中同向时段不足，强度上限为中'
+   }else if(dir<0&&spread){
+     why='核心与其余成分股方向相反，平均涨跌幅相差 '+Math.abs(net.core-net.rear).toFixed(2)+' 个百分点'
+   }else if(net.opposed||net.mixed||net.leading){
+     why='核心与其余成分股走势不一致，或上涨家数不足'
+   }
+   return {...summary,dir,level,faded,why,label:dir>0?'回流':'分歧',note:['','弱','中','强'][level]}
+ }
  // The auction is shared by the whole morning. Each subsequent
  // reading compares adjacent boundaries, never a future close.
  const stages=[
@@ -24204,7 +24272,8 @@ const Rhythm=(()=>{
      const prior=t>=stages[current].end?current:current-1;
      live=stale?stopped():trend(reconcile(live,phase(live.to,!live.minuteAsOf)),slots[prior])
    }
-   return {slots,t,current,live}
+   const today=t===CLOSE&&!stale?closing(rows,slots):null;
+   return {slots,t,current,live,today}
  }
  function climax(choice,stage,reviewDay,day,previous){
    if(choice.climax==='yes')return '手动标记';
@@ -24218,10 +24287,11 @@ const Rhythm=(()=>{
 // One clock and one roster with the discipline panel. Checkpoints never
 // write to the alert stream or change a risk lock.
 const RhythmPanel=(()=>{
- let market,view,selected=0;
- const {stages}=Rhythm,nowIndex=stages.length;
+ let market,view,dayTab,selected=0;
+ const finals=new Map();
+ const {stages}=Rhythm,nowIndex=stages.length,dayIndex=nowIndex+1;
  const labels=[...stages.map(x=>x.name),'即时'];
- const bind=m=>{market=m;view=null};
+ const bind=m=>{market=m;view=null;finals.clear()};
  const verdict=v=>(v.turn==='转向'?'转':'')+v.label+(v.level?' · '+v.note:'');
  const rate=v=>'<b class="'+sign(v)+'">'+pct(v)+'</b>';
  const time=t=>Three.hms(t).slice(0,5);
@@ -24230,16 +24300,60 @@ const RhythmPanel=(()=>{
    $('rhythm').hidden=true;
    if($('rhythmDialog').open)$('rhythmDialog').close()
  }
+ // The rail and the chart must agree, including during replay.
+ // Keep closed results only for the lifetime of this compiled roster.
+ function closed(title){
+   if(!market||!cycle||Three.toSec(timeLabel(top))<Rhythm.CLOSE||
+      Three.toSec(market.latest)<Rhythm.CLOSE)return null;
+   const now=Model.clock();
+   if(s.day>now.day||s.day===now.day&&now.time<'15:00:00')return null;
+   const group=cycle.groups.get(title);
+   if(!group)return null;
+   if(!finals.has(title)){
+     const phase=sec=>RiskWatch.checkpoint(title,Three.index(Three.hms(sec)));
+     finals.set(title,Rhythm.scan(market,s,title,group.cores,Rhythm.CLOSE,false,phase,true))
+   }
+   return finals.get(title)
+ }
+ function dayLabel(v){return v.level?v.note+v.label:v.label}
+ function badge(title){
+   const day=closed(title)?.today;
+   return day?'<small class="rhBadge" data-dir="'+day.dir+'" title="今日定调 · '+dayLabel(day)+'">今日 '+dayLabel(day)+'</small>':''
+ }
+ function dayBar(v){
+   const button=$('rhythmDay');
+   button.hidden=!v;
+   if(!v){
+     if(selected===dayIndex)selected=nowIndex;
+     if(dayTab.isConnected)dayTab.remove();
+     if(button.innerHTML)button.replaceChildren();
+     return
+   }
+   if(!dayTab.isConnected)$('rhythmSwitch').append(dayTab);
+   button.dataset.dir=v.dir;
+   const evidence=v.label==='待核'?v.note:v.groupOnly?'仅组内':v.faded?'高开回落':v.count<4?'时段不足':'';
+   const body='<span>今日定调</span><strong>'+dayLabel(v)+'</strong>'+
+     (evidence?'<small>'+esc(evidence)+'</small>':'')+
+     '<span class="rhDailyStats">题材 '+rate(v.avg)+(v.expected?'　核心 '+rate(v.core):'')+
+     '　'+v.up+' 涨 / '+v.down+' 跌</span><span class="rhMore">看依据 '+icon('right',13)+'</span>';
+   if(button.innerHTML!==body)button.innerHTML=body
+ }
+ function dayEvidence(v){
+   return '<div class="rhDailyReason">收盘较昨收 '+rate(v.avg)+'　较开盘 '+rate(v.move.avg)+
+     '<br>盘中 8 段 · '+v.rises+' 段回流 · '+v.splits+' 段分歧'+
+     (v.count>v.rises+v.splits?' · '+(v.count-v.rises-v.splits)+' 段持平':'')+
+     (v.count<8?' · '+(8-v.count)+' 段待核':'')+(v.why?'<br>'+esc(v.why):'')+'</div>'
+ }
  function detail(){
    if(!view||!$('rhythmDialog').open)return;
    const {slots,t,current,live,climax,warning,mode}=view;
-   const immediate=selected===nowIndex,v=immediate?live:slots[selected];
+   const daily=selected===dayIndex,immediate=selected===nowIndex,v=daily?view.today:immediate?live:slots[selected];
    const auction=selected===0||immediate&&t<Rhythm.OPEN;
    const running=selected===current&&t<stages[current].end;
    $('rhythmTitle').textContent=theme+' · 分歧与回流';
    Array.from($('rhythmSwitch').children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===selected)));
    const alert=[climax?'昨日高潮 · 今日不接力（'+climax+'）':'',warning].filter(Boolean).join('　');
-   const explanation=[immediate?mode:period(selected),running?'进行中':'',!v.level?v.note:'',
+   const explanation=[daily?'今日定调':immediate?mode:period(selected),running?'进行中':'',!v.level?v.note:'',
      v.ref?'对比 '+v.ref:''].filter(Boolean).join(' · ');
    let html=(alert?'<div class="rhWarning">'+esc(alert)+'</div>':'')+
     '<div class="rhVerdict" data-dir="'+v.dir+'"><strong>'+verdict(v)+'</strong><span>'+
@@ -24247,11 +24361,12 @@ const RhythmPanel=(()=>{
    if(v.points.length){
      const prior=immediate?(t>=stages[current].end?current:current-1):selected-1;
      if(v.turn&&prior>=0)html+='<div class="rhPath">'+labels[prior]+' '+slots[prior].label+' → '+labels[selected]+' '+v.label+' · '+v.turn+'</div>';
+     if(daily)html+=dayEvidence(v);
      html+='<div class="rhStats"><span>核心均动 '+rate(v.core)+'</span><span>其余均动 '+rate(v.rear)+'</span>'+
        '<span>同涨 / 同跌 <b>'+v.up+' / '+v.down+'</b></span><span>可比 <b>'+v.n+' / '+v.total+'</b></span></div>';
      const hints=[auction?'独立竞价记录 '+v.verified+' / '+v.total+' 只':'',
-       v.groupOnly?'未指定核心，仅参考组内等权变化和上涨家数，最高标弱':'',
-       v.opposed?'核心与其余成分股方向相反':v.leading?'核心先动，跟随不足':v.mixed?'组内走势不一致':'',
+       !daily&&v.groupOnly?'未指定核心，仅参考组内等权变化和上涨家数，最高标弱':'',
+       daily?'':v.opposed?'核心与其余成分股方向相反':v.leading?'核心先动，跟随不足':v.mixed?'组内走势不一致':'',
        v.event?[v.since,v.event,v.reason].filter(Boolean).join(' · '):'',
        v.concurrent?'区间走势已获多数核心支持，同时有反向的短时信号':'',
        v.uncertain?'短时异动待核，仅展示区间方向':'',
@@ -24260,15 +24375,16 @@ const RhythmPanel=(()=>{
        v.minuteAsOf?'最近完整分钟 '+time(v.to)+'，不推算后续秒价':v.partial?'含分钟价，强度上限为中':'',
        v.quick?'近 30 秒变化优先，较 '+v.slower.ref+' 为'+verdict(v.slower):''].filter(Boolean);
      if(hints.length)html+='<p class="rhHint">'+esc(hints.join(' · '))+'</p>';
-     html+='<div class="rhList"><div><span>成分股</span><span>地位</span><span>'+(auction?'涨幅':'变动')+'</span><span>'+(auction?'记录时间':'日涨幅')+'</span><span>来源</span></div>'+
+     html+='<div class="rhList"><div><span>成分股</span><span>地位</span><span>'+(auction?'涨幅':'变动')+'</span><span>'+(daily?'较开盘':auction?'记录时间':'日涨幅')+'</span><span>来源</span></div>'+
        [...v.points].sort((a,b)=>b.core-a.core).map(p=>'<div><strong>'+esc(p.name)+'</strong><span title="'+esc(p.role)+'">'+
-       esc(p.core?(p.role==='龙头'?'龙头':'核心'):p.role||'组内')+'</span>'+rate(p.delta)+(auction?'<b>'+esc(p.stamp||'—')+'</b>':rate(p.rate))+
+       esc(p.core?(p.role==='龙头'?'龙头':'核心'):p.role||'组内')+'</span>'+rate(p.delta)+(auction?'<b>'+esc(p.stamp||'—')+'</b>':rate(daily?p.sinceOpen:p.rate))+
        '<span>'+esc(p.source||'待核')+'</span></div>').join('')+'</div>'
    }
    set('rhythmBody',html)
  }
  function paint(){
    const {slots,t,current,live,mode,warning}=view;
+   dayBar(view.today);
    const horizon=t<Rhythm.OPEN?'竞价':live.minuteAsOf?'分钟 '+time(live.to):live.contrast?'短时':live.quick?'近30秒':
      t-(t>=Rhythm.PM?Rhythm.PM:Rhythm.OPEN)<300?'开盘以来':'近5分';
    const now=$('rhythmNow');
@@ -24304,12 +24420,14 @@ const RhythmPanel=(()=>{
    const within=wall>=Rhythm.OPEN&&wall<Rhythm.AM||wall>=Rhythm.PM&&wall<Rhythm.CLOSE;
    const stale=streaming&&within&&(wall-Three.toSec(market.latest)>=5||RiskReport.expired(theme).some(r=>g.cores.some(c=>c.code===r.code)));
    const phase=(sec,current)=>current?RiskWatch.phase(theme,top):RiskWatch.checkpoint(theme,Three.index(Three.hms(sec)));
-   const result=Rhythm.scan(market,s,theme,g.cores,streaming?wall:cut,stale,phase,replay);
+   const until=streaming?wall:s.day===now.day?Math.min(wall,cut):cut;
+   const final=closed(theme);
+   const result=final||Rhythm.scan(market,s,theme,g.cores,until,stale,phase,replay);
    const climax=Rhythm.climax(choice,Watch.originalStage(theme),Watch.day,s.day,s.prevDay);
    const warning=st.lock?'当日禁做仍有效':st.level||st.retreat?'题材风险未解除，按原纪律处理':'';
    const mode=replay?'盘中回放':result.t>=Rhythm.CLOSE?'收盘快照':!streaming?'盘中快照':
      wall>=Rhythm.AM&&wall<Rhythm.PM?'午间休市':'盘中实时';
-   view={...result,climax,warning,mode};
+   view={...result,today:final?.today,climax,warning,mode};
    $('rhythm').hidden=false;
    $('climaxNotice').hidden=!climax;
    if(climax)set('climaxNotice','昨日高潮 · 今日不接力　'+climax+'　›');
@@ -24333,6 +24451,9 @@ const RhythmPanel=(()=>{
      b.onclick=()=>open(i);
      $(id).append(b)
    });
+   dayTab=document.createElement('button');
+   dayTab.className='rhDayTab';dayTab.textContent='今日定调';
+   dayTab.onclick=$('rhythmDay').onclick=()=>open(dayIndex);
    $('rhythmNow').onclick=()=>open(nowIndex);
    $('closeRhythm').onclick=()=>dialog.close();
    $('climaxNotice').onclick=$('markClimax').onclick=()=>{
@@ -24340,7 +24461,7 @@ const RhythmPanel=(()=>{
      $('cycleBar').click();$('priorClimax').focus()
    }
  }
- return {init,draw,bind,hide}
+ return {init,draw,bind,hide,badge}
 })();
 
 'use strict';

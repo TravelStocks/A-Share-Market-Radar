@@ -58,12 +58,34 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
      console.log(cuts[i-1],(await cells.nth(i).textContent()),await $('#rhythmNow').textContent());
      if(i===6){await clip('midday29');await snap('layout29')}
    }
+   await seek('14:59:57');
+   assert(await $('#rhythmDay').isHidden());
+   assert.equal(await $('.rhBadge').count(),0);
    await seek('15:00:00');
+   assert.match(await text('#rhythmDay'),/今日定调.*强回流/s);
+   assert.equal(await $('.rhBadge').count(),4);
+   assert.match(await text('#themes .active .rhBadge'),/强回流/);
+   await snap('close-desktop');
+   await click('#rhythmDay');
+   assert.match(await text('#rhythmBody'),/盘中 8 段/);
+   assert.match(await text('#rhythmBody'),/较开盘/);
+   await snap('close-detail');
+   await click('#rhythmSwitch button:nth-child(2)');
+   assert.match(await text('#rhythmBody'),/09:30–09:40/);
+   await click('.rhDayTab');
+   assert.match(await text('#rhythmBody'),/今日定调/);
+   await click('#closeRhythm');
+   for(const step of [60,10,3]){
+     await click('#granularity [data-step="'+step+'"]');
+     assert.match(await text('#rhythmDay'),/强回流/);
+   }
    assert.equal(await $('#rhythmTrack [data-state=done]').count(),9);
    await clip('close29');
    const all=await cells.allTextContents();
    assert.deepEqual(all.slice(0,3),fixed);
    await seek('11:30:00');
+   assert(await $('#rhythmDay').isHidden());
+   assert.equal(await $('.rhBadge,.rhDayTab').count(),0);
    assert.equal(await $('#rhythmTrack [data-state=future]').count(),4);
    await seek('13:00:03');
    assert.equal(await cells.nth(5).getAttribute('aria-current'),'step');
@@ -84,6 +106,15 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
    await load('09:36:00');
    await cells.first().waitFor();
    await clip('morning30');
+   await seek('15:00:00');
+   console.log('closing read',await text('#rhythmDay'));
+   assert.match(await text('#rhythmDay'),/弱分歧/);
+   await click('#themes [data-theme="机器人"]');
+   assert.match(await text('#rhythmDay'),/强分歧/);
+   await click('#themes [data-theme="量子与网络安全"]');
+   assert.match(await text('#rhythmDay'),/弱分歧/);
+   await clip('close30');
+   await seek('09:36:00');
    await cells.first().click();
    assert.match(await text('#rhythmBody'),/独立竞价记录 0/);
    await click('#rhythmSwitch button:nth-child(2)');
@@ -108,7 +139,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
    await $('#priorClimax').selectOption('');
    await click('#closeCycle');
    assert(await $('#climaxNotice').isHidden());
-   await seek('14:12:00');
+   await seek('15:00:00');
    for(const width of [1920,1540,1390,1350,1280,1200,1100,1024,768,640,445,390,320]){
      await page.setViewportSize({width,height:850});
      await $('#rhythm').scrollIntoViewIfNeeded();
@@ -117,7 +148,7 @@ const root=path.resolve(__dirname,'..'),base='https://radar.test/resonance/';
      assert.deepEqual(overflow,[],String(width)+' px overflow '+overflow);
      if(width===390)await snap('narrow');
    }
-   await cells.nth(1).click();
+   await click('#rhythmDay');
    await snap('detail-small');
    assert(await $('#rhythmDialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
    assert.deepEqual(errors,[]);

@@ -54,6 +54,17 @@ const base='https://radar.test/resonance/';
   assert.match(await p.locator('#rhythmNow').innerText(),/回流/);
   assert.match((await read())[2],/未到/);
   assert(await p.locator('#climaxNotice').isVisible());
+  assert(await p.locator('#rhythmDay').isHidden());
+  // Same page, same roster, controlled late quotes and no published minutes.
+  await p.clock.fastForward(19784000);
+  await tick(3000);
+  assert(await p.locator('#rhythmDay').isHidden());
+  await p.evaluate(()=>window.values={'002467':10.4,'002017':10.3,'000555':10.1,'002583':10.3,'002268':10.4});
+  await tick(11000);
+  console.log('settled',await p.locator('#asof').innerText(),await p.locator('#rhythmDay').textContent());
+  assert(await p.locator('#rhythmDay').isVisible());
+  assert.match(await p.locator('#rhythmDay').textContent(),/今日定调弱回流/);
+  assert(await p.locator('#climaxNotice').isVisible());
   assert.deepEqual(errors,[]);
   console.log('Auction result, intraday turn and persistent no-chase notice passed')
  }finally{await browser.close()}

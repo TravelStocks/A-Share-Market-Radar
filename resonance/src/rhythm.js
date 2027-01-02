@@ -105,6 +105,51 @@ const Rhythm=(()=>{
    return {...v,...proof,dir,level,label:split?'分歧':'回流',note:['','弱','中','强'][level],
      contrast:v.dir!==dir?v.label:''}
  }
+ // The final price must be the actual close, never a chart carry or
+ // a last trade from the closing auction. Use the same roster as the grid.
+ function closing(rows,slots){
+   const points=rows.map(({r,core,line})=>{
+     const close=line.p?.[241],start=opening(line,CLOSE);
+     const delta=valid(close,line)&&r.base>0?Three.pct(close,r.base):null;
+     return {code:r.code,name:r.name,role:r.rankLabel,core,delta,
+       sinceOpen:delta!=null&&start?Three.pct(close,start.price):null,source:delta!=null?'收盘':'待核'}
+   });
+   // Use the same breadth test for direction. Daily strength below
+   // depends on the full basket, not a single short-term impulse.
+   const net=judge(points,true);
+   const move=judge(points.map(p=>({...p,delta:p.sinceOpen})),true);
+   const path=slots.slice(1).filter(v=>v.label!=='待核'&&v.points.length);
+   const rises=path.filter(v=>v.dir>0).length,splits=path.filter(v=>v.dir<0).length;
+   const summary={...net,points,move,rises,splits,count:path.length,to:CLOSE,ref:'昨收'};
+   if(net.k<net.expected||net.label==='待核')
+     return {...summary,dir:0,level:0,label:'待核',note:net.k<net.expected?'核心收盘价未齐':'可比收盘价不足'};
+   if(!net.dir)return summary;
+   const known=move.label!=='待核'&&move.k===net.expected;
+   const coreLosses=points.filter(p=>p.core&&p.sinceOpen< -1e-7).length;
+   const faded=net.dir>0&&known&&move.k>0&&move.core< -1e-7&&move.avg< -1e-7&&coreLosses*2>=move.k;
+   const dir=faded?-1:net.dir;
+   const aligned=dir>0?rises:splits;
+   const breadth=dir>0?net.up:net.down;
+   const spread=net.rear!=null&&net.core!=null&&net.core*net.rear<0&&Math.abs(net.core-net.rear)>=3;
+   // Broad losses can be severe even when a leader holds up.
+   const broad=dir*net.avg>=2&&3*breadth>=2*net.n&&net.n>=net.total*.8;
+   const medium=dir*net.avg>=1&&2*breadth>net.n;
+   let level=broad?3:medium||dir<0&&spread?2:1,why='';
+   if(faded){
+     level=1;why='虽较昨收走高，但核心和全组均低于开盘，至少半数核心回落'
+   }else if(net.groupOnly){
+     level=1;why='未指定核心，仅参考组内收盘表现'
+   }else if(!known||path.length<4){
+     level=1;why='开盘或盘中证据不足，强度上限为弱'
+   }else if(level===3&&(path.length<6||aligned<3||dir*move.avg<.5)){
+     level=2;why='开盘至收盘走势或盘中同向时段不足，强度上限为中'
+   }else if(dir<0&&spread){
+     why='核心与其余成分股方向相反，平均涨跌幅相差 '+Math.abs(net.core-net.rear).toFixed(2)+' 个百分点'
+   }else if(net.opposed||net.mixed||net.leading){
+     why='核心与其余成分股走势不一致，或上涨家数不足'
+   }
+   return {...summary,dir,level,faded,why,label:dir>0?'回流':'分歧',note:['','弱','中','强'][level]}
+ }
  // The auction is shared by the whole morning. Each subsequent
  // reading compares adjacent boundaries, never a future close.
  const stages=[
@@ -184,7 +229,8 @@ const Rhythm=(()=>{
      const prior=t>=stages[current].end?current:current-1;
      live=stale?stopped():trend(reconcile(live,phase(live.to,!live.minuteAsOf)),slots[prior])
    }
-   return {slots,t,current,live}
+   const today=t===CLOSE&&!stale?closing(rows,slots):null;
+   return {slots,t,current,live,today}
  }
  function climax(choice,stage,reviewDay,day,previous){
    if(choice.climax==='yes')return '手动标记';
